@@ -1,1 +1,1 @@
-FILE_CONTENT_FROM_/tmp/mockData.ts
+{{CONTENT}}
