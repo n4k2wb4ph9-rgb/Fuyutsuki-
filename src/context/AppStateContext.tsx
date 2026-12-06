@@ -13,7 +13,9 @@ import {
 } from '../data/communitySeed';
 import { fetchTrendingAnime } from '../api/anilist';
 import {
+  CONTINUE_WATCHING_STORAGE_KEY,
   filterHeroBannerItems,
+  normalizeWatchHistoryList,
   removeWatchHistoryEntry,
   setAnimeWatchStatus,
   toggleLibraryId,
@@ -100,7 +102,12 @@ interface AppStateContextValue {
   isHeroMuted: boolean;
   toggleHeroMute: () => void;
   activePlayer: PlayerSession | null;
-  openPlayer: (animeId: string, season?: number, episodeNumber?: number) => void;
+  openPlayer: (
+    animeId: string,
+    season?: number,
+    episodeNumber?: number,
+    resumeSeconds?: number
+  ) => void;
   closePlayer: () => void;
   isProfileOpen: boolean;
   setProfileOpen: (open: boolean) => void;
@@ -116,7 +123,7 @@ const STORAGE_KEYS = {
   watchStatus: 'anikura_watch_status_v1',
   favorites: 'anikura_favorites_v1',
   following: 'anikura_following_v1',
-  history: 'anikura_history_v1',
+  history: CONTINUE_WATCHING_STORAGE_KEY,
   notifications: 'anikura_notifications_v1',
   settings: 'anikura_settings_v1',
   profile: 'anikura_profile_v1',
@@ -187,26 +194,40 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [followingIds, setFollowingIds] = useState<string[]>(() =>
     readStorage<string[]>(STORAGE_KEYS.following, ['solo-leveling'])
   );
-  const [watchHistory, setWatchHistory] = useState<WatchHistoryRecord[]>(() =>
-    readStorage<WatchHistoryRecord[]>(STORAGE_KEYS.history, [
+  const [watchHistory, setWatchHistory] = useState<WatchHistoryRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.history);
+      if (raw !== null) {
+        return normalizeWatchHistoryList(JSON.parse(raw));
+      }
+    } catch {
+      // Ignore malformed storage
+    }
+    return [
       {
         animeId: 'solo-leveling',
         season: 1,
+        episode: 13,
         episodeNumber: 13,
         episodeTitle: 'Arise',
+        currentTime: 1325,
+        duration: 1440,
         progress: 92,
         watchedAt: Date.now() - 1800_000,
       },
       {
         animeId: 'kaiju-no-8',
         season: 1,
+        episode: 6,
         episodeNumber: 6,
         episodeTitle: 'The Man Who Became a Kaiju',
+        currentTime: 922,
+        duration: 1440,
         progress: 64,
         watchedAt: Date.now() - 5400_000,
       },
-    ])
-  );
+    ];
+  });
   const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, boolean>>(() =>
     readStorage<Record<string, boolean>>(STORAGE_KEYS.watched, {})
   );
@@ -276,6 +297,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => writeStorage(STORAGE_KEYS.favorites, favoriteIds), [favoriteIds]);
   useEffect(() => writeStorage(STORAGE_KEYS.following, followingIds), [followingIds]);
   useEffect(() => writeStorage(STORAGE_KEYS.history, watchHistory), [watchHistory]);
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEYS.history) {
+        try {
+          setWatchHistory(
+            e.newValue ? normalizeWatchHistoryList(JSON.parse(e.newValue)) : []
+          );
+        } catch {
+          // Ignore malformed storage updates
+        }
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
   useEffect(() => writeStorage(STORAGE_KEYS.watched, watchedEpisodes), [watchedEpisodes]);
   useEffect(() => writeStorage(STORAGE_KEYS.notifications, notifications), [notifications]);
   useEffect(() => writeStorage(STORAGE_KEYS.profile, userProfile), [userProfile]);
@@ -410,24 +446,29 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const recordWatchHistory = useCallback(
     (entry: Omit<WatchHistoryRecord, 'watchedAt'>) => {
-      setWatchHistory((prev) =>
-        upsertWatchHistory(prev, { ...entry, watchedAt: Date.now() })
-      );
+      setWatchHistory((prev) => {
+        const next = upsertWatchHistory(prev, { ...entry, watchedAt: Date.now() });
+        writeStorage(STORAGE_KEYS.history, next);
+        return next;
+      });
     },
     []
   );
 
   const removeHistoryItem = useCallback(
     (animeId: string, season: number, episodeNumber: number) => {
-      setWatchHistory((prev) =>
-        removeWatchHistoryEntry(prev, animeId, season, episodeNumber)
-      );
+      setWatchHistory((prev) => {
+        const next = removeWatchHistoryEntry(prev, animeId, season, episodeNumber);
+        writeStorage(STORAGE_KEYS.history, next);
+        return next;
+      });
       showToast('Removed from Watch History');
     },
     [showToast]
   );
 
   const clearWatchHistory = useCallback(() => {
+    writeStorage(STORAGE_KEYS.history, []);
     setWatchHistory([]);
     showToast('Cleared Watch History');
   }, [showToast]);
@@ -516,23 +557,24 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const openPlayer = useCallback(
-    (animeId: string, season: number = 1, episodeNumber: number = 1) => {
+    (
+      animeId: string,
+      season: number = 1,
+      episodeNumber: number = 1,
+      resumeSeconds?: number
+    ) => {
       const anime = catalogRef.current[animeId];
-      const ep = anime?.seasons
-        ?.find((s) => s.seasonNumber === season)
-        ?.episodes.find((e) => e.number === episodeNumber);
-      recordWatchHistory({
-        animeId,
-        season,
-        episodeNumber,
-        episodeTitle: ep?.title || `Episode ${episodeNumber}`,
-        progress: 14,
-      });
-      navigate(`/watch/${animeId}?s=${season}&e=${episodeNumber}`, {
+      const timeQuery =
+        typeof resumeSeconds === 'number' &&
+        Number.isFinite(resumeSeconds) &&
+        resumeSeconds >= 1
+          ? `&t=${Math.floor(resumeSeconds)}`
+          : '';
+      navigate(`/watch/${animeId}?s=${season}&e=${episodeNumber}${timeQuery}`, {
         state: anime ? { anime } : undefined,
       });
     },
-    [navigate, recordWatchHistory]
+    [navigate]
   );
 
   const closePlayer = useCallback(() => {

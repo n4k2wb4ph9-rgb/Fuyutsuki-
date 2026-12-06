@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Link,
   useLocation,
@@ -10,6 +10,7 @@ import { CheckCircle2, ChevronLeft, ListVideo } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { fetchAnimeById } from '../api/anilist';
 import type { AnimeEntry } from '../data/mockData';
+import { getSavedResumeTime } from '../utils/catalog';
 import {
   AppleTVPlayer,
   STREAM_PROVIDER_OPTIONS,
@@ -26,6 +27,7 @@ export function WatchPage() {
     getAnimeById,
     registerEntries,
     settings,
+    watchHistory,
     recordWatchHistory,
     isEpisodeWatched,
     toggleEpisodeWatched,
@@ -34,6 +36,12 @@ export function WatchPage() {
 
   const seasonNum = Math.max(1, Number(searchParams.get('s') || '1') || 1);
   const episodeNum = Math.max(1, Number(searchParams.get('e') || '1') || 1);
+  const rawTimeParam = Number(searchParams.get('t') || '0');
+  const rawKitsuParam = Number(searchParams.get('kitsuId') || '0');
+  const kitsuId =
+    Number.isInteger(rawKitsuParam) && rawKitsuParam > 0
+      ? rawKitsuParam
+      : undefined;
 
   const routeAnime = (location.state as { anime?: AnimeEntry } | null)?.anime;
   const fallbackAnime = routeAnime ?? getAnimeById(id);
@@ -84,20 +92,25 @@ export function WatchPage() {
     episodes.find((ep) => ep.number === episodeNum) ?? episodes[0];
   const nextEpisode = episodes.find((ep) => ep.number === episodeNum + 1);
 
-  useEffect(() => {
-    if (anime?.id && activeEpisode) {
-      recordWatchHistory({
-        animeId: anime.id,
-        season: seasonNum,
-        episodeNumber: episodeNum,
-        episodeTitle: activeEpisode.title,
-        progress: 14,
-      });
+  const watchHistoryRef = useRef(watchHistory);
+  watchHistoryRef.current = watchHistory;
+
+  const initialResumeTime = useMemo(() => {
+    if (Number.isFinite(rawTimeParam) && rawTimeParam >= 1) {
+      return rawTimeParam;
     }
-  }, [anime?.id, seasonNum, episodeNum, activeEpisode, recordWatchHistory]);
+    return anime?.id
+      ? getSavedResumeTime(watchHistoryRef.current, anime.id, seasonNum, episodeNum)
+      : 0;
+  }, [anime?.id, seasonNum, episodeNum, rawTimeParam]);
 
   const handleSwitchEpisode = (epNumber: number) => {
-    setSearchParams({ s: String(seasonNum), e: String(epNumber) });
+    const nextParams: Record<string, string> = {
+      s: String(seasonNum),
+      e: String(epNumber),
+    };
+    if (kitsuId) nextParams.kitsuId = String(kitsuId);
+    setSearchParams(nextParams);
     setEpisodesOpen(false);
   };
 
@@ -143,9 +156,10 @@ export function WatchPage() {
           </button>
         </div>
 
-        {/* Apple TV Multi-Provider HLS Video Player */}
+        {/* Apple TV Stremio HLS/MP4 Video Player */}
         <div aria-label={`Video Player: ${anime.title} Episode ${episodeNum}`}>
           <AppleTVPlayer
+            kitsuId={kitsuId}
             anilistId={anime.id}
             title={anime.title}
             episodeNumber={episodeNum}
@@ -175,14 +189,21 @@ export function WatchPage() {
             }
             theaterMode={theaterMode}
             onToggleTheater={() => setTheaterMode((t) => !t)}
-            onTimeProgress={(progressPercent) => {
+            initialTime={initialResumeTime}
+            onTimeProgress={(progressPercent, curTime, dur) => {
               if (anime?.id && activeEpisode) {
                 recordWatchHistory({
                   animeId: anime.id,
                   season: seasonNum,
+                  episode: episodeNum,
                   episodeNumber: episodeNum,
                   episodeTitle: activeEpisode.title,
+                  currentTime: curTime,
+                  duration: dur > 0 ? dur : undefined,
                   progress: progressPercent,
+                  title: anime.title,
+                  heroUrl: anime.heroUrl || anime.bannerImage || anime.posterUrl,
+                  posterUrl: anime.posterUrl,
                 });
               }
             }}

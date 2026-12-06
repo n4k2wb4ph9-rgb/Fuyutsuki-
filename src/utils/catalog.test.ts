@@ -259,9 +259,14 @@ import {
   applyCommentFormatting,
   filterAndSortBrowseAnime,
   filterForumThreads,
+  formatContinueWatchingMeta,
   formatRelativeTime,
+  formatResumeClock,
   formatScheduleCountdown,
+  getContinueWatchingItems,
+  getSavedResumeTime,
   getScheduleDayKey,
+  normalizeWatchHistoryList,
   parseCommentTokens,
   pickRandomCatalogId,
   removeWatchHistoryEntry,
@@ -279,28 +284,69 @@ test('setAnimeWatchStatus updates and clears statuses cleanly', () => {
   assert.equal(s3['solo-leveling'], undefined);
 });
 
-test('upsertWatchHistory and removeWatchHistoryEntry deduplicate and remove accurately', () => {
+test('upsertWatchHistory, Continue Watching deduplication, resume time, and normalization work accurately', () => {
   const h1 = upsertWatchHistory([], {
     animeId: 'solo-leveling',
     season: 1,
+    episode: 1,
     episodeNumber: 1,
     episodeTitle: "I'm Used to It",
-    progress: 40,
+    currentTime: 48,
+    duration: 1440,
+    progress: 3,
     watchedAt: 1000,
+    title: 'Solo Leveling',
   });
+  assert.equal(h1[0].episode, 1);
+  assert.equal(h1[0].currentTime, 48);
+
   const h2 = upsertWatchHistory(h1, {
     animeId: 'solo-leveling',
     season: 1,
     episodeNumber: 1,
     episodeTitle: "I'm Used to It",
-    progress: 90,
+    currentTime: 132,
+    duration: 1440,
+    progress: 9,
     watchedAt: 2000,
   });
   assert.equal(h2.length, 1);
-  assert.equal(h2[0].progress, 90);
+  assert.equal(h2[0].currentTime, 132);
+  assert.equal(h2[0].progress, 9);
+  assert.equal(h2[0].title, 'Solo Leveling');
 
-  const h3 = removeWatchHistoryEntry(h2, 'solo-leveling', 1, 1);
-  assert.equal(h3.length, 0);
+  const h3 = upsertWatchHistory(h2, {
+    animeId: 'solo-leveling',
+    season: 1,
+    episode: 2,
+    episodeNumber: 2,
+    episodeTitle: 'If I Had One More Chance',
+    currentTime: 215,
+    duration: 1440,
+    progress: 15,
+    watchedAt: 3000,
+  });
+  const cw = getContinueWatchingItems(h3, 10);
+  assert.equal(cw.length, 1);
+  assert.equal(cw[0].episodeNumber, 2);
+  assert.equal(cw[0].currentTime, 215);
+  assert.equal(getSavedResumeTime(h3, 'solo-leveling', 1, 2), 215);
+  assert.equal(formatResumeClock(215), '3:35');
+  assert.equal(
+    formatContinueWatchingMeta(cw[0]),
+    'S1, E2 • Left at 3:35 (21m left)'
+  );
+
+  // Supports minimal { animeId, episode, currentTime } localStorage payloads
+  const minimal = normalizeWatchHistoryList([
+    { animeId: 'frieren', episode: 4, currentTime: 95.4 },
+  ]);
+  assert.equal(minimal.length, 1);
+  assert.equal(minimal[0].episodeNumber, 4);
+  assert.equal(minimal[0].currentTime, 95.4);
+
+  const removed = removeWatchHistoryEntry(h3, 'solo-leveling', 1, 1);
+  assert.equal(removed.length, 1);
 });
 
 test('filterAndSortBrowseAnime supports format, status, genre, query, and score sorting', () => {

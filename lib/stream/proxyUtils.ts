@@ -85,7 +85,7 @@ function isPrivateOrLoopbackIp(ip: string): boolean {
 }
 
 export function validateUpstreamUrl(rawUrl: string | null | undefined): URL | null {
-  if (!rawUrl || rawUrl.length > 4096) return null;
+  if (!rawUrl || rawUrl.length > 16_384) return null;
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
@@ -141,8 +141,22 @@ export function buildUpstreamHeaders(
   return headers;
 }
 
+function pickHeaderCaseInsensitive(
+  headers: Record<string, string> | undefined,
+  name: string
+): string | undefined {
+  if (!headers) return undefined;
+  const lower = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === lower && v.trim()) {
+      return v.trim();
+    }
+  }
+  return undefined;
+}
+
 function buildProxyTarget(
-  kind: 'playlist' | 'segment',
+  kind: 'unified' | 'playlist' | 'segment',
   resolvedUrl: string,
   referer: string | null | undefined,
   userAgent: string | null | undefined
@@ -150,14 +164,60 @@ function buildProxyTarget(
   const qs = new URLSearchParams({ url: resolvedUrl });
   if (referer) qs.set('ref', referer);
   if (userAgent) qs.set('ua', userAgent);
+  if (kind === 'unified') {
+    return `/api/proxy?${qs.toString()}`;
+  }
   return `/api/stream/${kind}?${qs.toString()}`;
+}
+
+export function buildUnifiedProxyUrl(
+  resolvedUrl: string,
+  headers?: Record<string, string>
+): string {
+  const referer = pickHeaderCaseInsensitive(headers, 'referer');
+  const userAgent = pickHeaderCaseInsensitive(headers, 'user-agent');
+  return buildProxyTarget('unified', resolvedUrl, referer, userAgent);
+}
+
+export function classifyProxyResponseKind(
+  finalUrl: string,
+  contentType: string | null | undefined
+): 'manifest' | 'binary' | 'inspect' {
+  const ct = (contentType || '').toLowerCase();
+  const cleanPath = finalUrl.split('?')[0].toLowerCase();
+
+  if (ct.includes('mpegurl') || cleanPath.endsWith('.m3u8')) {
+    return 'manifest';
+  }
+
+  if (
+    ct.startsWith('video/') ||
+    ct.startsWith('audio/') ||
+    ct.startsWith('image/') ||
+    ct.startsWith('font/') ||
+    cleanPath.endsWith('.ts') ||
+    cleanPath.endsWith('.m4s') ||
+    cleanPath.endsWith('.mp4') ||
+    cleanPath.endsWith('.webm') ||
+    cleanPath.endsWith('.aac') ||
+    cleanPath.endsWith('.key') ||
+    cleanPath.endsWith('.vtt') ||
+    cleanPath.endsWith('.ass') ||
+    cleanPath.endsWith('.ssa') ||
+    cleanPath.endsWith('.srt')
+  ) {
+    return 'binary';
+  }
+
+  return 'inspect';
 }
 
 export function rewriteM3u8Playlist(
   manifestText: string,
   upstreamManifestUrl: string,
   referer?: string | null,
-  userAgent?: string | null
+  userAgent?: string | null,
+  proxyMode: 'split' | 'unified' = 'split'
 ): string {
   const lines = manifestText.split(/\r?\n/);
   const output: string[] = [];
@@ -183,8 +243,14 @@ export function rewriteM3u8Playlist(
           (_match, rawUri: string) => {
             try {
               const abs = new URL(rawUri, upstreamManifestUrl).toString();
-              const isM3u8 = abs.split('?')[0].toLowerCase().endsWith('.m3u8');
-              const kind = isNestedPlaylistTag && isM3u8 ? 'playlist' : 'segment';
+              const cleanAbs = abs.split('?')[0].toLowerCase();
+              const isM3u8 = cleanAbs.endsWith('.m3u8') || cleanAbs.includes('/playlist/');
+              const kind =
+                proxyMode === 'unified'
+                  ? 'unified'
+                  : isNestedPlaylistTag && isM3u8
+                  ? 'playlist'
+                  : 'segment';
               return `URI="${buildProxyTarget(kind, abs, referer, userAgent)}"`;
             } catch {
               return `URI="${rawUri}"`;
@@ -205,14 +271,10 @@ export function rewriteM3u8Playlist(
       const isNestedPlaylist = expectVariantPlaylist || pathOnly.endsWith('.m3u8');
       expectVariantPlaylist = false;
 
-      output.push(
-        buildProxyTarget(
-          isNestedPlaylist ? 'playlist' : 'segment',
-          absoluteUri,
-          referer,
-          userAgent
-        )
-      );
+      const kind =
+        proxyMode === 'unified' ? 'unified' : isNestedPlaylist ? 'playlist' : 'segment';
+
+      output.push(buildProxyTarget(kind, absoluteUri, referer, userAgent));
     } catch {
       expectVariantPlaylist = false;
       output.push(line);

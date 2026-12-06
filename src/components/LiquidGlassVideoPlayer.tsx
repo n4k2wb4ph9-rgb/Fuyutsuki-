@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAppState } from '../context/AppStateContext';
+import { getSavedResumeTime } from '../utils/catalog';
 import {
   AppleTVPlayer,
   STREAM_PROVIDER_OPTIONS,
@@ -14,6 +15,7 @@ export function LiquidGlassVideoPlayer() {
     openPlayer,
     getAnimeById,
     settings,
+    watchHistory,
     recordWatchHistory,
     showToast,
   } = useAppState();
@@ -28,6 +30,19 @@ export function LiquidGlassVideoPlayer() {
   const episode =
     seasonData?.episodes.find((ep) => ep.number === activePlayer?.episodeNumber) ??
     seasonData?.episodes[0];
+
+  const watchHistoryRef = useRef(watchHistory);
+  watchHistoryRef.current = watchHistory;
+
+  const initialResumeTime = useMemo(() => {
+    if (!activePlayer || !anime) return 0;
+    return getSavedResumeTime(
+      watchHistoryRef.current,
+      anime.id,
+      activePlayer.season,
+      activePlayer.episodeNumber
+    );
+  }, [activePlayer, anime]);
 
   if (!activePlayer || !anime || !episode) {
     return null;
@@ -80,13 +95,20 @@ export function LiquidGlassVideoPlayer() {
           }
           onBack={closePlayer}
           backLabel="Close"
-          onTimeProgress={(progressPercent) => {
+          initialTime={initialResumeTime}
+          onTimeProgress={(progressPercent, curTime, dur) => {
             recordWatchHistory({
               animeId: anime.id,
               season: activePlayer.season,
+              episode: episode.number,
               episodeNumber: episode.number,
               episodeTitle: episode.title,
+              currentTime: curTime,
+              duration: dur > 0 ? dur : undefined,
               progress: progressPercent,
+              title: anime.title,
+              heroUrl: anime.heroUrl || anime.bannerImage || anime.posterUrl,
+              posterUrl: anime.posterUrl,
             });
           }}
           onNotify={showToast}

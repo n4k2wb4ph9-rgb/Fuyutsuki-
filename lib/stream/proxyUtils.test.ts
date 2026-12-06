@@ -32,6 +32,9 @@ test('validateUpstreamUrl blocks SSRF targets and non-HTTP protocols', () => {
   const allowed = validateUpstreamUrl('https://cdn.example.com/hls/master.m3u8');
   assert.ok(allowed instanceof URL);
   assert.equal(allowed?.hostname, 'cdn.example.com');
+
+  const longUrl = `https://pengu.uk/hls/miruro/playlist/${'a'.repeat(5000)}/index.m3u8`;
+  assert.ok(validateUpstreamUrl(longUrl) instanceof URL);
 });
 
 test('buildUpstreamHeaders forwards valid referer/origin/UA and drops local referer', () => {
@@ -91,6 +94,21 @@ test('rewriteM3u8Playlist rewrites master variants, media playlists, keys, and s
     lines[9],
     '/api/stream/segment?url=https%3A%2F%2Fedge.cdn.example%2Fvideo%2Fseg002.m4s%3Fsig%3Dxyz&ref=https%3A%2F%2Fplayer.example.com%2F&ua=TestUA%2F2.0'
   );
+
+  const unified = rewriteM3u8Playlist(
+    manifest,
+    'https://cdn.example.com/anime/ep1/master.m3u8',
+    'https://player.example.com/',
+    'TestUA/2.0',
+    'unified'
+  );
+  const unifiedLines = unified.split('\n');
+  assert.match(unifiedLines[1], /URI="\/api\/proxy\?url=/);
+  assert.ok(unifiedLines[3].startsWith('/api/proxy?url='));
+  assert.match(unifiedLines[4], /URI="\/api\/proxy\?url=/);
+  assert.match(unifiedLines[5], /URI="\/api\/proxy\?url=/);
+  assert.ok(unifiedLines[7].startsWith('/api/proxy?url='));
+  assert.ok(unifiedLines[9].startsWith('/api/proxy?url='));
 });
 
 test('PlaylistLruCache enforces TTL expiration and LRU eviction', () => {

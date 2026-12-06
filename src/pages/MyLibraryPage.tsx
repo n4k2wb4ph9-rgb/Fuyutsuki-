@@ -213,7 +213,12 @@ export function MyLibraryPage() {
                         <button
                           type="button"
                           onClick={() =>
-                            openPlayer(anime.id, item.season, item.episodeNumber)
+                            openPlayer(
+                              anime.id,
+                              item.season,
+                              item.episodeNumber,
+                              item.currentTime
+                            )
                           }
                           className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-black"
                         >

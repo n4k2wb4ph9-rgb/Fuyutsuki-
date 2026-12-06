@@ -1,44 +1,42 @@
-export type StreamProviderId =
-  | 'auto'
-  | 'animesdk'
-  | 'kuhi'
-  | 'anivexa'
-  | 'anipy'
-  | 'fallback'
-  | 'external';
+export type StreamProviderId = 'auto' | 'stremio' | 'fallback';
 
 export interface StreamSubtitle {
   lang: string;
   url: string;
+  label?: string;
   format?: 'vtt' | 'ass' | 'ssa' | 'srt';
 }
 
 export interface StreamResult {
   m3u8Url: string;
+  videoUrl?: string;
+  playUrl?: string;
+  upstreamUrl?: string;
+  kitsuId?: number;
+  episode?: number;
   subtitles: StreamSubtitle[];
-  headers: Record<string, string>; // Referer, User-Agent if required
+  headers: Record<string, string>;
   providerName: string;
   providerId: Exclude<StreamProviderId, 'auto'>;
   alreadyProxied?: boolean;
   isHls?: boolean;
-  isEmbed?: boolean;
-  embedReachable?: boolean;
-  embedBlockedReason?: string;
   intro?: { start: number; end: number };
 }
 
 export interface ResolveStreamParams {
+  kitsuId?: number;
   anilistId?: number;
   tmdbId?: number;
   title?: string;
   episode: number;
   preferDub: boolean;
+  skipFirst?: boolean;
   pinnedUpstream?: string;
   timeoutMs?: number;
 }
 
 export interface StreamProvider {
-  readonly id: Exclude<StreamProviderId, 'auto' | 'fallback' | 'external'>;
+  readonly id: Exclude<StreamProviderId, 'auto' | 'fallback'>;
   readonly name: string;
   isConfigured(): boolean;
   warmup(): Promise<void>;
@@ -93,11 +91,6 @@ export function inferSubtitleFormat(url: string): StreamSubtitle['format'] {
   return 'vtt';
 }
 
-/**
- * Normalizes a configured stream provider base URL and rewrites `localhost` to
- * `127.0.0.1` so Node.js `fetch()` never attempts IPv6 (`::1`) against IPv4-only
- * uvicorn/FastAPI servers like Kuhi or Anipy.
- */
 export function normalizeProviderBaseUrl(raw?: string | null): string | null {
   const trimmed = raw?.trim();
   if (!trimmed) return null;
@@ -143,4 +136,3 @@ export async function extractUpstreamErrorDetail(
     return null;
   }
 }
-

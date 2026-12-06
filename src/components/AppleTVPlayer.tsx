@@ -12,7 +12,6 @@ import {
   Captions,
   Check,
   ChevronLeft,
-  ExternalLink,
   Maximize2,
   Minimize2,
   Pause,
@@ -27,9 +26,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
-  buildProxiedPlaylistUrl,
   buildProxiedSubtitleUrl,
-  isHlsStream,
+  choosePlaybackPlan,
   resolveStreamClient,
   STREAM_PROVIDER_OPTIONS,
   warmupStreamProvidersOnce,
@@ -38,7 +36,6 @@ import {
   type StreamProviderId,
   type StreamResolutionErrorPayload,
 } from '../api/stream';
-import { AnimePlayer } from './AnimePlayer';
 
 export { STREAM_PROVIDER_OPTIONS, type StreamProviderId };
 
@@ -53,6 +50,7 @@ interface HlsAudioOption {
 }
 
 export interface AppleTVPlayerProps {
+  kitsuId?: number;
   anilistId?: number | string;
   tmdbId?: number;
   title: string;
@@ -72,6 +70,7 @@ export interface AppleTVPlayerProps {
   theaterMode?: boolean;
   onToggleTheater?: () => void;
   onTimeProgress?: (progressPercent: number, currentTime: number, duration: number) => void;
+  initialTime?: number;
   onNotify?: (message: string) => void;
   variant?: 'embedded' | 'fullscreen';
   className?: string;
@@ -95,6 +94,7 @@ function formatClock(seconds: number): string {
 }
 
 export function AppleTVPlayer({
+  kitsuId,
   anilistId,
   tmdbId,
   title,
@@ -114,24 +114,27 @@ export function AppleTVPlayer({
   theaterMode = false,
   onToggleTheater,
   onTimeProgress,
+  initialTime = 0,
   onNotify,
   variant = 'embedded',
   className = '',
 }: AppleTVPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const trackRefs = useRef<Array<HTMLTrackElement | null>>([]);
   const hlsRef = useRef<Hls | null>(null);
+  const nativeFallbackUrlRef = useRef<string | null>(null);
   const scrubberRef = useRef<HTMLDivElement>(null);
   const idleTimerRef = useRef<number | null>(null);
-  const lastReportedProgressRef = useRef<number>(-1);
+  const lastReportedTimeRef = useRef<number>(-1);
+  const initialTimeRef = useRef<number>(initialTime);
+  const hasAppliedInitialSeekRef = useRef<boolean>(false);
 
   const [stream, setStream] = useState<ClientStreamResult | null>(null);
   const [resolutionError, setResolutionError] =
     useState<StreamResolutionErrorPayload | null>(null);
   const [providerStatuses, setProviderStatuses] = useState<ProviderStatusItem[]>([]);
   const [skipFirstAttempt, setSkipFirstAttempt] = useState(false);
-  const [forceInlineEmbed, setForceInlineEmbed] = useState(false);
-  const [cropEmbedHeader, setCropEmbedHeader] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
 
   const [isLoadingStream, setIsLoadingStream] = useState(true);
@@ -166,10 +169,13 @@ export function AppleTVPlayer({
     warmupStreamProvidersOnce();
   }, []);
 
-  // Reset skipFirst when switching anime, episode, or manual provider
+  // Reset skipFirst and initial resume state when switching anime, episode, or manual provider
   useEffect(() => {
     setSkipFirstAttempt(false);
-  }, [anilistId, episodeNumber, audioMode, provider]);
+    initialTimeRef.current = initialTime;
+    hasAppliedInitialSeekRef.current = false;
+    lastReportedTimeRef.current = -1;
+  }, [kitsuId, anilistId, episodeNumber, audioMode, provider, initialTime]);
 
   const showControlsTemporarily = useCallback(() => {
     setControlsVisible(true);
@@ -191,12 +197,11 @@ export function AppleTVPlayer({
     };
   }, [showControlsTemporarily]);
 
-  // Resolve stream via multi-provider backend /api/stream/resolve
+  // Resolve stream via backend Stremio route (/api/stremio/stream or /api/stream/resolve)
   useEffect(() => {
     const controller = new AbortController();
     setIsLoadingStream(true);
     setResolutionError(null);
-    setForceInlineEmbed(false);
     setStream(null);
     setQualityLevels([]);
     setSelectedQuality(-1);
@@ -204,10 +209,13 @@ export function AppleTVPlayer({
     setCurrentTime(0);
     setDuration(0);
     setBufferedEnd(0);
-    lastReportedProgressRef.current = -1;
+    trackRefs.current = [];
+    lastReportedTimeRef.current = -1;
+    hasAppliedInitialSeekRef.current = false;
 
     resolveStreamClient(
       {
+        kitsuId,
         anilistId,
         tmdbId,
         title,
@@ -222,11 +230,6 @@ export function AppleTVPlayer({
         if (controller.signal.aborted) return;
         if (response.ok) {
           setStream(response.stream);
-          setCropEmbedHeader(
-            Boolean(response.stream.isEmbed) &&
-              !response.stream.m3u8Url.includes('/embed/') &&
-              !response.stream.m3u8Url.includes('megaplay.buzz')
-          );
           setProviderStatuses(response.stream.providers ?? []);
           setSelectedSubtitleIdx(
             subtitlesEnabled && response.stream.subtitles.length > 0 ? 0 : -1
@@ -256,6 +259,7 @@ export function AppleTVPlayer({
 
     return () => controller.abort();
   }, [
+    kitsuId,
     anilistId,
     tmdbId,
     title,
@@ -267,28 +271,52 @@ export function AppleTVPlayer({
     subtitlesEnabled,
   ]);
 
-  // Attach HLS.js directly or Safari native HLS (skip when rendering external embed iframe)
+  // Attach Safari native <video> for /play/ links or HLS.js + /api/proxy on non-Safari browsers
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !stream || stream.isEmbed) return;
+    if (!video || !stream) return;
 
     if (hlsRef.current) {
       hlsRef.current.destroy();
       hlsRef.current = null;
     }
 
-    const playbackUrl = buildProxiedPlaylistUrl(stream);
-    const useHls = isHlsStream(stream);
+    const canPlayNativeHls = Boolean(
+      video.canPlayType('application/vnd.apple.mpegurl') ||
+        video.canPlayType('application/x-mpegURL')
+    );
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const isSafari =
+      /safari/i.test(ua) &&
+      !/chrome|crios|chromium|edg|android|firefox|fxios/i.test(ua);
+    const plan = choosePlaybackPlan(stream, {
+      canPlayNativeHls,
+      hlsJsSupported: Hls.isSupported(),
+      isSafari,
+    });
+    nativeFallbackUrlRef.current = plan.fallbackSrc ?? null;
+
+    if (plan.useCrossOriginAnonymous) {
+      video.crossOrigin = 'anonymous';
+    } else {
+      video.removeAttribute('crossorigin');
+    }
+
     const localProxyFlag = stream.useLocalProxy !== false;
 
-    if (useHls && Hls.isSupported()) {
+    if (plan.mode === 'hlsjs') {
+      let networkRetryCount = 0;
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
         backBufferLength: 60,
         xhrSetup(xhr, url) {
-          // Only set non-forbidden custom headers if proxy flag is enabled and headers are present
-          if (localProxyFlag && stream.headers && !url.startsWith('/api/stream/')) {
+          if (
+            localProxyFlag &&
+            stream.headers &&
+            !url.startsWith('/api/stream/') &&
+            !url.startsWith('/api/proxy')
+          ) {
             for (const [key, value] of Object.entries(stream.headers)) {
               if (!FORBIDDEN_XHR_HEADERS.has(key.toLowerCase()) && value) {
                 xhr.setRequestHeader(key, value);
@@ -297,9 +325,11 @@ export function AppleTVPlayer({
           }
         },
       });
+      hls.subtitleDisplay = stream.subtitles.length === 0;
       hlsRef.current = hls;
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+        networkRetryCount = 0;
         const levels: QualityLevelOption[] = data.levels
           .map((lvl, idx) => ({
             index: idx,
@@ -319,6 +349,20 @@ export function AppleTVPlayer({
           setSelectedHlsAudio(hls.audioTrack);
         }
 
+        const targetStart = initialTimeRef.current;
+        if (!hasAppliedInitialSeekRef.current && targetStart >= 1) {
+          const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+          if (dur === 0 || targetStart < dur - 2) {
+            hasAppliedInitialSeekRef.current = true;
+            try {
+              video.currentTime = targetStart;
+              setCurrentTime(targetStart);
+            } catch {
+              hasAppliedInitialSeekRef.current = false;
+            }
+          }
+        }
+
         video.play().catch(() => {
           setIsPlaying(false);
         });
@@ -326,13 +370,45 @@ export function AppleTVPlayer({
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (!data.fatal) return;
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+
+        const httpStatus = data.response?.code;
+        if (
+          httpStatus === 415 ||
+          data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR
+        ) {
+          hls.destroy();
+          hlsRef.current = null;
+          video.removeAttribute('crossorigin');
+          video.src = plan.fallbackSrc ?? plan.src;
+          nativeFallbackUrlRef.current = null;
+          video.play().catch(() => {
+            setIsPlaying(false);
+          });
+          return;
+        }
+
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetryCount < 2) {
+          networkRetryCount += 1;
           hls.startLoad();
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
           hls.recoverMediaError();
         } else {
           hls.destroy();
           hlsRef.current = null;
+          if (plan.fallbackSrc && canPlayNativeHls && isSafari) {
+            const fallbackUrl = plan.fallbackSrc;
+            nativeFallbackUrlRef.current = null;
+            video.removeAttribute('crossorigin');
+            video.src = fallbackUrl;
+            video.play().catch(() => {
+              setIsPlaying(false);
+            });
+            return;
+          }
+          if (provider === 'auto' && !skipFirstAttempt) {
+            setSkipFirstAttempt(true);
+            return;
+          }
           setResolutionError({
             name: 'StreamResolutionError',
             code: 'UPSTREAM_ERROR',
@@ -344,15 +420,10 @@ export function AppleTVPlayer({
         }
       });
 
-      hls.loadSource(playbackUrl);
+      hls.loadSource(plan.src);
       hls.attachMedia(video);
-    } else if (useHls && video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = playbackUrl;
-      video.play().catch(() => {
-        setIsPlaying(false);
-      });
     } else {
-      video.src = playbackUrl;
+      video.src = plan.src;
       video.play().catch(() => {
         setIsPlaying(false);
       });
@@ -366,14 +437,35 @@ export function AppleTVPlayer({
     };
   }, [stream, provider, skipFirstAttempt]);
 
-  useEffect(() => {
+  const syncTextTracks = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
+
+    const selectedTrackEl =
+      selectedSubtitleIdx >= 0 ? trackRefs.current[selectedSubtitleIdx] : null;
+    const selectedNativeTrack = selectedTrackEl?.track ?? null;
+
     const tracks = video.textTracks;
     for (let i = 0; i < tracks.length; i++) {
-      tracks[i].mode = i === selectedSubtitleIdx ? 'showing' : 'disabled';
+      const tt = tracks[i];
+      if (selectedNativeTrack) {
+        tt.mode = tt === selectedNativeTrack ? 'showing' : 'disabled';
+      } else {
+        tt.mode = 'disabled';
+      }
     }
-  }, [selectedSubtitleIdx, stream]);
+  }, [selectedSubtitleIdx]);
+
+  useEffect(() => {
+    syncTextTracks();
+    const video = videoRef.current;
+    if (!video?.textTracks) return;
+    const onTrackChange = () => syncTextTracks();
+    video.textTracks.addEventListener('addtrack', onTrackChange);
+    return () => {
+      video.textTracks.removeEventListener('addtrack', onTrackChange);
+    };
+  }, [syncTextTracks, stream]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -601,160 +693,157 @@ export function AppleTVPlayer({
           : 'aspect-video w-full rounded-3xl border border-white/10 shadow-2xl'
       } ${className}`}
     >
-      {/* External Embed iFrame Fallback OR Native HLS Video Element */}
-      {stream?.isEmbed ? (
-        stream.embedReachable !== false || forceInlineEmbed ? (
-          <div className="h-full w-full pt-14">
-            <AnimePlayer
-              episodeUrl={stream.m3u8Url}
-              title={`${title} Episode ${episodeNumber} External Player`}
-              cropHeader={cropEmbedHeader}
-              className="h-full"
-            />
-          </div>
-        ) : (
-          <div className="relative flex h-full w-full items-center justify-center bg-black px-4 pt-14">
-            {posterUrl && (
-              <img
-                src={posterUrl}
-                alt=""
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25 blur-xl"
-              />
-            )}
-            <div className="relative z-10 w-full max-w-md rounded-3xl p-6 text-center shadow-2xl liquid-glass-surface">
-              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white">
-                <ExternalLink className="h-5 w-5" />
-              </div>
-              <h2 className="text-base font-semibold tracking-tight text-white">
-                External Player Ready
-              </h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-white/70">
-                {stream.embedBlockedReason ||
-                  'The third-party embed host restricts inline framing. Open the player in a dedicated browser tab or switch to Fallback HLS.'}
-              </p>
-
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                <a
-                  href={stream.m3u8Url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white px-5 py-2 text-xs font-semibold text-black transition-transform hover:scale-[1.02] active:scale-95"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span>Open in New Tab</span>
-                </a>
-
-                <button
-                  type="button"
-                  onClick={() => selectManualProvider('fallback')}
-                  className="liquid-glass inline-flex min-h-[44px] items-center rounded-full px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/15"
-                >
-                  Play Fallback HLS
-                </button>
-              </div>
-
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-3 border-t border-white/10 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setForceInlineEmbed(true)}
-                  className="min-h-[36px] rounded-lg bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/85 transition-colors hover:bg-white/20"
-                >
-                  Attempt Inline Frame
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectManualProvider('auto')}
-                  className="min-h-[36px] rounded-lg bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/75 transition-colors hover:bg-white/20"
-                >
-                  Back to Sources
-                </button>
-              </div>
-            </div>
-          </div>
-        )
-      ) : (
-        <video
-          ref={videoRef}
-          poster={posterUrl}
-          playsInline
-          crossOrigin="anonymous"
-          onClick={() => {
-            if (openMenu) {
-              setOpenMenu(null);
-            } else {
-              togglePlay();
-            }
-          }}
-          onPlay={() => {
-            setIsPlaying(true);
-            setIsBuffering(false);
-          }}
-          onPause={() => setIsPlaying(false)}
-          onWaiting={() => setIsBuffering(true)}
-          onPlaying={() => setIsBuffering(false)}
-          onLoadedMetadata={(e) => {
-            const vid = e.currentTarget;
-            if (Number.isFinite(vid.duration)) {
-              setDuration(vid.duration);
-            }
-          }}
-          onTimeUpdate={(e) => {
-            const vid = e.currentTarget;
-            setCurrentTime(vid.currentTime);
-            if (Number.isFinite(vid.duration) && vid.duration > 0) {
-              setDuration(vid.duration);
-              const pct = Math.round((vid.currentTime / vid.duration) * 100);
-              if (Math.abs(pct - lastReportedProgressRef.current) >= 5) {
-                lastReportedProgressRef.current = pct;
-                onTimeProgress?.(pct, vid.currentTime, vid.duration);
+      {/* Native HLS / MP4 Video Element */}
+      <video
+        ref={videoRef}
+        poster={posterUrl}
+        playsInline
+        onClick={() => {
+          if (openMenu) {
+            setOpenMenu(null);
+          } else {
+            togglePlay();
+          }
+        }}
+        onPlay={() => {
+          setIsPlaying(true);
+          setIsBuffering(false);
+        }}
+        onPause={(e) => {
+          setIsPlaying(false);
+          const vid = e.currentTarget;
+          if (vid.currentTime >= 0.5) {
+            const validDur =
+              Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 0;
+            const pct =
+              validDur > 0 ? Math.round((vid.currentTime / validDur) * 100) : 0;
+            lastReportedTimeRef.current = vid.currentTime;
+            onTimeProgress?.(pct, vid.currentTime, validDur);
+          }
+        }}
+        onWaiting={() => setIsBuffering(true)}
+        onPlaying={() => setIsBuffering(false)}
+        onLoadedMetadata={(e) => {
+          const vid = e.currentTarget;
+          const validDur =
+            Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 0;
+          if (validDur > 0) {
+            setDuration(validDur);
+          }
+          const targetStart = initialTimeRef.current;
+          if (!hasAppliedInitialSeekRef.current && targetStart >= 1) {
+            if (validDur === 0 || targetStart < validDur - 2) {
+              hasAppliedInitialSeekRef.current = true;
+              const clamped =
+                validDur > 0 ? Math.min(targetStart, Math.max(0, validDur - 2)) : targetStart;
+              try {
+                vid.currentTime = clamped;
+                setCurrentTime(clamped);
+              } catch {
+                hasAppliedInitialSeekRef.current = false;
               }
+            } else {
+              hasAppliedInitialSeekRef.current = true;
             }
-            if (vid.buffered.length > 0) {
-              setBufferedEnd(vid.buffered.end(vid.buffered.length - 1));
+          }
+          syncTextTracks();
+        }}
+        onTimeUpdate={(e) => {
+          const vid = e.currentTarget;
+          setCurrentTime(vid.currentTime);
+          const validDur =
+            Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 0;
+          if (validDur > 0) {
+            setDuration(validDur);
+          }
+          const pct =
+            validDur > 0 ? Math.round((vid.currentTime / validDur) * 100) : 0;
+          if (
+            vid.currentTime >= 0.5 &&
+            (lastReportedTimeRef.current < 0 ||
+              Math.abs(vid.currentTime - lastReportedTimeRef.current) >= 2)
+          ) {
+            lastReportedTimeRef.current = vid.currentTime;
+            onTimeProgress?.(pct, vid.currentTime, validDur);
+          }
+          if (vid.buffered.length > 0) {
+            setBufferedEnd(vid.buffered.end(vid.buffered.length - 1));
+          }
+        }}
+        onSeeked={(e) => {
+          const vid = e.currentTarget;
+          setCurrentTime(vid.currentTime);
+          if (vid.currentTime >= 0.5) {
+            const validDur =
+              Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 0;
+            const pct =
+              validDur > 0 ? Math.round((vid.currentTime / validDur) * 100) : 0;
+            lastReportedTimeRef.current = vid.currentTime;
+            onTimeProgress?.(pct, vid.currentTime, validDur);
+          }
+        }}
+        onEnded={(e) => {
+          const vid = e.currentTarget;
+          const validDur =
+            Number.isFinite(vid.duration) && vid.duration > 0
+              ? vid.duration
+              : duration;
+          setIsPlaying(false);
+          onTimeProgress?.(100, validDur, validDur);
+          onNextEpisode?.();
+        }}
+        onError={(e) => {
+          const vid = e.currentTarget;
+          if (nativeFallbackUrlRef.current) {
+            const fallbackUrl = nativeFallbackUrlRef.current;
+            nativeFallbackUrlRef.current = null;
+            if (fallbackUrl.startsWith('/api/')) {
+              vid.crossOrigin = 'anonymous';
+            } else {
+              vid.removeAttribute('crossorigin');
             }
-          }}
-          onEnded={() => {
-            setIsPlaying(false);
-            onTimeProgress?.(100, duration, duration);
-            onNextEpisode?.();
-          }}
-          onError={() => {
-            if (stream && !resolutionError) {
-              setResolutionError({
-                name: 'StreamResolutionError',
-                code: 'UPSTREAM_ERROR',
-                message: `${stream.providerName} failed during playback — try another source.`,
-                attemptedProviders: [stream.providerId],
-                canRetrySkipFirst: provider === 'auto' && !skipFirstAttempt,
-                details: {},
-              });
-            }
-          }}
-          className="h-full w-full bg-black object-contain"
-        >
-          {proxiedSubtitles.map((track) =>
-            track.format === 'vtt' || !track.format ? (
-              <track
-                key={`${track.lang}-${track.idx}`}
-                kind="subtitles"
-                label={track.lang}
-                src={track.proxiedUrl}
-                default={track.idx === selectedSubtitleIdx}
-              />
-            ) : null
-          )}
-        </video>
-      )}
+            vid.src = fallbackUrl;
+            vid.play().catch(() => {
+              setIsPlaying(false);
+            });
+            return;
+          }
+          if (stream && !resolutionError) {
+            setResolutionError({
+              name: 'StreamResolutionError',
+              code: 'UPSTREAM_ERROR',
+              message: `${stream.providerName} failed during playback — try another source.`,
+              attemptedProviders: [stream.providerId],
+              canRetrySkipFirst: provider === 'auto' && !skipFirstAttempt,
+              details: {},
+            });
+          }
+        }}
+        className="h-full w-full bg-black object-contain"
+      >
+        {proxiedSubtitles.map((track) =>
+          track.format === 'vtt' || !track.format ? (
+            <track
+              key={`${track.lang}-${track.idx}`}
+              ref={(el) => {
+                trackRefs.current[track.idx] = el;
+              }}
+              kind="subtitles"
+              label={track.lang}
+              src={track.proxiedUrl}
+              default={track.idx === selectedSubtitleIdx}
+              onLoad={syncTextTracks}
+            />
+          ) : null
+        )}
+      </video>
 
       {/* Edge Contrast Vignettes */}
-      {!stream?.isEmbed && (
-        <div
-          className={`pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/65 transition-opacity duration-200 ease-[cubic-bezier(0.25,0.1,0.25,1)] ${
-            controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0'
-          }`}
-        />
-      )}
+      <div
+        className={`pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/65 transition-opacity duration-200 ease-[cubic-bezier(0.25,0.1,0.25,1)] ${
+          controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
 
       {/* Loading / Buffering Spinner */}
       {(isLoadingStream || isBuffering) && !resolutionError && (
@@ -784,15 +873,15 @@ export function AppleTVPlayer({
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white px-5 py-2 text-xs font-semibold text-black transition-transform hover:scale-[1.02] active:scale-95"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                <span>Try another source</span>
+                <span>Try next mirror</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => selectManualProvider('external')}
+                onClick={() => selectManualProvider('fallback')}
                 className="liquid-glass inline-flex min-h-[44px] items-center rounded-full px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/15"
               >
-                Open MegaPlay Player
+                Fallback HLS
               </button>
             </div>
 
@@ -802,18 +891,10 @@ export function AppleTVPlayer({
                   Manual Source Switcher
                 </p>
                 <div className="flex flex-wrap justify-center gap-1.5">
-                  {(['animesdk', 'kuhi', 'anivexa', 'anipy', 'fallback'] as const).map((pid) => {
+                  {(['stremio', 'fallback'] as const).map((pid) => {
                     const statusItem = providerStatuses.find((s) => s.id === pid);
                     const label =
-                      pid === 'animesdk'
-                        ? 'AnimeSDK'
-                        : pid === 'kuhi'
-                        ? 'Kuhi'
-                        : pid === 'anivexa'
-                        ? 'Anivexa'
-                        : pid === 'anipy'
-                        ? 'Anipy'
-                        : 'Fallback HLS';
+                      pid === 'stremio' ? 'Stremio (PenguPlay)' : 'Fallback HLS';
                     return (
                       <button
                         key={pid}
@@ -851,9 +932,7 @@ export function AppleTVPlayer({
         onMouseEnter={() => setIsHoveringControls(true)}
         onMouseLeave={() => setIsHoveringControls(false)}
         className={`absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-3 px-4 pt-3 transition-opacity duration-200 ease-[cubic-bezier(0.25,0.1,0.25,1)] sm:px-6 sm:pt-4 ${
-          stream?.isEmbed ? 'bg-black/85 pb-2.5 backdrop-blur-md' : ''
-        } ${
-          controlsVisible || !isPlaying || Boolean(resolutionError) || Boolean(stream?.isEmbed)
+          controlsVisible || !isPlaying || Boolean(resolutionError)
             ? 'opacity-100'
             : 'pointer-events-none opacity-0'
         }`}
@@ -911,7 +990,7 @@ export function AppleTVPlayer({
             </button>
 
             {openMenu === 'cc' && (
-              <div className="liquid-glass-surface absolute right-0 mt-2 w-56 rounded-2xl p-2 text-xs text-white shadow-2xl">
+              <div className="liquid-glass-surface absolute right-0 mt-2 max-h-72 w-60 overflow-y-auto rounded-2xl p-2 text-xs text-white shadow-2xl">
                 <p className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50">
                   Subtitles
                 </p>
@@ -969,7 +1048,7 @@ export function AppleTVPlayer({
             </button>
 
             {openMenu === 'settings' && (
-              <div className="liquid-glass-surface absolute right-0 mt-2 w-64 space-y-3 rounded-2xl p-3.5 text-xs text-white shadow-2xl">
+              <div className="liquid-glass-surface absolute right-0 mt-2 max-h-80 w-64 space-y-3 overflow-y-auto rounded-2xl p-3.5 text-xs text-white shadow-2xl">
                 <div>
                   <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50">
                     Quality
@@ -1060,26 +1139,6 @@ export function AppleTVPlayer({
                   </div>
                 )}
 
-                {stream?.isEmbed && (
-                  <div>
-                    <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50">
-                      Embed Framing
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setCropEmbedHeader((v) => !v)}
-                      className={`flex min-h-[36px] w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left font-semibold ${
-                        cropEmbedHeader
-                          ? 'bg-[#0A84FF] text-white'
-                          : 'bg-white/10 text-gray-200 hover:bg-white/20'
-                      }`}
-                    >
-                      <span>Crop External Header (-120px)</span>
-                      {cropEmbedHeader && <Check className="h-3.5 w-3.5 shrink-0" />}
-                    </button>
-                  </div>
-                )}
-
                 <div>
                   <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50">
                     Source Switcher
@@ -1116,7 +1175,7 @@ export function AppleTVPlayer({
       </div>
 
       {/* Center Transport Controls */}
-      {!resolutionError && !stream?.isEmbed && (
+      {!resolutionError && (
         <div
           className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-6 transition-opacity duration-200 ease-[cubic-bezier(0.25,0.1,0.25,1)] sm:gap-10 ${
             controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0'
@@ -1183,7 +1242,6 @@ export function AppleTVPlayer({
       )}
 
       {/* Bottom Scrubber & Minimal Action Strip */}
-      {!stream?.isEmbed && (
       <div
         onMouseEnter={() => setIsHoveringControls(true)}
         onMouseLeave={() => setIsHoveringControls(false)}
@@ -1311,7 +1369,6 @@ export function AppleTVPlayer({
           </div>
         </div>
       </div>
-      )}
     </div>
   );
 }

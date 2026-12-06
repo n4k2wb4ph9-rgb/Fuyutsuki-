@@ -14,18 +14,13 @@ import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { HeroTitle } from '../components/HeroTitle';
 import { WatchListControls } from '../components/WatchListControls';
 import { useAnimeLogoWaterfall } from '../hooks/useAnimeLogoWaterfall';
-import { clampProgress, formatEpisodeMeta } from '../utils/catalog';
+import {
+  clampProgress,
+  formatContinueWatchingMeta,
+  getContinueWatchingItems,
+} from '../utils/catalog';
 import { fetchSimulcasts } from '../api/anilist';
 import type { AnimeEntry } from '../data/mockData';
-
-const CONTINUE_PROGRESS = [92, 64, 48, 76, 35];
-const CONTINUE_EPISODES = [
-  { s: 1, e: 13, m: 1 },
-  { s: 1, e: 6, m: 9 },
-  { s: 2, e: 4, m: 14 },
-  { s: 1, e: 28, m: 6 },
-  { s: 1, e: 2, m: 18 },
-];
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -34,6 +29,8 @@ export function HomePage() {
   const {
     trendingAnime,
     heroAnime,
+    catalogMap,
+    watchHistory,
     isLoadingTrending,
     isHeroMuted,
     toggleHeroMute,
@@ -102,7 +99,7 @@ export function HomePage() {
   const heroPlayLabel =
     activeAnime?.mediaFormat === 'MOVIE' ? 'Play' : 'Play Episode 1';
 
-  const continueItems = trendingAnime.slice(0, 5);
+  const continueRecords = getContinueWatchingItems(watchHistory, 10);
   const top10Items = trendingAnime.slice(0, 10);
   const newReleaseItems = [
     ...trendingAnime.slice(4, 12),
@@ -345,69 +342,116 @@ export function HomePage() {
           </div>
 
           <div className="scrollbar-hide flex gap-4 overflow-x-auto px-5 pb-2 sm:px-8">
-            {continueItems.map((item, idx) => {
-              const epMeta = CONTINUE_EPISODES[idx % CONTINUE_EPISODES.length];
-              const pct = clampProgress(
-                CONTINUE_PROGRESS[idx % CONTINUE_PROGRESS.length]
-              );
-              const label = formatEpisodeMeta(epMeta.s, epMeta.e, epMeta.m);
-
-              return (
-                <div
-                  key={item.id}
-                  className="w-[272px] shrink-0 sm:w-[308px]"
+            {continueRecords.length === 0 ? (
+              <div className="liquid-glass-surface flex w-full max-w-md items-center justify-between gap-4 rounded-2xl border border-white/10 p-5">
+                <div>
+                  <p className="text-sm font-bold text-white">
+                    No episodes in progress yet
+                  </p>
+                  <p className="mt-0.5 text-xs text-gray-400">
+                    Start watching any anime and your resume spot will appear here.
+                  </p>
+                </div>
+                <Link
+                  to="/browse"
+                  className="shrink-0 rounded-full bg-white px-4 py-2 text-xs font-bold text-black"
                 >
-                  <motion.button
-                    type="button"
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.96 }}
-                    onClick={() => openPlayer(item.id, epMeta.s, epMeta.e)}
-                    aria-label={`Continue watching ${item.title} ${label}`}
-                    className="relative block aspect-video w-full overflow-hidden rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E] text-left"
-                  >
-                    <ArtworkDisplay
-                      imageUrl={item.heroUrl || item.posterUrl}
-                      alt={item.title}
-                      artTheme={item.artTheme}
-                      variant="landscape"
-                    />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-black/65 to-transparent" />
+                  Browse
+                </Link>
+              </div>
+            ) : (
+              continueRecords.map((record) => {
+                const catalogAnime =
+                  catalogMap[record.animeId] ||
+                  trendingAnime.find((a) => a.id === record.animeId);
+                const epNumber = record.episodeNumber ?? record.episode ?? 1;
+                const displayTitle =
+                  catalogAnime?.title || record.title || `Anime #${record.animeId}`;
+                const imageUrl =
+                  catalogAnime?.heroUrl ||
+                  catalogAnime?.bannerImage ||
+                  catalogAnime?.posterUrl ||
+                  record.heroUrl ||
+                  record.posterUrl ||
+                  '';
+                const artTheme = catalogAnime?.artTheme ?? 'obsidian';
+                const hasWatchedTime =
+                  typeof record.currentTime === 'number' && record.currentTime >= 1;
+                const computedPct =
+                  typeof record.currentTime === 'number' &&
+                  typeof record.duration === 'number' &&
+                  record.duration > 0
+                    ? Math.max(
+                        hasWatchedTime ? 4 : 0,
+                        clampProgress((record.currentTime / record.duration) * 100)
+                      )
+                    : Math.max(hasWatchedTime ? 4 : 0, clampProgress(record.progress));
+                const label = formatContinueWatchingMeta(record);
 
-                    <div className="absolute right-3.5 bottom-4.5 left-3.5 flex items-end justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-bold tracking-tight text-white drop-shadow">
-                          {item.title}
-                        </p>
-                        <div className="mt-1 flex items-center gap-1.5 text-xs font-medium text-gray-200">
-                          <Play
-                            className="h-3.5 w-3.5 shrink-0 fill-white text-white"
-                            aria-hidden="true"
-                          />
-                          <span className="truncate tabular-nums">{label}</span>
+                return (
+                  <div
+                    key={`${record.animeId}-${record.season}-${epNumber}`}
+                    className="w-[272px] shrink-0 sm:w-[308px]"
+                  >
+                    <motion.button
+                      type="button"
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.96 }}
+                      onClick={() =>
+                        openPlayer(
+                          record.animeId,
+                          record.season,
+                          epNumber,
+                          record.currentTime
+                        )
+                      }
+                      aria-label={`Continue watching ${displayTitle} ${label}`}
+                      className="relative block aspect-video w-full overflow-hidden rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E] text-left"
+                    >
+                      <ArtworkDisplay
+                        imageUrl={imageUrl}
+                        alt={displayTitle}
+                        artTheme={artTheme}
+                        variant="landscape"
+                      />
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-black/65 to-transparent" />
+
+                      <div className="absolute right-3.5 bottom-4.5 left-3.5 flex items-end justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold tracking-tight text-white drop-shadow">
+                            {displayTitle}
+                          </p>
+                          <div className="mt-1 flex items-center gap-1.5 text-xs font-medium text-gray-200">
+                            <Play
+                              className="h-3.5 w-3.5 shrink-0 fill-white text-white"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate tabular-nums">{label}</span>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    {/* Subtle progress bar at bottom */}
-                    <div className="absolute right-3.5 bottom-2.5 left-3.5 h-1 overflow-hidden rounded-full bg-white/25">
-                      <div
-                        className="h-full rounded-full bg-white"
-                        style={{ width: `${pct}%` }}
-                      />
+                      {/* Subtle progress bar at bottom */}
+                      <div className="absolute right-3.5 bottom-2.5 left-3.5 h-1 overflow-hidden rounded-full bg-white/25">
+                        <div
+                          className="h-full rounded-full bg-white"
+                          style={{ width: `${computedPct}%` }}
+                        />
+                      </div>
+                    </motion.button>
+                    <div className="mt-1.5 flex items-center justify-between px-1">
+                      <Link
+                        to={`/anime/${record.animeId}`}
+                        state={catalogAnime ? { anime: catalogAnime } : undefined}
+                        className="truncate text-xs font-medium text-gray-400 transition-colors hover:text-white"
+                      >
+                        {record.episodeTitle || `Episode ${epNumber}`}
+                      </Link>
                     </div>
-                  </motion.button>
-                  <div className="mt-1.5 flex items-center justify-between px-1">
-                    <Link
-                      to={`/anime/${item.id}`}
-                      state={{ anime: item }}
-                      className="truncate text-xs font-medium text-gray-400 transition-colors hover:text-white"
-                    >
-                      {item.seasons[0]?.episodes[0]?.title || 'Series Details'}
-                    </Link>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </section>
 

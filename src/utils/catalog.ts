@@ -521,13 +521,121 @@ export function setAnimeWatchStatus(
   return next;
 }
 
+export const CONTINUE_WATCHING_STORAGE_KEY = 'anikura_history_v1';
+
 export interface WatchHistoryRecord {
   animeId: string;
   season: number;
+  episode?: number;
   episodeNumber: number;
   episodeTitle: string;
+  currentTime?: number;
+  duration?: number;
   progress: number;
   watchedAt: number;
+  title?: string;
+  heroUrl?: string;
+  posterUrl?: string;
+}
+
+export function formatResumeClock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) {
+    return `${hours}:${mins.toString().padStart(2, '0')}:${secs
+      .toString()
+      .padStart(2, '0')}`;
+  }
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+export function normalizeWatchHistoryRecord(
+  raw: unknown
+): WatchHistoryRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const animeId =
+    typeof obj.animeId === 'string' && obj.animeId.trim()
+      ? obj.animeId.trim()
+      : null;
+  if (!animeId) return null;
+
+  const rawEp = Number(obj.episodeNumber ?? obj.episode ?? 1);
+  const episodeNumber =
+    Number.isFinite(rawEp) && rawEp >= 1 ? Math.floor(rawEp) : 1;
+  const rawSeason = Number(obj.season ?? 1);
+  const season =
+    Number.isFinite(rawSeason) && rawSeason >= 1 ? Math.floor(rawSeason) : 1;
+
+  const rawCurrentTime =
+    typeof obj.currentTime === 'number' &&
+    Number.isFinite(obj.currentTime) &&
+    obj.currentTime >= 0
+      ? Math.round(obj.currentTime * 10) / 10
+      : undefined;
+
+  const rawDuration =
+    typeof obj.duration === 'number' &&
+    Number.isFinite(obj.duration) &&
+    obj.duration > 0
+      ? Math.round(obj.duration * 10) / 10
+      : undefined;
+
+  let progress =
+    typeof obj.progress === 'number' && Number.isFinite(obj.progress)
+      ? clampProgress(obj.progress)
+      : 0;
+  if (
+    rawCurrentTime !== undefined &&
+    rawDuration !== undefined &&
+    rawDuration > 0
+  ) {
+    progress = clampProgress((rawCurrentTime / rawDuration) * 100);
+  }
+
+  const watchedAt =
+    typeof obj.watchedAt === 'number' && Number.isFinite(obj.watchedAt)
+      ? obj.watchedAt
+      : Date.now();
+
+  const episodeTitle =
+    typeof obj.episodeTitle === 'string' && obj.episodeTitle.trim()
+      ? obj.episodeTitle.trim()
+      : `Episode ${episodeNumber}`;
+
+  return {
+    animeId,
+    season,
+    episode: episodeNumber,
+    episodeNumber,
+    episodeTitle,
+    ...(rawCurrentTime !== undefined ? { currentTime: rawCurrentTime } : {}),
+    ...(rawDuration !== undefined ? { duration: rawDuration } : {}),
+    progress,
+    watchedAt,
+    ...(typeof obj.title === 'string' && obj.title.trim()
+      ? { title: obj.title.trim() }
+      : {}),
+    ...(typeof obj.heroUrl === 'string' && obj.heroUrl.trim()
+      ? { heroUrl: obj.heroUrl.trim() }
+      : {}),
+    ...(typeof obj.posterUrl === 'string' && obj.posterUrl.trim()
+      ? { posterUrl: obj.posterUrl.trim() }
+      : {}),
+  };
+}
+
+export function normalizeWatchHistoryList(raw: unknown): WatchHistoryRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const results: WatchHistoryRecord[] = [];
+  for (const item of raw) {
+    const normalized = normalizeWatchHistoryRecord(item);
+    if (normalized) results.push(normalized);
+  }
+  return results;
 }
 
 export function upsertWatchHistory(
@@ -535,15 +643,69 @@ export function upsertWatchHistory(
   entry: WatchHistoryRecord,
   limit: number = 40
 ): WatchHistoryRecord[] {
+  const episodeNumber = Math.max(
+    1,
+    Math.floor(entry.episodeNumber ?? entry.episode ?? 1)
+  );
+  const season = Math.max(1, Math.floor(entry.season || 1));
+
+  const existing = history.find(
+    (item) =>
+      item.animeId === entry.animeId &&
+      item.season === season &&
+      item.episodeNumber === episodeNumber
+  );
+
+  const currentTime =
+    typeof entry.currentTime === 'number' && Number.isFinite(entry.currentTime)
+      ? Math.max(0, Math.round(entry.currentTime * 10) / 10)
+      : existing?.currentTime;
+
+  const duration =
+    typeof entry.duration === 'number' &&
+    Number.isFinite(entry.duration) &&
+    entry.duration > 0
+      ? Math.round(entry.duration * 10) / 10
+      : existing?.duration;
+
+  const computedProgress =
+    typeof currentTime === 'number' &&
+    typeof duration === 'number' &&
+    duration > 0
+      ? clampProgress((currentTime / duration) * 100)
+      : clampProgress(entry.progress);
+
+  const merged: WatchHistoryRecord = {
+    animeId: entry.animeId,
+    season,
+    episode: episodeNumber,
+    episodeNumber,
+    episodeTitle:
+      entry.episodeTitle || existing?.episodeTitle || `Episode ${episodeNumber}`,
+    ...(currentTime !== undefined ? { currentTime } : {}),
+    ...(duration !== undefined ? { duration } : {}),
+    progress: computedProgress,
+    watchedAt: entry.watchedAt,
+    ...(entry.title || existing?.title
+      ? { title: entry.title || existing?.title }
+      : {}),
+    ...(entry.heroUrl || existing?.heroUrl
+      ? { heroUrl: entry.heroUrl || existing?.heroUrl }
+      : {}),
+    ...(entry.posterUrl || existing?.posterUrl
+      ? { posterUrl: entry.posterUrl || existing?.posterUrl }
+      : {}),
+  };
+
   const filtered = history.filter(
     (item) =>
       !(
         item.animeId === entry.animeId &&
-        item.season === entry.season &&
-        item.episodeNumber === entry.episodeNumber
+        item.season === season &&
+        item.episodeNumber === episodeNumber
       )
   );
-  return [entry, ...filtered].slice(0, limit);
+  return [merged, ...filtered].slice(0, limit);
 }
 
 export function removeWatchHistoryEntry(
@@ -560,6 +722,82 @@ export function removeWatchHistoryEntry(
         item.episodeNumber === episodeNumber
       )
   );
+}
+
+export function getContinueWatchingItems(
+  history: WatchHistoryRecord[],
+  limit: number = 12
+): WatchHistoryRecord[] {
+  if (!Array.isArray(history) || limit <= 0) return [];
+  const sorted = [...history].sort(
+    (a, b) => (b.watchedAt || 0) - (a.watchedAt || 0)
+  );
+  const seenAnime = new Set<string>();
+  const items: WatchHistoryRecord[] = [];
+  for (const record of sorted) {
+    if (!record.animeId || seenAnime.has(record.animeId)) continue;
+    seenAnime.add(record.animeId);
+    items.push(record);
+    if (items.length >= limit) break;
+  }
+  return items;
+}
+
+export function getSavedResumeTime(
+  history: WatchHistoryRecord[],
+  animeId: string,
+  season: number,
+  episodeNumber: number
+): number {
+  const match = history.find(
+    (item) =>
+      item.animeId === animeId &&
+      item.season === season &&
+      (item.episodeNumber === episodeNumber || item.episode === episodeNumber)
+  );
+  if (!match || typeof match.currentTime !== 'number' || !Number.isFinite(match.currentTime)) {
+    return 0;
+  }
+  if (match.currentTime < 1) return 0;
+  if (
+    typeof match.duration === 'number' &&
+    Number.isFinite(match.duration) &&
+    match.duration > 0 &&
+    match.currentTime >= match.duration - 3
+  ) {
+    return 0;
+  }
+  return match.currentTime;
+}
+
+export function formatContinueWatchingMeta(
+  record: Pick<
+    WatchHistoryRecord,
+    'season' | 'episodeNumber' | 'episode' | 'currentTime' | 'duration' | 'progress'
+  >
+): string {
+  const safeSeason = Math.max(1, Math.floor(record.season || 1));
+  const safeEp = Math.max(
+    1,
+    Math.floor(record.episodeNumber ?? record.episode ?? 1)
+  );
+  const cur = record.currentTime;
+  if (typeof cur === 'number' && Number.isFinite(cur) && cur >= 1) {
+    const ts = formatResumeClock(cur);
+    if (
+      typeof record.duration === 'number' &&
+      Number.isFinite(record.duration) &&
+      record.duration > cur
+    ) {
+      const minsLeft = Math.max(1, Math.ceil((record.duration - cur) / 60));
+      return `S${safeSeason}, E${safeEp} • Left at ${ts} (${minsLeft}m left)`;
+    }
+    return `S${safeSeason}, E${safeEp} • Left at ${ts}`;
+  }
+  if (typeof record.progress === 'number' && record.progress > 0) {
+    return `S${safeSeason}, E${safeEp} • ${clampProgress(record.progress)}%`;
+  }
+  return `S${safeSeason}, E${safeEp}`;
 }
 
 export interface BrowseableAnime extends SearchableAnime {

@@ -19,10 +19,13 @@ import {
   StreamResolutionError,
   warmupProviders,
   type StreamProviderId,
+  type StreamResult,
 } from './lib/stream-providers/index.ts';
 import {
   CORS_HEADERS,
+  buildUnifiedProxyUrl,
   buildUpstreamHeaders,
+  classifyProxyResponseKind,
   inferSegmentContentType,
   isLocalProxyEnabled,
   playlistCache,
@@ -137,7 +140,36 @@ async function createServer() {
     }
   });
 
-  app.options('/api/stream/*', (_req: Request, res: Response) => {
+  const formatStreamResponse = (stream: StreamResult) => {
+    const proxyActive = isLocalProxyEnabled() && !stream.alreadyProxied;
+    if (!proxyActive) {
+      return {
+        ...stream,
+        useLocalProxy: false,
+      };
+    }
+
+    const proxiedStreamUrl = buildUnifiedProxyUrl(stream.m3u8Url, stream.headers);
+    const proxiedSubtitles = stream.subtitles.map((sub) => ({
+      ...sub,
+      url: sub.url.startsWith('/api/')
+        ? sub.url
+        : buildUnifiedProxyUrl(sub.url, stream.headers),
+    }));
+
+    return {
+      ...stream,
+      m3u8Url: proxiedStreamUrl,
+      videoUrl: proxiedStreamUrl,
+      playUrl: stream.playUrl ?? stream.m3u8Url,
+      upstreamUrl: stream.m3u8Url,
+      subtitles: proxiedSubtitles,
+      alreadyProxied: true,
+      useLocalProxy: true,
+    };
+  };
+
+  app.options(['/api/stream/*', '/api/proxy'], (_req: Request, res: Response) => {
     for (const [k, v] of Object.entries(CORS_HEADERS)) {
       res.setHeader(k, v);
     }
@@ -152,11 +184,9 @@ async function createServer() {
     });
   });
 
-  app.get('/api/stream/diagnostics', async (req: Request, res: Response) => {
+  app.get('/api/stream/diagnostics', async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    const includeExtractProbe =
-      req.query.extract === '1' || req.query.extract === 'true';
-    const diagnostics = await runProviderDiagnostics({ includeExtractProbe });
+    const diagnostics = await runProviderDiagnostics();
     res.json({
       ok: true,
       useLocalProxy: isLocalProxyEnabled(),
@@ -169,48 +199,106 @@ async function createServer() {
     res.json({ ok: true });
   });
 
+  const handleStremioStreamRequest = async (req: Request, res: Response) => {
+    const kitsuId =
+      parsePositiveInt(req.params.kitsuId) ??
+      parsePositiveInt(req.query.kitsuId) ??
+      parsePositiveInt(req.query.id);
+    const episode =
+      parsePositiveInt(req.params.episode) ??
+      parsePositiveInt(req.query.ep) ??
+      parsePositiveInt(req.query.episode) ??
+      1;
+    const rawAudio = parseBoundedText(req.query.audio, 10)?.toLowerCase();
+    const preferDub = rawAudio === 'dub';
+    const skipFirst =
+      req.query.skipFirst === 'true' || req.query.skipFirst === '1';
+
+    if (!kitsuId) {
+      res.status(400).json({ ok: false, error: 'Provide a valid numeric Kitsu anime ID (kitsuId).' });
+      return;
+    }
+
+    try {
+      const stream = await resolveStream(undefined, episode, preferDub, {
+        kitsuId,
+        provider: 'stremio',
+        skipFirst,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        ok: true,
+        ...formatStreamResponse(stream),
+        providers: getProviderStatuses(),
+      });
+    } catch (error) {
+      res.setHeader('Cache-Control', 'no-store');
+      if (error instanceof StreamResolutionError) {
+        res.status(200).json({
+          ok: false,
+          error: error.message,
+          resolutionError: error.toJSON(),
+          providers: getProviderStatuses(),
+        });
+        return;
+      }
+      res.status(200).json({
+        ok: false,
+        error:
+          error instanceof Error ? error.message : 'Failed to resolve Stremio stream',
+        resolutionError: new StreamResolutionError({
+          message: 'Stream unavailable — try another source',
+          code: 'ALL_FAILED',
+          attemptedProviders: ['stremio'],
+        }).toJSON(),
+        providers: getProviderStatuses(),
+      });
+    }
+  };
+
+  app.get('/api/stremio/stream', handleStremioStreamRequest);
+  app.get('/api/stremio/stream/:kitsuId/:episode', handleStremioStreamRequest);
+
   app.get('/api/stream/resolve', async (req: Request, res: Response) => {
+    const kitsuId = parsePositiveInt(req.query.kitsuId);
     const anilistIdParam =
       parseBoundedText(req.query.anilistId, 120) ||
       parseBoundedText(req.query.episodeId, 300);
     const tmdbId = parsePositiveInt(req.query.tmdbId);
     const title = parseBoundedText(req.query.title, 200);
-    const episode = parsePositiveInt(req.query.ep) ?? 1;
+    const episode =
+      parsePositiveInt(req.query.ep) ?? parsePositiveInt(req.query.episode) ?? 1;
     const rawAudio = parseBoundedText(req.query.audio, 10)?.toLowerCase();
     const preferDub = rawAudio === 'dub';
     const rawProvider = parseBoundedText(req.query.provider, 30)?.toLowerCase();
     const provider: StreamProviderId =
-      rawProvider === 'animesdk' ||
-      rawProvider === 'kuhi' ||
-      rawProvider === 'anivexa' ||
-      rawProvider === 'anipy' ||
-      rawProvider === 'fallback' ||
-      rawProvider === 'external'
+      rawProvider === 'stremio' || rawProvider === 'fallback'
         ? rawProvider
         : 'auto';
     const skipFirst =
       req.query.skipFirst === 'true' || req.query.skipFirst === '1';
     const pinnedUpstream = parseBoundedText(req.query.pinned, 60);
 
-    if (!anilistIdParam && !tmdbId && !title) {
-      res.status(400).json({ error: 'Provide anilistId, tmdbId, or title.' });
+    if (!kitsuId && !anilistIdParam && !tmdbId && !title) {
+      res
+        .status(400)
+        .json({ error: 'Provide kitsuId, anilistId, tmdbId, or title.' });
       return;
     }
 
     try {
       const stream = await resolveStream(anilistIdParam, episode, preferDub, {
+        kitsuId,
         title,
         tmdbId,
         provider,
         skipFirst,
         pinnedUpstream,
       });
-      const useLocalProxy = shouldUseLocalProxy(stream);
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         ok: true,
-        ...stream,
-        useLocalProxy,
+        ...formatStreamResponse(stream),
         providers: getProviderStatuses(),
       });
     } catch (error) {
@@ -235,6 +323,158 @@ async function createServer() {
         }).toJSON(),
         providers: getProviderStatuses(),
       });
+    }
+  });
+
+  app.get('/api/proxy', async (req: Request, res: Response) => {
+    for (const [k, v] of Object.entries(CORS_HEADERS)) {
+      res.setHeader(k, v);
+    }
+
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url : null;
+    const referer = typeof req.query.ref === 'string' ? req.query.ref : null;
+    const userAgent = typeof req.query.ua === 'string' ? req.query.ua : null;
+
+    const upstreamUrl = validateUpstreamUrl(rawUrl);
+    if (!upstreamUrl) {
+      res.status(400).json({ error: 'Invalid or disallowed upstream URL' });
+      return;
+    }
+
+    const upstreamHeaders = buildUpstreamHeaders(referer, userAgent);
+    const rangeHeader = req.headers.range;
+    if (typeof rangeHeader === 'string' && rangeHeader.trim()) {
+      upstreamHeaders['Range'] = rangeHeader;
+    } else {
+      const cacheKey = `unified|${upstreamUrl.toString()}|${referer ?? ''}|${userAgent ?? ''}`;
+      const cached = playlistCache.get(cacheKey);
+      if (cached) {
+        res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+        res.setHeader('Cache-Control', 'public, max-age=15');
+        res.status(200).send(cached);
+        return;
+      }
+    }
+
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+      const upstreamRes = await fetch(upstreamUrl.toString(), {
+        method: 'GET',
+        redirect: 'follow',
+        headers: upstreamHeaders,
+        signal: controller.signal,
+      });
+
+      if (!upstreamRes.ok || !upstreamRes.body) {
+        const status =
+          upstreamRes.status === 403 || upstreamRes.status === 404
+            ? upstreamRes.status
+            : 502;
+        res
+          .status(status)
+          .json({ error: `Upstream proxy returned HTTP ${upstreamRes.status}` });
+        return;
+      }
+
+      const finalUrl = upstreamRes.url || upstreamUrl.toString();
+      const contentType = upstreamRes.headers.get('content-type');
+      const kind = classifyProxyResponseKind(finalUrl, contentType);
+
+      if (kind === 'manifest') {
+        const manifestText = await upstreamRes.text();
+        if (!/#EXTM3U/i.test(manifestText)) {
+          res.status(502).json({
+            error: 'Upstream playlist did not return a valid #EXTM3U manifest',
+          });
+          return;
+        }
+        const rewritten = rewriteM3u8Playlist(
+          manifestText,
+          finalUrl,
+          referer,
+          userAgent,
+          'unified'
+        );
+        const cacheKey = `unified|${upstreamUrl.toString()}|${referer ?? ''}|${userAgent ?? ''}`;
+        playlistCache.set(cacheKey, rewritten);
+        res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+        res.setHeader('Cache-Control', 'public, max-age=15');
+        res.status(200).send(rewritten);
+        return;
+      }
+
+      if (kind === 'inspect') {
+        const buf = Buffer.from(await upstreamRes.arrayBuffer());
+        const headText = buf.subarray(0, 64).toString('utf8').trimStart();
+        if (headText.startsWith('#EXTM3U')) {
+          const rewritten = rewriteM3u8Playlist(
+            buf.toString('utf8'),
+            finalUrl,
+            referer,
+            userAgent,
+            'unified'
+          );
+          const cacheKey = `unified|${upstreamUrl.toString()}|${referer ?? ''}|${userAgent ?? ''}`;
+          playlistCache.set(cacheKey, rewritten);
+          res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+          res.setHeader('Cache-Control', 'public, max-age=15');
+          res.status(200).send(rewritten);
+          return;
+        }
+
+        let resolvedTarget = upstreamUrl;
+        try {
+          resolvedTarget = new URL(finalUrl);
+        } catch {
+          // Keep original parsed URL
+        }
+        res.status(upstreamRes.status === 206 ? 206 : 200);
+        res.setHeader(
+          'Content-Type',
+          inferSegmentContentType(resolvedTarget, contentType)
+        );
+        res.setHeader('Cache-Control', 'public, max-age=3600, immutable');
+        res.setHeader('Content-Length', String(buf.byteLength));
+        res.send(buf);
+        return;
+      }
+
+      let resolvedTarget = upstreamUrl;
+      try {
+        resolvedTarget = new URL(finalUrl);
+      } catch {
+        // Keep original parsed URL
+      }
+
+      res.status(upstreamRes.status === 206 ? 206 : 200);
+      res.setHeader(
+        'Content-Type',
+        inferSegmentContentType(resolvedTarget, contentType)
+      );
+      res.setHeader('Cache-Control', 'public, max-age=3600, immutable');
+
+      const contentLength = upstreamRes.headers.get('content-length');
+      if (contentLength) res.setHeader('Content-Length', contentLength);
+      const contentRange = upstreamRes.headers.get('content-range');
+      if (contentRange) res.setHeader('Content-Range', contentRange);
+      const acceptRanges = upstreamRes.headers.get('accept-ranges');
+      if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
+
+      const nodeStream = Readable.fromWeb(
+        upstreamRes.body as unknown as NodeWebReadableStream
+      );
+      await pipeline(nodeStream, res);
+    } catch (error) {
+      if (!res.headersSent) {
+        res.status(502).json({
+          error:
+            error instanceof Error ? error.message : 'Upstream proxy request failed',
+        });
+      }
     }
   });
 
@@ -285,8 +525,28 @@ async function createServer() {
         return;
       }
 
-      const manifestText = await upstreamRes.text();
+      const contentType = (upstreamRes.headers.get('content-type') || '').toLowerCase();
       const baseUrl = upstreamRes.url || upstreamUrl.toString();
+      if (
+        (contentType.startsWith('video/') || contentType.includes('matroska')) &&
+        !contentType.includes('mpegurl')
+      ) {
+        void upstreamRes.body?.cancel().catch(() => {});
+        res.status(415).json({
+          error: 'Upstream stream is direct video rather than an HLS manifest',
+          directUrl: baseUrl,
+        });
+        return;
+      }
+
+      const manifestText = await upstreamRes.text();
+      if (!/#EXTM3U/i.test(manifestText)) {
+        res.status(502).json({
+          error: 'Upstream playlist did not return a valid #EXTM3U manifest',
+        });
+        return;
+      }
+
       const rewritten = rewriteM3u8Playlist(manifestText, baseUrl, referer, userAgent);
       playlistCache.set(cacheKey, rewritten);
 
