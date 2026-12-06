@@ -18,6 +18,68 @@
   </head>
   <body class="bg-black text-white antialiased selection:bg-[#0A84FF]/40 selection:text-white">
     <div id="root"></div>
+    <script>
+      // Boot watchdog (plain ES5 on purpose so even a failed/unsupported bundle can't stop it).
+      // If React never mounts, show the real error instead of a blank screen.
+      (function () {
+        var lastError = '';
+        window.addEventListener('error', function (e) {
+          var t = e && e.target;
+          if (t && t !== window && (t.src || t.href)) {
+            lastError = 'Failed to load: ' + (t.src || t.href);
+          } else {
+            lastError = (e && e.message ? e.message : 'Script error') +
+              (e && e.filename ? '\n' + e.filename + ':' + e.lineno + ':' + e.colno : '');
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e && e.reason;
+          lastError = 'Unhandled rejection: ' + ((r && (r.stack || r.message)) || r);
+        });
+        function repair(clearData) {
+          var jobs = [];
+          try {
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+              jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (r) { return r.unregister(); }));
+              }));
+            }
+            if (window.caches && caches.keys) {
+              jobs.push(caches.keys().then(function (keys) {
+                return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+              }));
+            }
+          } catch (_) {}
+          try { sessionStorage.clear(); if (clearData) localStorage.clear(); } catch (_) {}
+          Promise.all(jobs).then(function () { location.reload(); }, function () { location.reload(); });
+        }
+        function btn(label, onclick) {
+          var b = document.createElement('button');
+          b.textContent = label;
+          b.onclick = onclick;
+          b.style.cssText = 'padding:10px 16px;margin:0 8px 8px 0;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);color:#fff;font-size:13px;font-weight:600';
+          return b;
+        }
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (!root || root.childNodes.length > 0) return;
+          document.body.style.background = '#000';
+          var box = document.createElement('div');
+          box.style.cssText = 'padding:24px;color:#fff;font-family:-apple-system,system-ui,sans-serif';
+          var h = document.createElement('h2');
+          h.textContent = 'The app did not start';
+          var pre = document.createElement('pre');
+          pre.style.cssText = 'white-space:pre-wrap;word-break:break-word;font-size:11px;background:rgba(255,255,255,.06);padding:12px;border-radius:12px';
+          pre.textContent = lastError || 'No error was reported. The script may have failed to load (stale cache or wrong asset path).';
+          box.appendChild(h);
+          box.appendChild(pre);
+          box.appendChild(btn('Reload', function () { location.reload(); }));
+          box.appendChild(btn('Clear cache & reload', function () { repair(false); }));
+          box.appendChild(btn('Reset saved data & reload', function () { repair(true); }));
+          root.appendChild(box);
+        }, 6000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
