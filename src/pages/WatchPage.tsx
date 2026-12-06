@@ -9,7 +9,9 @@ import {
 import { CheckCircle2, ChevronLeft, ListVideo } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { fetchAnimeById } from '../api/anilist';
+import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import type { AnimeEntry } from '../data/mockData';
+import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
 import { getSavedResumeTime } from '../utils/catalog';
 import {
   AppleTVPlayer,
@@ -46,6 +48,7 @@ export function WatchPage() {
   const routeAnime = (location.state as { anime?: AnimeEntry } | null)?.anime;
   const fallbackAnime = routeAnime ?? getAnimeById(id);
   const [anime, setAnime] = useState<AnimeEntry>(fallbackAnime);
+  const [aioMeta, setAioMeta] = useState<AioMetaData | null>(null);
 
   const [audioMode, setAudioMode] = useState<'SUB' | 'DUB'>(settings.defaultAudio);
   const [provider, setProvider] = useState<StreamProviderId>('auto');
@@ -55,26 +58,64 @@ export function WatchPage() {
   useEffect(() => {
     const base = routeAnime ?? getAnimeById(id);
     setAnime(base);
-    const numericId = Number(id);
-    if (!id || !Number.isInteger(numericId) || numericId <= 0) return;
+    setAioMeta(null);
+    if (!id) return;
 
     const controller = new AbortController();
-    fetchAnimeById(numericId, controller.signal)
-      .then((detailed) => {
-        setAnime(detailed);
-        registerEntries([detailed]);
+    let mounted = true;
+
+    fetchAioMeta(id, {
+      kitsuId,
+      title: base.title,
+      type: base.mediaFormat === 'MOVIE' ? 'movie' : 'series',
+      signal: controller.signal,
+    })
+      .then((meta) => {
+        if (mounted && meta) {
+          setAioMeta(meta);
+        }
       })
       .catch(() => {
-        // Keep base entry
+        // Keep AniList / local fallback
       });
-    return () => controller.abort();
-  }, [id, routeAnime, getAnimeById, registerEntries]);
 
+    const numericId = Number(id);
+    if (Number.isInteger(numericId) && numericId > 0) {
+      fetchAnimeById(numericId, controller.signal)
+        .then((detailed) => {
+          if (!mounted) return;
+          setAnime(detailed);
+          registerEntries([detailed]);
+        })
+        .catch(() => {
+          // Keep base entry
+        });
+    }
+
+    return () => {
+      mounted = false;
+      controller.abort();
+    };
+  }, [id, kitsuId, routeAnime, getAnimeById, registerEntries]);
+
+  const aioSeasons = useMemo(() => {
+    if (!aioMeta || aioMeta.videos.length === 0) return [];
+    return buildSeasonsFromAioVideos(
+      aioMeta.videos,
+      anime.artTheme,
+      `${anime.episodeDurationMinutes || 24}m`,
+      aioMeta.background || aioMeta.poster || anime.heroUrl || anime.posterUrl
+    );
+  }, [aioMeta, anime]);
+
+  const activeSeasons = aioSeasons.length > 0 ? aioSeasons : anime.seasons;
   const seasonData =
-    anime.seasons.find((s) => s.seasonNumber === seasonNum) ?? anime.seasons[0];
+    activeSeasons.find((s) => s.seasonNumber === seasonNum) ?? activeSeasons[0];
   const episodes = useMemo(() => {
     const raw = seasonData?.episodes ?? [];
-    if (anime.mediaFormat === 'MOVIE' || raw.length >= 12) return raw;
+    if (aioSeasons.length > 0 || anime.mediaFormat === 'MOVIE' || raw.length >= 12) {
+      return raw;
+    }
     return Array.from({ length: 12 }, (_, idx) => {
       if (raw[idx]) return raw[idx];
       return {
@@ -86,7 +127,7 @@ export function WatchPage() {
         artTheme: anime.artTheme,
       };
     });
-  }, [seasonData, anime]);
+  }, [aioSeasons.length, seasonData, anime]);
 
   const activeEpisode =
     episodes.find((ep) => ep.number === episodeNum) ?? episodes[0];
@@ -178,6 +219,7 @@ export function WatchPage() {
               showToast(`Switched stream source to ${label}`);
             }}
             autoSkipIntro={settings.autoSkipIntro}
+            autoplayNext={settings.autoplayNext}
             subtitlesEnabled={settings.subtitlesEnabled}
             nextEpisodeLabel={
               nextEpisode ? `Next: EP ${nextEpisode.number}` : undefined

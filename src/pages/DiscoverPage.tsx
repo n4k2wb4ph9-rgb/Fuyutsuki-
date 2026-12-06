@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Compass, ChevronRight, Flame, Radio, Star, Tv } from 'lucide-react';
+import { Compass, ChevronRight, Flame, Radio } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { fetchSimulcasts } from '../api/anilist';
@@ -42,7 +42,7 @@ export function DiscoverPage() {
             </h1>
           </div>
           <p className="mt-1 text-sm text-gray-400">
-            Explore trending series, airing simulcasts, and curated collections in 4K HDR.
+            Explore trending series and currently airing simulcasts.
           </p>
         </div>
       </header>
@@ -79,7 +79,13 @@ export function DiscoverPage() {
                   </div>
                   <p className="mt-2.5 truncate text-sm font-bold text-white">{item.title}</p>
                   <p className="truncate text-xs text-gray-400">
-                    {item.genre} · <span className="text-amber-400">★ {item.averageScore ? (item.averageScore / 10).toFixed(1) : '8.5'}</span>
+                    {item.genre}
+                    {typeof item.averageScore === 'number' && (
+                      <>
+                        {' '}
+                        · <span className="text-amber-400">★ {(item.averageScore / 10).toFixed(1)}</span>
+                      </>
+                    )}
                   </p>
                 </Link>
               </motion.div>

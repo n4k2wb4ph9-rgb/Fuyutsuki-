@@ -7,10 +7,6 @@ import React, {
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ANIME_CATALOG, ALL_ANIME_LIST, type AnimeEntry } from '../data/mockData';
-import {
-  SEED_NOTIFICATIONS,
-  type AppNotificationItem,
-} from '../data/communitySeed';
 import { fetchTrendingAnime } from '../api/anilist';
 import {
   CONTINUE_WATCHING_STORAGE_KEY,
@@ -40,16 +36,11 @@ export interface AppSettingsState {
   autoplayNext: boolean;
   autoSkipIntro: boolean;
   subtitlesEnabled: boolean;
-  blurSpoilers: boolean;
-  defaultLanding: '/' | '/discover' | '/browse' | '/schedule';
   matureFilter: boolean;
 }
 
 export interface UserProfileState {
   name: string;
-  handle: string;
-  tier: 'Free' | 'Apple One' | 'Premium';
-  signedIn: boolean;
 }
 
 interface AppStateContextValue {
@@ -79,13 +70,8 @@ interface AppStateContextValue {
   watchedEpisodes: Record<string, boolean>;
   toggleEpisodeWatched: (animeId: string, season: number, episodeNumber: number) => void;
   isEpisodeWatched: (animeId: string, season: number, episodeNumber: number) => boolean;
-  notifications: AppNotificationItem[];
-  unreadNotificationsCount: number;
-  markNotificationRead: (id: string) => void;
-  markAllNotificationsRead: () => void;
   userProfile: UserProfileState;
-  signInUser: (name: string) => void;
-  signOutUser: () => void;
+  updateDisplayName: (name: string) => void;
   settings: AppSettingsState;
   updateSettings: (partial: Partial<AppSettingsState>) => void;
   toggleTheme: () => void;
@@ -95,12 +81,8 @@ interface AppStateContextValue {
   settingsTab: SettingsTab;
   openSettings: (tab?: SettingsTab) => void;
   closeSettings: () => void;
-  isNotificationsOpen: boolean;
-  setNotificationsOpen: (open: boolean) => void;
   isQuickSearchOpen: boolean;
   setQuickSearchOpen: (open: boolean) => void;
-  isHeroMuted: boolean;
-  toggleHeroMute: () => void;
   activePlayer: PlayerSession | null;
   openPlayer: (
     animeId: string,
@@ -111,8 +93,6 @@ interface AppStateContextValue {
   closePlayer: () => void;
   isProfileOpen: boolean;
   setProfileOpen: (open: boolean) => void;
-  offerAccepted: boolean;
-  acceptOffer: () => void;
   toastMessage: string | null;
   showToast: (message: string) => void;
 }
@@ -124,7 +104,6 @@ const STORAGE_KEYS = {
   favorites: 'anikura_favorites_v1',
   following: 'anikura_following_v1',
   history: CONTINUE_WATCHING_STORAGE_KEY,
-  notifications: 'anikura_notifications_v1',
   settings: 'anikura_settings_v1',
   profile: 'anikura_profile_v1',
 };
@@ -156,16 +135,11 @@ const DEFAULT_SETTINGS: AppSettingsState = {
   autoplayNext: true,
   autoSkipIntro: true,
   subtitlesEnabled: true,
-  blurSpoilers: true,
-  defaultLanding: '/',
   matureFilter: false,
 };
 
 const DEFAULT_PROFILE: UserProfileState = {
-  name: 'GG',
-  handle: 'gg_member',
-  tier: 'Apple One',
-  signedIn: true,
+  name: 'Profile',
 };
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
@@ -179,20 +153,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [catalogMap, setCatalogMap] = useState<Record<string, AnimeEntry>>(ANIME_CATALOG);
 
   const [libraryIds, setLibraryIds] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.library, ['solo-leveling', 'frieren'])
+    readStorage<string[]>(STORAGE_KEYS.library, [])
   );
   const [watchStatusMap, setWatchStatusMap] = useState<Record<string, WatchStatus>>(() =>
-    readStorage<Record<string, WatchStatus>>(STORAGE_KEYS.watchStatus, {
-      'solo-leveling': 'watching',
-      frieren: 'completed',
-      'kaiju-no-8': 'planToWatch',
-    })
+    readStorage<Record<string, WatchStatus>>(STORAGE_KEYS.watchStatus, {})
   );
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.favorites, ['frieren'])
+    readStorage<string[]>(STORAGE_KEYS.favorites, [])
   );
   const [followingIds, setFollowingIds] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.following, ['solo-leveling'])
+    readStorage<string[]>(STORAGE_KEYS.following, [])
   );
   const [watchHistory, setWatchHistory] = useState<WatchHistoryRecord[]>(() => {
     try {
@@ -203,54 +173,32 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore malformed storage
     }
-    return [
-      {
-        animeId: 'solo-leveling',
-        season: 1,
-        episode: 13,
-        episodeNumber: 13,
-        episodeTitle: 'Arise',
-        currentTime: 1325,
-        duration: 1440,
-        progress: 92,
-        watchedAt: Date.now() - 1800_000,
-      },
-      {
-        animeId: 'kaiju-no-8',
-        season: 1,
-        episode: 6,
-        episodeNumber: 6,
-        episodeTitle: 'The Man Who Became a Kaiju',
-        currentTime: 922,
-        duration: 1440,
-        progress: 64,
-        watchedAt: Date.now() - 5400_000,
-      },
-    ];
+    return [];
   });
   const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, boolean>>(() =>
     readStorage<Record<string, boolean>>(STORAGE_KEYS.watched, {})
   );
-  const [notifications, setNotifications] = useState<AppNotificationItem[]>(() =>
-    readStorage<AppNotificationItem[]>(STORAGE_KEYS.notifications, SEED_NOTIFICATIONS)
-  );
-  const [userProfile, setUserProfile] = useState<UserProfileState>(() =>
-    readStorage<UserProfileState>(STORAGE_KEYS.profile, DEFAULT_PROFILE)
-  );
-  const [settings, setSettings] = useState<AppSettingsState>(() =>
-    readStorage<AppSettingsState>(STORAGE_KEYS.settings, DEFAULT_SETTINGS)
-  );
+  const [userProfile, setUserProfile] = useState<UserProfileState>(() => {
+    const saved = readStorage<{ name?: string }>(STORAGE_KEYS.profile, DEFAULT_PROFILE);
+    return {
+      name:
+        typeof saved?.name === 'string' && saved.name.trim()
+          ? saved.name.trim()
+          : DEFAULT_PROFILE.name,
+    };
+  });
+  const [settings, setSettings] = useState<AppSettingsState>(() => ({
+    ...DEFAULT_SETTINGS,
+    ...readStorage<Partial<AppSettingsState>>(STORAGE_KEYS.settings, DEFAULT_SETTINGS),
+  }));
 
   const [isSidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [isSettingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('account');
-  const [isNotificationsOpen, setNotificationsOpen] = useState<boolean>(false);
   const [isQuickSearchOpen, setQuickSearchOpen] = useState<boolean>(false);
 
-  const [isHeroMuted, setIsHeroMuted] = useState<boolean>(true);
   const [activePlayer, setActivePlayer] = useState<PlayerSession | null>(null);
   const [isProfileOpen, setProfileOpen] = useState<boolean>(false);
-  const [offerAccepted, setOfferAccepted] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const registerEntries = useCallback((entries: AnimeEntry[]) => {
@@ -277,7 +225,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setIsLiveAniList(true);
         registerEntries(liveEntries);
       } catch {
-        // Retain deterministic catalog if offline or aborted
+        // Retain fallback catalog if offline or aborted
       } finally {
         if (mounted) {
           setIsLoadingTrending(false);
@@ -313,7 +261,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
   useEffect(() => writeStorage(STORAGE_KEYS.watched, watchedEpisodes), [watchedEpisodes]);
-  useEffect(() => writeStorage(STORAGE_KEYS.notifications, notifications), [notifications]);
   useEffect(() => writeStorage(STORAGE_KEYS.profile, userProfile), [userProfile]);
   useEffect(() => {
     writeStorage(STORAGE_KEYS.settings, settings);
@@ -431,7 +378,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         showToast(
           exists
             ? `Unfollowed ${title || 'series'}`
-            : `Following ${title || 'series'} for new episode alerts`
+            : `Following ${title || 'series'} in My Library`
         );
         return next;
       });
@@ -495,42 +442,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [watchedEpisodes]
   );
 
-  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
-
-  const markNotificationRead = useCallback((id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
-  }, []);
-
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    showToast('All notifications marked as read');
-  }, [showToast]);
-
-  const signInUser = useCallback(
+  const updateDisplayName = useCallback(
     (name: string) => {
-      const clean = name.trim() || 'GG';
-      setUserProfile({
-        name: clean,
-        handle: clean.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
-        tier: 'Apple One',
-        signedIn: true,
-      });
-      showToast(`Signed in as ${clean}`);
+      const clean = name.trim() || DEFAULT_PROFILE.name;
+      setUserProfile({ name: clean });
+      showToast(`Saved display name "${clean}"`);
     },
     [showToast]
   );
-
-  const signOutUser = useCallback(() => {
-    setUserProfile({
-      name: 'Guest',
-      handle: 'guest',
-      tier: 'Free',
-      signedIn: false,
-    });
-    showToast('Switched to Guest mode');
-  }, [showToast]);
 
   const updateSettings = useCallback((partial: Partial<AppSettingsState>) => {
     setSettings((prev) => ({ ...prev, ...partial }));
@@ -550,10 +469,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
-  }, []);
-
-  const toggleHeroMute = useCallback(() => {
-    setIsHeroMuted((prev) => !prev);
   }, []);
 
   const openPlayer = useCallback(
@@ -580,11 +495,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const closePlayer = useCallback(() => {
     setActivePlayer(null);
   }, []);
-
-  const acceptOffer = useCallback(() => {
-    setOfferAccepted(true);
-    showToast('Apple TV+ 3-Month Offer Activated');
-  }, [showToast]);
 
   const bannerCandidates = filterHeroBannerItems(trendingAnime, 5);
   const heroAnime =
@@ -619,13 +529,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         watchedEpisodes,
         toggleEpisodeWatched,
         isEpisodeWatched,
-        notifications,
-        unreadNotificationsCount,
-        markNotificationRead,
-        markAllNotificationsRead,
         userProfile,
-        signInUser,
-        signOutUser,
+        updateDisplayName,
         settings,
         updateSettings,
         toggleTheme,
@@ -635,19 +540,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         settingsTab,
         openSettings,
         closeSettings,
-        isNotificationsOpen,
-        setNotificationsOpen,
         isQuickSearchOpen,
         setQuickSearchOpen,
-        isHeroMuted,
-        toggleHeroMute,
         activePlayer,
         openPlayer,
         closePlayer,
         isProfileOpen,
         setProfileOpen,
-        offerAccepted,
-        acceptOffer,
         toastMessage,
         showToast,
       }}

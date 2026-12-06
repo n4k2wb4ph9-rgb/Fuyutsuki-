@@ -171,10 +171,10 @@ export function WatchListControls({
         aria-pressed={following}
         aria-label={
           following
-            ? `Unfollow ${animeTitle} updates`
-            : `Follow ${animeTitle} for episode alerts`
+            ? `Unfollow ${animeTitle}`
+            : `Follow ${animeTitle}`
         }
-        title={following ? 'Following updates' : 'Follow for episode alerts'}
+        title={following ? 'Following' : 'Follow'}
         className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border backdrop-blur-xl transition-colors ${
           following
             ? 'border-[#0A84FF]/60 bg-[#0A84FF]/25 text-[#0A84FF]'

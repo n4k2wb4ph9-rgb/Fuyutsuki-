@@ -8,6 +8,7 @@ interface ArtworkDisplayProps {
   artTheme: ArtTheme;
   className?: string;
   variant?: 'poster' | 'landscape' | 'hero';
+  onError?: () => void;
 }
 
 export function ArtworkDisplay({
@@ -17,6 +18,7 @@ export function ArtworkDisplay({
   artTheme,
   className = '',
   variant = 'poster',
+  onError,
 }: ArtworkDisplayProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -30,7 +32,10 @@ export function ArtworkDisplay({
         src={imageUrl}
         alt={alt}
         referrerPolicy="no-referrer"
-        onError={() => setImgFailed(true)}
+        onError={() => {
+          setImgFailed(true);
+          onError?.();
+        }}
         className={`h-full w-full object-cover ${className}`}
       />
     );

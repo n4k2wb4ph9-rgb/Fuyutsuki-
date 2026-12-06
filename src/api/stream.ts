@@ -1,4 +1,4 @@
-export type StreamProviderId = 'auto' | 'stremio' | 'fallback';
+export type StreamProviderId = 'auto' | 'acuanime' | 'stremio' | 'fallback';
 
 export interface ProviderStatusItem {
   id: Exclude<StreamProviderId, 'auto'>;
@@ -7,6 +7,7 @@ export interface ProviderStatusItem {
 }
 
 export interface SubtitleTrack {
+  id?: string;
   url: string;
   lang: string;
   label?: string;
@@ -55,10 +56,31 @@ export const STREAM_PROVIDER_OPTIONS: Array<{
   id: StreamProviderId;
   label: string;
 }> = [
-  { id: 'auto', label: 'Auto (Stremio)' },
-  { id: 'stremio', label: 'Stremio (PenguPlay)' },
+  { id: 'auto', label: 'Auto (AcuAnime → PenguPlay)' },
+  { id: 'acuanime', label: 'AcuAnime (Primary)' },
+  { id: 'stremio', label: 'PenguPlay (Fallback)' },
   { id: 'fallback', label: 'Fallback HLS' },
 ];
+
+export const STREAM_PROVIDERS_DOWN_MESSAGE =
+  'Stream providers are currently down. Please try again later or select a different episode.';
+
+export function hasValidStreamUrl(rawUrl?: string | null): boolean {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /no-streams/i.test(trimmed)) return false;
+  if (trimmed.startsWith('/api/proxy') || trimmed.startsWith('/api/stream/')) {
+    return true;
+  }
+  const lower = trimmed.toLowerCase();
+  const cleanPath = lower.split('?')[0];
+  return (
+    lower.includes('.m3u8') ||
+    lower.includes('/play/') ||
+    lower.includes('/hls/') ||
+    cleanPath.endsWith('.mp4')
+  );
+}
 
 export function sanitizeEmbedUrl(rawUrl: string): string | null {
   const trimmed = rawUrl?.trim();
@@ -129,14 +151,18 @@ export function buildProxiedPlaylistUrl(stream: ClientStreamResult): string {
 
 export function buildProxiedSubtitleUrl(
   trackUrl: string,
-  headers: Record<string, string>,
+  headers: Record<string, string> = {},
   useLocalProxy: boolean = true
 ): string {
   if (
     !trackUrl ||
     !useLocalProxy ||
+    trackUrl.includes('acuanime.pages.dev') ||
+    trackUrl.includes('/sub-proxy/') ||
+    trackUrl.startsWith('/api/subtitle-proxy') ||
     trackUrl.startsWith('/api/stream/') ||
     trackUrl.startsWith('/api/proxy') ||
+    trackUrl.startsWith('/') ||
     trackUrl.startsWith('blob:')
   ) {
     return trackUrl;
@@ -146,7 +172,7 @@ export function buildProxiedSubtitleUrl(
   const ua = pickHeader(headers, 'user-agent');
   if (ref) qs.set('ref', ref);
   if (ua) qs.set('ua', ua);
-  return `/api/proxy?${qs.toString()}`;
+  return `/api/subtitle-proxy?${qs.toString()}`;
 }
 
 export interface PlaybackPlan {
@@ -193,7 +219,7 @@ export function choosePlaybackPlan(
       mode: 'hlsjs',
       src: proxiedUrl,
       fallbackSrc: directPlayUrl !== proxiedUrl ? directPlayUrl : undefined,
-      useCrossOriginAnonymous: true,
+      useCrossOriginAnonymous: false,
     };
   }
 
@@ -243,11 +269,7 @@ export async function resolveStreamClient(
   if (params.skipFirst) qs.set('skipFirst', 'true');
   if (params.pinnedUpstream) qs.set('pinned', params.pinnedUpstream);
 
-  // If explicit Kitsu ID is provided in Stremio mode, hit the dedicated /api/stremio/stream endpoint directly
-  const endpoint =
-    params.kitsuId && (!params.provider || params.provider === 'stremio')
-      ? `/api/stremio/stream?${qs.toString()}`
-      : `/api/stream/resolve?${qs.toString()}`;
+  const endpoint = `/api/stream?${qs.toString()}`;
 
   try {
     const res = await fetch(endpoint, {
@@ -258,21 +280,38 @@ export async function resolveStreamClient(
     const data = (await res.json()) as {
       ok?: boolean;
       error?: string;
+      streams?: Array<{ url?: string }>;
       resolutionError?: StreamResolutionErrorPayload;
       providers?: ProviderStatusItem[];
     } & Partial<ClientStreamResult>;
 
     const resolvedUrl = data.m3u8Url || data.videoUrl;
-    if (!res.ok || data.ok === false || !resolvedUrl) {
+    const streamListHasNoValidUrl =
+      Array.isArray(data.streams) &&
+      !data.streams.some((entry) => hasValidStreamUrl(entry?.url));
+    const hasPlayableUrl = hasValidStreamUrl(resolvedUrl);
+
+    if (!res.ok || data.ok === false || streamListHasNoValidUrl || !hasPlayableUrl) {
+      const code =
+        data.resolutionError?.code ??
+        (streamListHasNoValidUrl || !hasPlayableUrl ? 'NO_HLS_STREAM' : 'ALL_FAILED');
+      const isNoValidStream =
+        code === 'NO_HLS_STREAM' || streamListHasNoValidUrl || !hasPlayableUrl;
+
       return {
         ok: false,
-        error: data.resolutionError ?? {
-          name: 'StreamResolutionError',
-          code: 'ALL_FAILED',
-          message: data.error || 'Stream unavailable — try another source',
-          attemptedProviders: [],
-          canRetrySkipFirst: !params.skipFirst,
-          details: {},
+        error: {
+          name: data.resolutionError?.name ?? 'StreamResolutionError',
+          code,
+          message: isNoValidStream
+            ? STREAM_PROVIDERS_DOWN_MESSAGE
+            : data.resolutionError?.message ||
+              data.error ||
+              STREAM_PROVIDERS_DOWN_MESSAGE,
+          attemptedProviders: data.resolutionError?.attemptedProviders ?? [],
+          canRetrySkipFirst:
+            data.resolutionError?.canRetrySkipFirst ?? !params.skipFirst,
+          details: data.resolutionError?.details ?? {},
         },
         providers: data.providers ?? [],
       };
@@ -282,8 +321,9 @@ export async function resolveStreamClient(
       ok: true,
       stream: {
         ...(data as ClientStreamResult),
-        m3u8Url: resolvedUrl,
-        videoUrl: data.videoUrl ?? resolvedUrl,
+        m3u8Url: resolvedUrl!,
+        videoUrl: data.videoUrl ?? resolvedUrl!,
+        subtitles: Array.isArray(data.subtitles) ? data.subtitles : [],
       },
     };
   } catch (error) {

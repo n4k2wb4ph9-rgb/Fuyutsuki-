@@ -1,4 +1,5 @@
 import { resolveNumericAniListId } from './aniListMap.ts';
+import { AcuAnimeProvider } from './acuanime.ts';
 import { resolveKitsuId } from './kitsuMap.ts';
 import {
   StremioProvider,
@@ -13,6 +14,7 @@ import {
 } from './types.ts';
 
 export * from './types.ts';
+export * from './acuanime.ts';
 export * from './stremio.ts';
 export { resolveNumericAniListId } from './aniListMap.ts';
 export { resolveKitsuId } from './kitsuMap.ts';
@@ -45,23 +47,43 @@ export function getFallbackStream(): StreamResult {
 }
 
 export function getProviderStatuses() {
+  const acuanime = new AcuAnimeProvider();
   const stremio = new StremioProvider();
   return [
+    { id: acuanime.id, name: acuanime.name, configured: acuanime.isConfigured() },
     { id: stremio.id, name: stremio.name, configured: stremio.isConfigured() },
     { id: 'fallback' as const, name: 'Fallback HLS', configured: true },
   ];
 }
 
 export async function warmupProviders(): Promise<void> {
+  const acuanime = new AcuAnimeProvider();
   const stremio = new StremioProvider();
-  await Promise.allSettled([stremio.warmup()]);
+  await Promise.allSettled([acuanime.warmup(), stremio.warmup()]);
 }
 
 export async function runProviderDiagnostics() {
   const baseUrl = getStremioBaseUrl();
+  let acuReachable = false;
+  try {
+    const acuRes = await fetch('https://acuanime.pages.dev/manifest.json', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(5_000),
+    });
+    acuReachable = acuRes.ok;
+  } catch {
+    acuReachable = false;
+  }
+
   if (!baseUrl) {
     return {
-      stremio: { configured: false, reachable: false, error: 'STREMIO_MANIFEST_URL is not set.' },
+      acuanime: { configured: true, reachable: acuReachable },
+      stremio: {
+        configured: false,
+        reachable: false,
+        error: 'STREMIO_MANIFEST_URL is not set.',
+      },
     };
   }
 
@@ -74,6 +96,7 @@ export async function runProviderDiagnostics() {
       signal: controller.signal,
     });
     return {
+      acuanime: { configured: true, reachable: acuReachable },
       stremio: {
         configured: true,
         reachable: res.ok,
@@ -82,6 +105,7 @@ export async function runProviderDiagnostics() {
     };
   } catch (err) {
     return {
+      acuanime: { configured: true, reachable: acuReachable },
       stremio: {
         configured: true,
         reachable: false,
@@ -115,7 +139,11 @@ export async function resolveStream(
     title: options.title,
   });
 
-  const defaultProviders: StreamProvider[] = [new StremioProvider()];
+  // 1. Primary Source: AcuAnime -> 2. Fallback Source: PenguPlay (Stremio)
+  const defaultProviders: StreamProvider[] = [
+    new AcuAnimeProvider(),
+    new StremioProvider(),
+  ];
   const allProviders = options.providersOverride ?? defaultProviders;
 
   const candidates =
@@ -163,10 +191,13 @@ export async function resolveStream(
     }
   }
 
+  // 3. Final Failure: if both AcuAnime and PenguPlay fail, return clean error
+  const allFailedNoStream = lastError?.code === 'NO_HLS_STREAM' || !lastError;
   throw new StreamResolutionError({
-    message:
-      lastError?.message ||
-      'Stream unavailable from Stremio addon — try again or use Fallback HLS.',
+    message: allFailedNoStream
+      ? 'Stream providers are currently down. Please try again later or select a different episode.'
+      : lastError?.message ||
+        'Stream providers are currently down. Please try again later or select a different episode.',
     code: lastError?.code ?? 'ALL_FAILED',
     attemptedProviders,
     canRetrySkipFirst: lastError?.canRetrySkipFirst ?? false,

@@ -9,10 +9,11 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useAppState, type SettingsTab } from '../context/AppStateContext';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { PWAInstallButton } from './PWAInstallButton';
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: typeof UserCircle2 }> = [
-  { id: 'account', label: 'Account', icon: UserCircle2 },
+  { id: 'account', label: 'Profile', icon: UserCircle2 },
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'playback', label: 'Playback', icon: PlayCircle },
   { id: 'preferences', label: 'Preferences', icon: SlidersHorizontal },
@@ -64,10 +65,12 @@ export function SettingsModal() {
     settings,
     updateSettings,
     userProfile,
-    signInUser,
-    signOutUser,
+    updateDisplayName,
     showToast,
   } = useAppState();
+
+  const { isInstallable, isInstalled, isIOS } = usePWAInstall();
+  const canShowPwaRow = !isInstalled && (isInstallable || isIOS);
 
   const [navSearch, setNavSearch] = useState('');
   const [nameInput, setNameInput] = useState(userProfile.name);
@@ -154,7 +157,7 @@ export function SettingsModal() {
             <div className="flex flex-1 flex-col overflow-y-auto p-6">
               <div className="flex items-center justify-between pb-5">
                 <h2 className="text-xl font-bold tracking-tight capitalize">
-                  {settingsTab}
+                  {settingsTab === 'account' ? 'Profile' : settingsTab}
                 </h2>
                 <button
                   type="button"
@@ -168,42 +171,10 @@ export function SettingsModal() {
 
               {settingsTab === 'account' && (
                 <div className="space-y-4">
-                  <div className="flex flex-col justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-4 sm:flex-row sm:items-center">
-                    <div>
-                      <p className="text-sm font-semibold">
-                        {userProfile.signedIn
-                          ? `Signed in as ${userProfile.name}`
-                          : "You're not signed in"}
-                      </p>
-                      <p className="mt-0.5 text-xs text-gray-400">
-                        {userProfile.signedIn
-                          ? `@${userProfile.handle} · ${userProfile.tier} Membership`
-                          : 'Sign in to sync your lists, watch history, and forum threads.'}
-                      </p>
-                    </div>
-                    {userProfile.signedIn ? (
-                      <button
-                        type="button"
-                        onClick={signOutUser}
-                        className="rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold hover:bg-white/20"
-                      >
-                        Sign out
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => signInUser(nameInput || 'GG')}
-                        className="rounded-xl bg-white px-4 py-2 text-xs font-bold text-black hover:bg-gray-200"
-                      >
-                        Sign in
-                      </button>
-                    )}
-                  </div>
-
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      signInUser(nameInput);
+                      updateDisplayName(nameInput);
                     }}
                     className="rounded-2xl border border-white/10 bg-white/[0.04] p-4"
                   >
@@ -213,13 +184,16 @@ export function SettingsModal() {
                     >
                       Display Name
                     </label>
-                    <div className="mt-2 flex gap-2">
+                    <p className="mt-0.5 text-xs text-gray-400">
+                      Stored locally on this device along with your lists and watch history.
+                    </p>
+                    <div className="mt-3 flex gap-2">
                       <input
                         id="settings-display-name"
                         type="text"
                         value={nameInput}
                         onChange={(e) => setNameInput(e.target.value)}
-                        placeholder="Enter username"
+                        placeholder="Enter display name"
                         className="h-10 flex-1 rounded-xl border border-white/10 bg-black/40 px-3 text-sm text-white focus:border-[#0A84FF] focus:outline-none"
                       />
                       <button
@@ -267,7 +241,7 @@ export function SettingsModal() {
 
                   <ToggleRow
                     label="Compact Grid Cards"
-                    description="Show denser anime poster rows on Browse and Library screens."
+                    description="Show denser anime poster rows on Browse."
                     checked={settings.compactCards}
                     onChange={(compactCards) => updateSettings({ compactCards })}
                   />
@@ -301,19 +275,19 @@ export function SettingsModal() {
 
                   <ToggleRow
                     label="Autoplay Next Episode"
-                    description="Automatically queue the next episode when playback reaches the end."
+                    description="Automatically advance to the next episode when playback ends."
                     checked={settings.autoplayNext}
                     onChange={(autoplayNext) => updateSettings({ autoplayNext })}
                   />
                   <ToggleRow
                     label="Auto-Skip Opening & Ending"
-                    description="Automatically offer or trigger intro skip during episodes."
+                    description="Display skip intro control when intro timestamps are available."
                     checked={settings.autoSkipIntro}
                     onChange={(autoSkipIntro) => updateSettings({ autoSkipIntro })}
                   />
                   <ToggleRow
                     label="Closed Captions (CC) Enabled"
-                    description="Display timed subtitles in the player by default."
+                    description="Display timed English subtitles in the player by default."
                     checked={settings.subtitlesEnabled}
                     onChange={(subtitlesEnabled) =>
                       updateSettings({ subtitlesEnabled })
@@ -324,50 +298,18 @@ export function SettingsModal() {
 
               {settingsTab === 'preferences' && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-                    <div>
-                      <p className="text-sm font-semibold">Install Anikura PWA</p>
-                      <p className="mt-0.5 text-xs text-gray-400">
-                        Install as a standalone native app on your device for offline support.
-                      </p>
+                  {canShowPwaRow && (
+                    <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                      <div>
+                        <p className="text-sm font-semibold">Install App</p>
+                        <p className="mt-0.5 text-xs text-gray-400">
+                          Install as a standalone app on your device.
+                        </p>
+                      </div>
+                      <PWAInstallButton />
                     </div>
-                    <PWAInstallButton />
-                  </div>
+                  )}
 
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-                    <label
-                      htmlFor="default-landing-select"
-                      className="block text-sm font-semibold"
-                    >
-                      Default Landing Route
-                    </label>
-                    <select
-                      id="default-landing-select"
-                      value={settings.defaultLanding}
-                      onChange={(e) =>
-                        updateSettings({
-                          defaultLanding: e.target.value as
-                            | '/'
-                            | '/discover'
-                            | '/browse'
-                            | '/schedule',
-                        })
-                      }
-                      className="mt-2 h-10 w-full rounded-xl border border-white/10 bg-black/50 px-3 text-sm text-white focus:border-[#0A84FF] focus:outline-none"
-                    >
-                      <option value="/">Home Showcase</option>
-                      <option value="/discover">Discover Feed</option>
-                      <option value="/browse">Browse Catalog</option>
-                      <option value="/schedule">Airing Schedule</option>
-                    </select>
-                  </div>
-
-                  <ToggleRow
-                    label="Blur Episode & Review Spoilers"
-                    description="Hide ||spoiler|| blocks in comments and reviews until clicked."
-                    checked={settings.blurSpoilers}
-                    onChange={(blurSpoilers) => updateSettings({ blurSpoilers })}
-                  />
                   <ToggleRow
                     label="Safe Mode Filter"
                     description="Exclude mature-rated Ecchi tags from Browse results."

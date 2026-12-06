@@ -8,13 +8,6 @@ export interface SearchableAnime {
   releaseYear: string;
 }
 
-export interface DerivedRatings {
-  mal: number;
-  imdb: string;
-  rottenTomatoes: number;
-  metacritic: number;
-}
-
 export function filterAnimeCatalog<T extends SearchableAnime>(
   items: T[],
   query: string,
@@ -119,24 +112,6 @@ export function stripHtmlTags(raw?: string | null): string {
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-export function deriveRatingsFromScore(averageScore?: number | null): DerivedRatings {
-  const base =
-    typeof averageScore === 'number' && Number.isFinite(averageScore)
-      ? Math.min(99, Math.max(30, Math.round(averageScore)))
-      : 82;
-
-  const imdb = (base / 10).toFixed(1);
-  const rottenTomatoes = Math.min(99, Math.max(40, base + 6));
-  const metacritic = Math.min(99, Math.max(40, base + 3));
-
-  return {
-    mal: base,
-    imdb,
-    rottenTomatoes,
-    metacritic,
-  };
 }
 
 export function splitTitleAndSubtitle(
@@ -902,161 +877,6 @@ export function getScheduleDayKey(
   if (diffDays === 0) return 'Today';
   if (diffDays === 1) return 'Tomorrow';
   return target.toLocaleDateString('en-US', { weekday: 'long' });
-}
-
-export interface ForumThreadRecord {
-  id: string;
-  title: string;
-  body: string;
-  category: string;
-  author: string;
-  authorBadge?: string;
-  createdAt: number;
-  lastActivityAt: number;
-  pinned?: boolean;
-  views: number;
-  replies: Array<{
-    id: string;
-    author: string;
-    authorBadge?: string;
-    body: string;
-    createdAt: number;
-  }>;
-}
-
-export type ForumFilterTab = 'overview' | 'recent' | 'new' | 'subscribed';
-
-export function filterForumThreads(
-  threads: ForumThreadRecord[],
-  options: {
-    query?: string;
-    category?: string;
-    filter?: ForumFilterTab;
-    subscribedIds?: string[];
-  }
-): ForumThreadRecord[] {
-  const q = (options.query ?? '').trim().toLowerCase();
-  const cat = (options.category ?? 'All').trim().toLowerCase();
-  const filter = options.filter ?? 'overview';
-  const subscribed = options.subscribedIds ?? [];
-
-  const filtered = threads.filter((t) => {
-    if (cat !== 'all' && t.category.toLowerCase() !== cat) {
-      return false;
-    }
-    if (filter === 'subscribed' && !subscribed.includes(t.id)) {
-      return false;
-    }
-    if (!q) return true;
-    return (
-      t.title.toLowerCase().includes(q) ||
-      t.body.toLowerCase().includes(q) ||
-      t.author.toLowerCase().includes(q) ||
-      t.category.toLowerCase().includes(q)
-    );
-  });
-
-  return [...filtered].sort((a, b) => {
-    if (filter === 'new') {
-      return b.createdAt - a.createdAt;
-    }
-    return b.lastActivityAt - a.lastActivityAt;
-  });
-}
-
-export type CommentFormatAction =
-  | 'bold'
-  | 'italic'
-  | 'underline'
-  | 'strike'
-  | 'spoiler'
-  | 'quote'
-  | 'code'
-  | 'link';
-
-export function applyCommentFormatting(
-  value: string,
-  selectionStart: number,
-  selectionEnd: number,
-  action: CommentFormatAction
-): { nextValue: string; cursorPosition: number } {
-  const start = Math.max(0, Math.min(selectionStart, value.length));
-  const end = Math.max(start, Math.min(selectionEnd, value.length));
-  const selected = value.slice(start, end) || 'text';
-
-  let wrapped = selected;
-  switch (action) {
-    case 'bold':
-      wrapped = `**${selected}**`;
-      break;
-    case 'italic':
-      wrapped = `*${selected}*`;
-      break;
-    case 'underline':
-      wrapped = `__${selected}__`;
-      break;
-    case 'strike':
-      wrapped = `~~${selected}~~`;
-      break;
-    case 'spoiler':
-      wrapped = `||${selected}||`;
-      break;
-    case 'quote':
-      wrapped = `\n> ${selected}\n`;
-      break;
-    case 'code':
-      wrapped = `\`${selected}\``;
-      break;
-    case 'link':
-      wrapped = `[${selected}](https://anilist.co)`;
-      break;
-  }
-
-  const nextValue = `${value.slice(0, start)}${wrapped}${value.slice(end)}`;
-  return {
-    nextValue,
-    cursorPosition: start + wrapped.length,
-  };
-}
-
-export interface CommentToken {
-  type: 'text' | 'spoiler' | 'bold' | 'italic' | 'strike' | 'code';
-  content: string;
-}
-
-export function parseCommentTokens(input: string): CommentToken[] {
-  if (!input) return [];
-  const regex = /(\|\|[^|]+\|\||\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\*[^*]+\*)/g;
-  const tokens: CommentToken[] = [];
-  let lastIndex = 0;
-
-  for (const match of input.matchAll(regex)) {
-    const idx = match.index ?? 0;
-    if (idx > lastIndex) {
-      tokens.push({ type: 'text', content: input.slice(lastIndex, idx) });
-    }
-    const raw = match[0];
-    if (raw.startsWith('||') && raw.endsWith('||')) {
-      tokens.push({ type: 'spoiler', content: raw.slice(2, -2) });
-    } else if (raw.startsWith('**') && raw.endsWith('**')) {
-      tokens.push({ type: 'bold', content: raw.slice(2, -2) });
-    } else if (raw.startsWith('~~') && raw.endsWith('~~')) {
-      tokens.push({ type: 'strike', content: raw.slice(2, -2) });
-    } else if (raw.startsWith('`') && raw.endsWith('`')) {
-      tokens.push({ type: 'code', content: raw.slice(1, -1) });
-    } else if (raw.startsWith('*') && raw.endsWith('*')) {
-      tokens.push({ type: 'italic', content: raw.slice(1, -1) });
-    } else {
-      tokens.push({ type: 'text', content: raw });
-    }
-    lastIndex = idx + raw.length;
-  }
-
-  if (lastIndex < input.length) {
-    tokens.push({ type: 'text', content: input.slice(lastIndex) });
-  }
-
-  return tokens;
 }
 
 export function pickRandomCatalogId<T extends { id: string }>(

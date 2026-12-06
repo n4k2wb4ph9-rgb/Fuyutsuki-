@@ -12,6 +12,7 @@ import {
   resolveAnimeArtwork,
   type TmdbMediaType,
 } from './lib/tmdbArtwork.ts';
+import { fetchAioMeta } from './lib/aioMetadata.ts';
 import {
   getProviderStatuses,
   resolveStream,
@@ -23,6 +24,7 @@ import {
 } from './lib/stream-providers/index.ts';
 import {
   CORS_HEADERS,
+  buildSubtitleProxyUrl,
   buildUnifiedProxyUrl,
   buildUpstreamHeaders,
   classifyProxyResponseKind,
@@ -140,6 +142,57 @@ async function createServer() {
     }
   });
 
+  app.get('/api/meta/:id', async (req: Request, res: Response) => {
+    const rawId = parseBoundedText(req.params.id, 120);
+    if (!rawId) {
+      res.status(400).json({ ok: false, error: 'Provide a valid anime or Kitsu ID.' });
+      return;
+    }
+
+    const kitsuId = parsePositiveInt(req.query.kitsuId);
+    const title = parseBoundedText(req.query.title, 200);
+    const rawType = parseBoundedText(req.query.type, 10)?.toLowerCase();
+    const type: 'series' | 'movie' | undefined =
+      rawType === 'movie' || rawType === 'series' ? rawType : undefined;
+
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        controller.abort();
+      }
+    });
+
+    try {
+      const result = await fetchAioMeta(rawId, {
+        kitsuId,
+        title,
+        type,
+        signal: controller.signal,
+      });
+
+      if (!result) {
+        res.setHeader('Cache-Control', 'public, max-age=120');
+        res.status(404).json({ ok: false, error: 'Metadata not found for this title.' });
+        return;
+      }
+
+      res.setHeader('Cache-Control', 'public, max-age=1800');
+      res.json({
+        ok: true,
+        kitsuId: result.kitsuId,
+        name: result.meta.name,
+        description: result.meta.description,
+        poster: result.meta.poster,
+        background: result.meta.background,
+        logo: result.meta.logo,
+        videos: result.meta.videos,
+        meta: result.meta,
+      });
+    } catch {
+      res.status(502).json({ ok: false, error: 'Failed to load metadata from AIO Metadata.' });
+    }
+  });
+
   const formatStreamResponse = (stream: StreamResult) => {
     const proxyActive = isLocalProxyEnabled() && !stream.alreadyProxied;
     if (!proxyActive) {
@@ -150,11 +203,12 @@ async function createServer() {
     }
 
     const proxiedStreamUrl = buildUnifiedProxyUrl(stream.m3u8Url, stream.headers);
-    const proxiedSubtitles = stream.subtitles.map((sub) => ({
+    const proxiedSubtitles = (stream.subtitles ?? []).map((sub) => ({
       ...sub,
-      url: sub.url.startsWith('/api/')
-        ? sub.url
-        : buildUnifiedProxyUrl(sub.url, stream.headers),
+      url:
+        sub.url.startsWith('/api/subtitle-proxy') || sub.url.startsWith('/')
+          ? sub.url
+          : buildSubtitleProxyUrl(sub.url, stream.headers),
     }));
 
     return {
@@ -169,12 +223,15 @@ async function createServer() {
     };
   };
 
-  app.options(['/api/stream/*', '/api/proxy'], (_req: Request, res: Response) => {
-    for (const [k, v] of Object.entries(CORS_HEADERS)) {
-      res.setHeader(k, v);
+  app.options(
+    ['/api/stream/*', '/api/proxy', '/api/subtitle-proxy'],
+    (_req: Request, res: Response) => {
+      for (const [k, v] of Object.entries(CORS_HEADERS)) {
+        res.setHeader(k, v);
+      }
+      res.status(204).end();
     }
-    res.status(204).end();
-  });
+  );
 
   app.get('/api/stream/providers', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -199,11 +256,16 @@ async function createServer() {
     res.json({ ok: true });
   });
 
-  const handleStremioStreamRequest = async (req: Request, res: Response) => {
+  const handleStreamRequest = async (req: Request, res: Response) => {
     const kitsuId =
       parsePositiveInt(req.params.kitsuId) ??
       parsePositiveInt(req.query.kitsuId) ??
       parsePositiveInt(req.query.id);
+    const anilistIdParam =
+      parseBoundedText(req.query.anilistId, 120) ||
+      parseBoundedText(req.query.episodeId, 300);
+    const tmdbId = parsePositiveInt(req.query.tmdbId);
+    const title = parseBoundedText(req.query.title, 200);
     const episode =
       parsePositiveInt(req.params.episode) ??
       parsePositiveInt(req.query.ep) ??
@@ -211,68 +273,11 @@ async function createServer() {
       1;
     const rawAudio = parseBoundedText(req.query.audio, 10)?.toLowerCase();
     const preferDub = rawAudio === 'dub';
-    const skipFirst =
-      req.query.skipFirst === 'true' || req.query.skipFirst === '1';
-
-    if (!kitsuId) {
-      res.status(400).json({ ok: false, error: 'Provide a valid numeric Kitsu anime ID (kitsuId).' });
-      return;
-    }
-
-    try {
-      const stream = await resolveStream(undefined, episode, preferDub, {
-        kitsuId,
-        provider: 'stremio',
-        skipFirst,
-      });
-      res.setHeader('Cache-Control', 'no-store');
-      res.json({
-        ok: true,
-        ...formatStreamResponse(stream),
-        providers: getProviderStatuses(),
-      });
-    } catch (error) {
-      res.setHeader('Cache-Control', 'no-store');
-      if (error instanceof StreamResolutionError) {
-        res.status(200).json({
-          ok: false,
-          error: error.message,
-          resolutionError: error.toJSON(),
-          providers: getProviderStatuses(),
-        });
-        return;
-      }
-      res.status(200).json({
-        ok: false,
-        error:
-          error instanceof Error ? error.message : 'Failed to resolve Stremio stream',
-        resolutionError: new StreamResolutionError({
-          message: 'Stream unavailable — try another source',
-          code: 'ALL_FAILED',
-          attemptedProviders: ['stremio'],
-        }).toJSON(),
-        providers: getProviderStatuses(),
-      });
-    }
-  };
-
-  app.get('/api/stremio/stream', handleStremioStreamRequest);
-  app.get('/api/stremio/stream/:kitsuId/:episode', handleStremioStreamRequest);
-
-  app.get('/api/stream/resolve', async (req: Request, res: Response) => {
-    const kitsuId = parsePositiveInt(req.query.kitsuId);
-    const anilistIdParam =
-      parseBoundedText(req.query.anilistId, 120) ||
-      parseBoundedText(req.query.episodeId, 300);
-    const tmdbId = parsePositiveInt(req.query.tmdbId);
-    const title = parseBoundedText(req.query.title, 200);
-    const episode =
-      parsePositiveInt(req.query.ep) ?? parsePositiveInt(req.query.episode) ?? 1;
-    const rawAudio = parseBoundedText(req.query.audio, 10)?.toLowerCase();
-    const preferDub = rawAudio === 'dub';
     const rawProvider = parseBoundedText(req.query.provider, 30)?.toLowerCase();
     const provider: StreamProviderId =
-      rawProvider === 'stremio' || rawProvider === 'fallback'
+      rawProvider === 'acuanime' ||
+      rawProvider === 'stremio' ||
+      rawProvider === 'fallback'
         ? rawProvider
         : 'auto';
     const skipFirst =
@@ -282,7 +287,7 @@ async function createServer() {
     if (!kitsuId && !anilistIdParam && !tmdbId && !title) {
       res
         .status(400)
-        .json({ error: 'Provide kitsuId, anilistId, tmdbId, or title.' });
+        .json({ ok: false, error: 'Provide kitsuId, anilistId, tmdbId, or title.' });
       return;
     }
 
@@ -315,14 +320,79 @@ async function createServer() {
       res.status(200).json({
         ok: false,
         error:
-          error instanceof Error ? error.message : 'Failed to resolve stream',
+          'Stream providers are currently down. Please try again later or select a different episode.',
         resolutionError: new StreamResolutionError({
-          message: 'Stream unavailable — try another source',
+          message:
+            'Stream providers are currently down. Please try again later or select a different episode.',
           code: 'ALL_FAILED',
-          attemptedProviders: [],
+          attemptedProviders: ['acuanime', 'stremio'],
         }).toJSON(),
         providers: getProviderStatuses(),
       });
+    }
+  };
+
+  app.get('/api/stream', handleStreamRequest);
+  app.get('/api/stream/:kitsuId/:episode', handleStreamRequest);
+  app.get('/api/stremio/stream', handleStreamRequest);
+  app.get('/api/stremio/stream/:kitsuId/:episode', handleStreamRequest);
+  app.get('/api/stream/resolve', handleStreamRequest);
+
+  app.get('/api/subtitle-proxy', async (req: Request, res: Response) => {
+    for (const [k, v] of Object.entries(CORS_HEADERS)) {
+      res.setHeader(k, v);
+    }
+
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url : null;
+    const referer = typeof req.query.ref === 'string' ? req.query.ref : null;
+    const userAgent = typeof req.query.ua === 'string' ? req.query.ua : null;
+
+    const upstreamUrl = validateUpstreamUrl(rawUrl);
+    if (!upstreamUrl) {
+      res.status(400).json({ error: 'Invalid or disallowed subtitle URL' });
+      return;
+    }
+
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+      const upstreamRes = await fetch(upstreamUrl.toString(), {
+        method: 'GET',
+        redirect: 'follow',
+        headers: {
+          ...buildUpstreamHeaders(referer, userAgent),
+          Accept: 'text/vtt, text/plain;q=0.9, */*;q=0.8',
+        },
+        signal: controller.signal,
+      });
+
+      if (!upstreamRes.ok) {
+        void upstreamRes.body?.cancel().catch(() => {});
+        const status =
+          upstreamRes.status === 403 || upstreamRes.status === 404
+            ? upstreamRes.status
+            : 502;
+        res
+          .status(status)
+          .json({ error: `Upstream subtitle returned HTTP ${upstreamRes.status}` });
+        return;
+      }
+
+      const vttText = await upstreamRes.text();
+      res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.status(200).send(vttText);
+    } catch (error) {
+      if (!res.headersSent) {
+        res.status(502).json({
+          error:
+            error instanceof Error ? error.message : 'Subtitle proxy request failed',
+        });
+      }
     }
   });
 

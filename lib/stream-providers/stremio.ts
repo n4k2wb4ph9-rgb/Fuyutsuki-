@@ -12,8 +12,10 @@ import {
 export interface StremioSubtitleItem {
   id?: string;
   lang?: string;
+  language?: string;
   label?: string;
   url?: string;
+  format?: 'vtt' | 'ass' | 'ssa' | 'srt';
 }
 
 export interface StremioBehaviorHints {
@@ -115,21 +117,20 @@ export function isThumbnailSubtitle(sub: StremioSubtitleItem): boolean {
   return false;
 }
 
-function formatSubtitleDisplayLabel(sub: StremioSubtitleItem): string {
-  const rawLang = sub.lang?.trim() || '';
+function normalizeSubtitleLang(sub: StremioSubtitleItem): string {
+  const rawLang = (sub.lang ?? sub.language)?.trim() || '';
   const rawLabel = sub.label?.trim() || '';
-  const isUnknownLang = !rawLang || rawLang.toLowerCase() === 'unknown';
-
-  if (isUnknownLang) {
-    return rawLabel || 'Subtitles';
+  if (
+    /^(en|eng|en-us|en-gb|english)$/i.test(rawLang) ||
+    /\benglish\b/i.test(rawLang) ||
+    ((!rawLang || rawLang.toLowerCase() === 'unknown') && /\benglish\b/i.test(rawLabel))
+  ) {
+    return 'English';
   }
-  if (!rawLabel || rawLabel.toLowerCase() === rawLang.toLowerCase()) {
+  if (rawLang && rawLang.toLowerCase() !== 'unknown') {
     return rawLang;
   }
-  if (rawLabel.toLowerCase().includes(rawLang.toLowerCase())) {
-    return rawLabel;
-  }
-  return `${rawLang} · ${rawLabel}`;
+  return rawLabel || 'Subtitles';
 }
 
 export function extractStremioSubtitles(
@@ -140,15 +141,23 @@ export function extractStremioSubtitles(
   const seenUrls = new Set<string>();
   const tracks: StreamSubtitle[] = [];
 
-  for (const sub of rawSubs) {
+  for (let i = 0; i < rawSubs.length; i++) {
+    const sub = rawSubs[i];
     const url = sub?.url?.trim();
     if (!url || !/^https?:\/\//i.test(url)) continue;
     if (seenUrls.has(url)) continue;
     if (isThumbnailSubtitle(sub)) continue;
 
     seenUrls.add(url);
-    const decodedHint = decodeBase64SubtitleHint(url);
-    let format = inferSubtitleFormat(url);
+    const cleanUrlPath = url.split('?')[0].toLowerCase();
+    const isDirectVttProxy =
+      sub.format === 'vtt' ||
+      cleanUrlPath.endsWith('.vtt') ||
+      cleanUrlPath.includes('/sub-proxy/');
+    const decodedHint = isDirectVttProxy ? '' : decodeBase64SubtitleHint(url);
+    let format: StreamSubtitle['format'] = isDirectVttProxy
+      ? 'vtt'
+      : sub.format ?? inferSubtitleFormat(url);
     if (decodedHint) {
       const hintFmt = inferSubtitleFormat(decodedHint);
       if (hintFmt !== 'vtt') {
@@ -156,19 +165,29 @@ export function extractStremioSubtitles(
       }
     }
 
+    const normalizedLang = normalizeSubtitleLang(sub);
     tracks.push({
-      lang: formatSubtitleDisplayLabel(sub),
-      label: sub.label?.trim() || undefined,
+      id: sub.id?.trim() || `sub-${tracks.length}`,
+      lang: normalizedLang,
+      label: sub.label?.trim() || normalizedLang,
       url,
       format,
     });
   }
 
-  // Sort WebVTT English tracks first so CC auto-selects English cleanly
+  // Sort real WebVTT / SRT-backed English tracks first ahead of ASS-backed proxy tracks
   tracks.sort((a, b) => {
     const score = (t: StreamSubtitle) => {
       let s = 0;
-      if (t.format === 'vtt' || !t.format) s += 100;
+      let decodedUrl = t.url;
+      try {
+        decodedUrl = decodeURIComponent(t.url);
+      } catch {
+        // Keep raw URL
+      }
+      const hasEmbeddedAss = /\.(ass|ssa)\b/i.test(decodedUrl);
+      if ((t.format === 'vtt' || !t.format) && !hasEmbeddedAss) s += 200;
+      else if (t.format === 'vtt' || !t.format) s += 100;
       if (/^english\b/i.test(t.lang) || /\benglish\b/i.test(t.lang)) s += 50;
       if (/full\s*subtitles/i.test(t.lang)) s += 10;
       if (/signs\s*&\s*songs/i.test(t.lang)) s -= 15;
@@ -318,7 +337,8 @@ export function parseStremioStreamsResponse(
   const best = candidates[0];
   if (!best) {
     throw new StreamResolutionError({
-      message: 'Stremio addon returned no playable .m3u8 or .mp4 streams.',
+      message:
+        'Stream providers are currently down. Please try again later or select a different episode.',
       code: 'NO_HLS_STREAM',
       attemptedProviders: ['Stremio (PenguPlay)'],
       canRetrySkipFirst: false,
@@ -640,7 +660,8 @@ export class StremioProvider implements StreamProvider {
         const candidates = rankStremioStreams(json, params.preferDub);
         if (candidates.length === 0) {
           throw new StreamResolutionError({
-            message: 'No playable streams were found on the Stremio addon.',
+            message:
+              'Stream providers are currently down. Please try again later or select a different episode.',
             code: 'NO_HLS_STREAM',
             attemptedProviders: [this.name],
             canRetrySkipFirst: false,
@@ -730,7 +751,8 @@ export class StremioProvider implements StreamProvider {
         }
 
         throw new StreamResolutionError({
-          message: 'Stremio streams redirected to unavailable mirrors — try another episode or Fallback HLS.',
+          message:
+            'Stream providers are currently down. Please try again later or select a different episode.',
           code: 'NO_HLS_STREAM',
           attemptedProviders: [this.name],
           canRetrySkipFirst: !params.skipFirst && candidates.length > 1,

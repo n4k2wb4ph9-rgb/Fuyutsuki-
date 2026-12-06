@@ -179,6 +179,18 @@ export function buildUnifiedProxyUrl(
   return buildProxyTarget('unified', resolvedUrl, referer, userAgent);
 }
 
+export function buildSubtitleProxyUrl(
+  resolvedUrl: string,
+  headers?: Record<string, string>
+): string {
+  const qs = new URLSearchParams({ url: resolvedUrl });
+  const referer = pickHeaderCaseInsensitive(headers, 'referer');
+  const userAgent = pickHeaderCaseInsensitive(headers, 'user-agent');
+  if (referer) qs.set('ref', referer);
+  if (userAgent) qs.set('ua', userAgent);
+  return `/api/subtitle-proxy?${qs.toString()}`;
+}
+
 export function classifyProxyResponseKind(
   finalUrl: string,
   contentType: string | null | undefined
@@ -288,14 +300,15 @@ export function inferSegmentContentType(
   url: URL,
   upstreamType: string | null | undefined
 ): string {
+  const pathname = url.pathname.toLowerCase();
+  if (pathname.endsWith('.vtt')) return 'text/vtt; charset=utf-8';
+  if (pathname.endsWith('.m3u8')) return 'application/vnd.apple.mpegurl';
   if (upstreamType && !upstreamType.includes('text/plain')) {
     return upstreamType;
   }
-  const pathname = url.pathname.toLowerCase();
   if (pathname.endsWith('.ts')) return 'video/mp2t';
   if (pathname.endsWith('.m4s') || pathname.endsWith('.mp4')) return 'video/mp4';
   if (pathname.endsWith('.aac')) return 'audio/aac';
-  if (pathname.endsWith('.vtt')) return 'text/vtt; charset=utf-8';
   if (pathname.endsWith('.ass') || pathname.endsWith('.ssa')) {
     return 'text/plain; charset=utf-8';
   }

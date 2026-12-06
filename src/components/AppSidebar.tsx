@@ -8,7 +8,6 @@ import {
   Dices,
   CalendarDays,
   User,
-  Bell,
   Search,
   PanelLeftOpen,
   X,
@@ -40,8 +39,6 @@ export function AppSidebar() {
     catalogMap,
     isSidebarOpen,
     setSidebarOpen,
-    unreadNotificationsCount,
-    setNotificationsOpen,
     setQuickSearchOpen,
     openSettings,
     setProfileOpen,
@@ -272,35 +269,12 @@ export function AppSidebar() {
                 </nav>
               </div>
 
-              {/* Bottom Tools & Account Section */}
+              {/* Bottom Tools & Profile Section */}
               <div
                 className={`mt-6 space-y-1 border-t pt-4 ${
                   isLight ? 'border-black/10' : 'border-white/10'
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleClose();
-                    setNotificationsOpen(true);
-                  }}
-                  aria-label="Open notifications"
-                  className={`flex min-h-[44px] w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-[#0A84FF] ${
-                    isLight
-                      ? 'text-gray-700 hover:bg-black/5 hover:text-black'
-                      : 'text-gray-300 hover:bg-white/8 hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>Notifications</span>
-                  </span>
-                  {unreadNotificationsCount > 0 && (
-                    <span className="text-xs font-bold text-[#0A84FF] tabular-nums">
-                      {unreadNotificationsCount}
-                    </span>
-                  )}
-                </button>
 
                 <button
                   type="button"
@@ -367,7 +341,7 @@ export function AppSidebar() {
                         isLight ? 'text-gray-500' : 'text-gray-400'
                       }`}
                     >
-                      {userProfile.tier}
+                      Local Profile
                     </span>
                   </span>
                 </button>

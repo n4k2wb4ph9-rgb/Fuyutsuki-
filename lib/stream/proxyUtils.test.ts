@@ -150,3 +150,14 @@ test('inferSegmentContentType chooses proper MIME types for media and subtitles'
     'video/mp2t'
   );
 });
+
+test('buildSubtitleProxyUrl encodes VTT URLs to /api/subtitle-proxy', async () => {
+  const { buildSubtitleProxyUrl } = await import('./proxyUtils.ts');
+  const url = buildSubtitleProxyUrl('https://pengu.uk/subs/miruro/en/subs.vtt', {
+    Referer: 'https://pengu.uk/',
+  });
+  assert.equal(
+    url,
+    '/api/subtitle-proxy?url=https%3A%2F%2Fpengu.uk%2Fsubs%2Fmiruro%2Fen%2Fsubs.vtt&ref=https%3A%2F%2Fpengu.uk%2F'
+  );
+});

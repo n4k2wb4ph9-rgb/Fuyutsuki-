@@ -28,14 +28,17 @@ import {
 import {
   buildProxiedSubtitleUrl,
   choosePlaybackPlan,
+  hasValidStreamUrl,
   resolveStreamClient,
   STREAM_PROVIDER_OPTIONS,
+  STREAM_PROVIDERS_DOWN_MESSAGE,
   warmupStreamProvidersOnce,
   type ClientStreamResult,
   type ProviderStatusItem,
   type StreamProviderId,
   type StreamResolutionErrorPayload,
 } from '../api/stream';
+import { filterEnglishSubtitles, VideoPlayer } from './VideoPlayer';
 
 export { STREAM_PROVIDER_OPTIONS, type StreamProviderId };
 
@@ -62,6 +65,7 @@ export interface AppleTVPlayerProps {
   provider?: StreamProviderId;
   onProviderChange?: (provider: StreamProviderId) => void;
   autoSkipIntro?: boolean;
+  autoplayNext?: boolean;
   subtitlesEnabled?: boolean;
   nextEpisodeLabel?: string;
   onNextEpisode?: () => void;
@@ -106,6 +110,7 @@ export function AppleTVPlayer({
   provider = 'auto',
   onProviderChange,
   autoSkipIntro = true,
+  autoplayNext = true,
   subtitlesEnabled = true,
   nextEpisodeLabel,
   onNextEpisode,
@@ -131,6 +136,7 @@ export function AppleTVPlayer({
   const hasAppliedInitialSeekRef = useRef<boolean>(false);
 
   const [stream, setStream] = useState<ClientStreamResult | null>(null);
+  const [nativeVideoUrl, setNativeVideoUrl] = useState<string | undefined>(undefined);
   const [resolutionError, setResolutionError] =
     useState<StreamResolutionErrorPayload | null>(null);
   const [providerStatuses, setProviderStatuses] = useState<ProviderStatusItem[]>([]);
@@ -203,6 +209,7 @@ export function AppleTVPlayer({
     setIsLoadingStream(true);
     setResolutionError(null);
     setStream(null);
+    setNativeVideoUrl(undefined);
     setQualityLevels([]);
     setSelectedQuality(-1);
     setHlsAudioTracks([]);
@@ -228,12 +235,25 @@ export function AppleTVPlayer({
     )
       .then((response) => {
         if (controller.signal.aborted) return;
-        if (response.ok) {
+        if (
+          response.ok &&
+          (hasValidStreamUrl(response.stream.m3u8Url) ||
+            hasValidStreamUrl(response.stream.videoUrl))
+        ) {
+          const englishCount = filterEnglishSubtitles(response.stream.subtitles).length;
           setStream(response.stream);
           setProviderStatuses(response.stream.providers ?? []);
-          setSelectedSubtitleIdx(
-            subtitlesEnabled && response.stream.subtitles.length > 0 ? 0 : -1
-          );
+          setSelectedSubtitleIdx(subtitlesEnabled && englishCount > 0 ? 0 : -1);
+        } else if (response.ok) {
+          setResolutionError({
+            name: 'StreamResolutionError',
+            code: 'NO_HLS_STREAM',
+            message: STREAM_PROVIDERS_DOWN_MESSAGE,
+            attemptedProviders: [response.stream.providerId],
+            canRetrySkipFirst: false,
+            details: {},
+          });
+          setProviderStatuses(response.stream.providers ?? []);
         } else {
           setResolutionError(response.error);
           setProviderStatuses(response.providers);
@@ -296,7 +316,7 @@ export function AppleTVPlayer({
     });
     nativeFallbackUrlRef.current = plan.fallbackSrc ?? null;
 
-    if (plan.useCrossOriginAnonymous) {
+    if (stream.providerId === 'acuanime') {
       video.crossOrigin = 'anonymous';
     } else {
       video.removeAttribute('crossorigin');
@@ -305,6 +325,7 @@ export function AppleTVPlayer({
     const localProxyFlag = stream.useLocalProxy !== false;
 
     if (plan.mode === 'hlsjs') {
+      setNativeVideoUrl(undefined);
       let networkRetryCount = 0;
       const hls = new Hls({
         enableWorker: true,
@@ -325,7 +346,7 @@ export function AppleTVPlayer({
           }
         },
       });
-      hls.subtitleDisplay = stream.subtitles.length === 0;
+      hls.subtitleDisplay = filterEnglishSubtitles(stream.subtitles).length === 0;
       hlsRef.current = hls;
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
@@ -378,12 +399,8 @@ export function AppleTVPlayer({
         ) {
           hls.destroy();
           hlsRef.current = null;
-          video.removeAttribute('crossorigin');
-          video.src = plan.fallbackSrc ?? plan.src;
           nativeFallbackUrlRef.current = null;
-          video.play().catch(() => {
-            setIsPlaying(false);
-          });
+          setNativeVideoUrl(plan.fallbackSrc ?? plan.src);
           return;
         }
 
@@ -398,11 +415,7 @@ export function AppleTVPlayer({
           if (plan.fallbackSrc && canPlayNativeHls && isSafari) {
             const fallbackUrl = plan.fallbackSrc;
             nativeFallbackUrlRef.current = null;
-            video.removeAttribute('crossorigin');
-            video.src = fallbackUrl;
-            video.play().catch(() => {
-              setIsPlaying(false);
-            });
+            setNativeVideoUrl(fallbackUrl);
             return;
           }
           if (provider === 'auto' && !skipFirstAttempt) {
@@ -423,10 +436,7 @@ export function AppleTVPlayer({
       hls.loadSource(plan.src);
       hls.attachMedia(video);
     } else {
-      video.src = plan.src;
-      video.play().catch(() => {
-        setIsPlaying(false);
-      });
+      setNativeVideoUrl(plan.src);
     }
 
     return () => {
@@ -436,6 +446,14 @@ export function AppleTVPlayer({
       }
     };
   }, [stream, provider, skipFirstAttempt]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !nativeVideoUrl) return;
+    video.play().catch(() => {
+      setIsPlaying(false);
+    });
+  }, [nativeVideoUrl]);
 
   const syncTextTracks = useCallback(() => {
     const video = videoRef.current;
@@ -448,10 +466,10 @@ export function AppleTVPlayer({
     const tracks = video.textTracks;
     for (let i = 0; i < tracks.length; i++) {
       const tt = tracks[i];
-      if (selectedNativeTrack) {
-        tt.mode = tt === selectedNativeTrack ? 'showing' : 'disabled';
-      } else {
-        tt.mode = 'disabled';
+      const targetMode: TextTrackMode =
+        selectedNativeTrack && tt === selectedNativeTrack ? 'showing' : 'disabled';
+      if (tt.mode !== targetMode) {
+        tt.mode = targetMode;
       }
     }
   }, [selectedSubtitleIdx]);
@@ -460,10 +478,10 @@ export function AppleTVPlayer({
     syncTextTracks();
     const video = videoRef.current;
     if (!video?.textTracks) return;
-    const onTrackChange = () => syncTextTracks();
-    video.textTracks.addEventListener('addtrack', onTrackChange);
+    const onAddTrack = () => syncTextTracks();
+    video.textTracks.addEventListener('addtrack', onAddTrack);
     return () => {
-      video.textTracks.removeEventListener('addtrack', onTrackChange);
+      video.textTracks.removeEventListener('addtrack', onAddTrack);
     };
   }, [syncTextTracks, stream]);
 
@@ -661,22 +679,20 @@ export function AppleTVPlayer({
     Boolean(onNextEpisode) && duration > 45 && duration - currentTime <= 30;
 
   const proxiedSubtitles = useMemo(() => {
-    if (!stream) return [];
+    const rawSubs = stream?.subtitles;
+    if (!stream || !Array.isArray(rawSubs) || rawSubs.length === 0) return [];
     const useLocal = stream.useLocalProxy !== false && !stream.alreadyProxied;
-    return stream.subtitles.map((sub, idx) => ({
-      ...sub,
-      idx,
-      proxiedUrl: buildProxiedSubtitleUrl(sub.url, stream.headers, useLocal),
-    }));
+    return filterEnglishSubtitles(rawSubs)
+      .filter((sub) => sub.format === 'vtt' || !sub.format)
+      .map((sub, idx) => ({
+        ...sub,
+        id: sub.id ?? `sub-${idx}`,
+        idx,
+        url: buildProxiedSubtitleUrl(sub.url, stream.headers, useLocal),
+        lang: 'English',
+        label: 'English',
+      }));
   }, [stream]);
-
-  const activeAssTrack =
-    selectedSubtitleIdx >= 0 &&
-    proxiedSubtitles[selectedSubtitleIdx] &&
-    (proxiedSubtitles[selectedSubtitleIdx].format === 'ass' ||
-      proxiedSubtitles[selectedSubtitleIdx].format === 'ssa')
-      ? proxiedSubtitles[selectedSubtitleIdx]
-      : null;
 
   return (
     <div
@@ -693,9 +709,23 @@ export function AppleTVPlayer({
           : 'aspect-video w-full rounded-3xl border border-white/10 shadow-2xl'
       } ${className}`}
     >
-      {/* Native HLS / MP4 Video Element */}
-      <video
+      {/* Dedicated Native VideoPlayer Element */}
+      <VideoPlayer
         ref={videoRef}
+        videoUrl={nativeVideoUrl}
+        subtitles={proxiedSubtitles}
+        controls={false}
+        defaultSubtitlesEnabled={subtitlesEnabled}
+        crossOrigin={stream?.providerId === 'acuanime' ? 'anonymous' : undefined}
+        useSubtitleProxy={
+          stream?.providerId !== 'acuanime' &&
+          !stream?.alreadyProxied &&
+          stream?.useLocalProxy !== false
+        }
+        onTrackRef={(idx, el) => {
+          trackRefs.current[idx] = el;
+        }}
+        onTrackLoad={syncTextTracks}
         poster={posterUrl}
         playsInline
         onClick={() => {
@@ -790,22 +820,21 @@ export function AppleTVPlayer({
               : duration;
           setIsPlaying(false);
           onTimeProgress?.(100, validDur, validDur);
-          onNextEpisode?.();
+          if (autoplayNext) {
+            onNextEpisode?.();
+          }
         }}
         onError={(e) => {
           const vid = e.currentTarget;
           if (nativeFallbackUrlRef.current) {
             const fallbackUrl = nativeFallbackUrlRef.current;
             nativeFallbackUrlRef.current = null;
-            if (fallbackUrl.startsWith('/api/')) {
+            if (stream?.providerId === 'acuanime') {
               vid.crossOrigin = 'anonymous';
             } else {
               vid.removeAttribute('crossorigin');
             }
-            vid.src = fallbackUrl;
-            vid.play().catch(() => {
-              setIsPlaying(false);
-            });
+            setNativeVideoUrl(fallbackUrl);
             return;
           }
           if (stream && !resolutionError) {
@@ -820,27 +849,11 @@ export function AppleTVPlayer({
           }
         }}
         className="h-full w-full bg-black object-contain"
-      >
-        {proxiedSubtitles.map((track) =>
-          track.format === 'vtt' || !track.format ? (
-            <track
-              key={`${track.lang}-${track.idx}`}
-              ref={(el) => {
-                trackRefs.current[track.idx] = el;
-              }}
-              kind="subtitles"
-              label={track.lang}
-              src={track.proxiedUrl}
-              default={track.idx === selectedSubtitleIdx}
-              onLoad={syncTextTracks}
-            />
-          ) : null
-        )}
-      </video>
+      />
 
       {/* Edge Contrast Vignettes */}
       <div
-        className={`pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/65 transition-opacity duration-200 ease-[cubic-bezier(0.25,0.1,0.25,1)] ${
+        className={`pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/50 transition-opacity duration-200 ease-[cubic-bezier(0.25,0.1,0.25,1)] ${
           controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0'
         }`}
       />
@@ -891,10 +904,14 @@ export function AppleTVPlayer({
                   Manual Source Switcher
                 </p>
                 <div className="flex flex-wrap justify-center gap-1.5">
-                  {(['stremio', 'fallback'] as const).map((pid) => {
+                  {(['acuanime', 'stremio', 'fallback'] as const).map((pid) => {
                     const statusItem = providerStatuses.find((s) => s.id === pid);
                     const label =
-                      pid === 'stremio' ? 'Stremio (PenguPlay)' : 'Fallback HLS';
+                      pid === 'acuanime'
+                        ? 'AcuAnime'
+                        : pid === 'stremio'
+                        ? 'PenguPlay'
+                        : 'Fallback HLS';
                     return (
                       <button
                         key={pid}
@@ -918,14 +935,7 @@ export function AppleTVPlayer({
         </div>
       )}
 
-      {/* ASS/SSA Subtitle WebAssembly Note */}
-      {activeAssTrack && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-24 z-10 flex justify-center px-6 text-center">
-          <span className="rounded-lg bg-black/75 px-3 py-1 text-xs font-medium text-gray-200 backdrop-blur-sm">
-            {activeAssTrack.lang} (.{activeAssTrack.format}) requires subtitles-octopus WASM renderer
-          </span>
-        </div>
-      )}
+
 
       {/* Top Chrome Bar */}
       <div
@@ -1007,7 +1017,7 @@ export function AppleTVPlayer({
                 </button>
                 {proxiedSubtitles.map((track) => (
                   <button
-                    key={`${track.lang}-${track.idx}`}
+                    key={track.id ?? track.idx}
                     type="button"
                     onClick={() => {
                       setSelectedSubtitleIdx(track.idx);
@@ -1016,10 +1026,9 @@ export function AppleTVPlayer({
                     className="flex min-h-[40px] w-full items-center justify-between rounded-xl px-2.5 text-left font-medium hover:bg-white/10"
                   >
                     <span className="truncate">
-                      {track.lang}
-                      {track.format && track.format !== 'vtt'
-                        ? ` (${track.format.toUpperCase()})`
-                        : ''}
+                      {proxiedSubtitles.length > 1
+                        ? `English ${track.idx + 1}`
+                        : 'English'}
                     </span>
                     {selectedSubtitleIdx === track.idx && (
                       <Check className="h-3.5 w-3.5 text-[#0A84FF]" />
@@ -1028,7 +1037,7 @@ export function AppleTVPlayer({
                 ))}
                 {proxiedSubtitles.length === 0 && (
                   <p className="px-2.5 py-1.5 text-[11px] text-white/45">
-                    No external tracks on this source
+                    No English tracks on this source
                   </p>
                 )}
               </div>

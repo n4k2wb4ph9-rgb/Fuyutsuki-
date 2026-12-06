@@ -12,7 +12,6 @@ import { AppSidebar } from './components/AppSidebar';
 import { LiquidGlassVideoPlayer } from './components/LiquidGlassVideoPlayer';
 import { ProfileSheet } from './components/ProfileSheet';
 import { SettingsModal } from './components/SettingsModal';
-import { NotificationsSheet } from './components/NotificationsSheet';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { HomePage } from './pages/HomePage';
@@ -188,7 +187,6 @@ function AppShell() {
       <LiquidGlassVideoPlayer />
       <ProfileSheet />
       <SettingsModal />
-      <NotificationsSheet />
       <QuickSearchModal />
       <OfflineIndicator />
       <ToastBanner />

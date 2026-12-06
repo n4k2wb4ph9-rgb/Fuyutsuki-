@@ -227,7 +227,7 @@ export function mapAniListMediaToAnimeEntry(
   const year = media.seasonYear ? String(media.seasonYear) : '2025';
   const cleanDescription =
     stripHtmlTags(media.description) ||
-    `${title} streams in remastered Dolby Vision and Spatial Audio.`;
+    `${title}`;
   const theme = THEME_PALETTES[index % THEME_PALETTES.length];
   const isMovie = media.format === 'MOVIE';
   const totalEpisodes = media.episodes || (isMovie ? 1 : 12);
@@ -235,21 +235,6 @@ export function mapAniListMediaToAnimeEntry(
   const durationMinutes = media.duration || (isMovie ? 108 : 24);
   const durationLabel = `${durationMinutes}m`;
   const backdropUrl = media.bannerImage || media.coverImage?.extraLarge || undefined;
-
-  const MOCK_EPISODE_TITLES = [
-    'The Awakening',
-    'Shadows in the District',
-    'A Quiet Promise',
-    'Beyond the Wall',
-    'Echoes of Yesterday',
-    'Fractured Light',
-    'Threshold',
-    'The Crimson Signal',
-    'Convergence',
-    'Edge of Dawn',
-    'Unbroken',
-    'Final Horizon',
-  ];
 
   const streamingEps = (media.streamingEpisodes ?? []).filter(
     (se) => se?.title || se?.thumbnail
@@ -263,9 +248,7 @@ export function mapAniListMediaToAnimeEntry(
 
     return {
       number: idx + 1,
-      title: isMovie
-        ? title
-        : cleanedStreamTitle || MOCK_EPISODE_TITLES[idx % MOCK_EPISODE_TITLES.length],
+      title: isMovie ? title : cleanedStreamTitle || `Episode ${idx + 1}`,
       duration: durationLabel,
       description: cleanDescription,
       imageUrl: streamEp?.thumbnail || backdropUrl,
@@ -291,14 +274,7 @@ export function mapAniListMediaToAnimeEntry(
         };
       }) ?? [];
 
-  const cast =
-    castFromApi.length > 0
-      ? castFromApi
-      : [
-          { id: `c1-${media.id}`, initials: 'TB', name: 'Lead Voice Cast', character: 'Protagonist' },
-          { id: `c2-${media.id}`, initials: 'GN', name: 'Supporting Cast', character: 'Ally' },
-          { id: `c3-${media.id}`, initials: 'HM', name: studio.slice(0, 2).toUpperCase(), character: 'Direction' },
-        ];
+  const cast = castFromApi;
 
   const staffEdges = media.staff?.edges ?? [];
   const directorEdge = staffEdges.find((e) =>
@@ -312,34 +288,19 @@ export function mapAniListMediaToAnimeEntry(
       e.role?.toLowerCase().includes('series composition')
   );
 
-  const trailers = [
-    {
-      id: `trailer-main-${media.id}`,
-      title: `${title} — Official Trailer`,
-      duration: '1:45',
-      thumbnailUrl:
-        media.trailer?.thumbnail ||
-        (media.trailer?.site === 'youtube' && media.trailer?.id
-          ? `https://img.youtube.com/vi/${media.trailer.id}/hqdefault.jpg`
-          : backdropUrl),
-      url:
-        media.trailer?.site === 'youtube' && media.trailer?.id
-          ? `https://www.youtube.com/watch?v=${media.trailer.id}`
-          : undefined,
-    },
-    {
-      id: `trailer-teaser-${media.id}`,
-      title: 'Season Teaser PV',
-      duration: '1:12',
-      thumbnailUrl: backdropUrl,
-    },
-    {
-      id: `trailer-preview-${media.id}`,
-      title: 'Character Spotlight',
-      duration: '0:58',
-      thumbnailUrl: media.coverImage?.extraLarge || backdropUrl,
-    },
-  ];
+  const trailers =
+    media.trailer?.site === 'youtube' && media.trailer?.id
+      ? [
+          {
+            id: `trailer-main-${media.id}`,
+            title: `${title} — Official Trailer`,
+            thumbnailUrl:
+              media.trailer.thumbnail ||
+              `https://img.youtube.com/vi/${media.trailer.id}/hqdefault.jpg`,
+            url: `https://www.youtube.com/watch?v=${media.trailer.id}`,
+          },
+        ]
+      : [];
 
   const relatedItems =
     media.relations?.edges
@@ -388,16 +349,12 @@ export function mapAniListMediaToAnimeEntry(
     rating: isMovie ? 'PG-13' : media.genres?.includes('Psychological') || media.genres?.includes('Horror') ? 'R - 17+' : 'TV-14',
     studio,
     regionOfOrigin: 'Japan',
-    copyright: `© ${year} ${studio} / AniList Production Partners. All Rights Reserved.`,
-    badges: ['HD', 'SUB', 'DUB', 'CC', 'DOLBY VISION', 'DOLBY ATMOS'],
+    badges: ['HD', 'SUB', 'DUB', 'CC'],
     synopsis: cleanDescription,
     posterUrl: media.coverImage?.extraLarge || media.coverImage?.large || undefined,
     bannerImage: media.bannerImage || undefined,
     heroUrl: backdropUrl,
     artTheme: theme,
-    isAppleTvOriginal: index % 2 === 0,
-    storePrice: '$19.99',
-    storeRentPrice: '$3.99',
     seasons: [
       {
         seasonNumber: 1,

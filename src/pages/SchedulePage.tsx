@@ -12,7 +12,7 @@ import {
 } from '../utils/catalog';
 
 export function SchedulePage() {
-  const { trendingAnime, registerEntries } = useAppState();
+  const { registerEntries } = useAppState();
   const [entries, setEntries] = useState<AiringScheduleEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -33,16 +33,8 @@ export function SchedulePage() {
         }
       })
       .catch(() => {
-        // Fallback synthesized schedule if offline
         if (!mounted) return;
-        const nowSec = Math.floor(Date.now() / 1000);
-        const fallback = trendingAnime.slice(0, 12).map((anime, idx) => ({
-          id: 9000 + idx,
-          airingAt: nowSec + (idx - 2) * 3600 * 5,
-          episode: (idx % 12) + 1,
-          anime,
-        }));
-        setEntries(fallback);
+        setEntries([]);
       })
       .finally(() => {
         if (mounted) setIsLoading(false);
@@ -52,7 +44,7 @@ export function SchedulePage() {
       mounted = false;
       controller.abort();
     };
-  }, [registerEntries, trendingAnime]);
+  }, [registerEntries]);
 
   const nowSec = Math.floor(Date.now() / 1000);
   const nowMs = Date.now();

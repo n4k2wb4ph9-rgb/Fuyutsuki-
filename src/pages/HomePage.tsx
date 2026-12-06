@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Volume2,
-  VolumeX,
   Play,
   Tv,
   ChevronRight,
@@ -32,8 +30,7 @@ export function HomePage() {
     catalogMap,
     watchHistory,
     isLoadingTrending,
-    isHeroMuted,
-    toggleHeroMute,
+    userProfile,
     setProfileOpen,
     openPlayer,
     registerEntries,
@@ -126,29 +123,11 @@ export function HomePage() {
                   type="button"
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
-                  onClick={toggleHeroMute}
-                  aria-label={
-                    isHeroMuted
-                      ? 'Unmute featured preview'
-                      : 'Mute featured preview'
-                  }
-                  className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-white"
-                >
-                  {isHeroMuted ? (
-                    <VolumeX className="h-5 w-5" />
-                  ) : (
-                    <Volume2 className="h-5 w-5" />
-                  )}
-                </motion.button>
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
                   onClick={() => setProfileOpen(true)}
-                  aria-label="Open GG profile"
+                  aria-label={`Open ${userProfile.name} profile`}
                   className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-sm font-bold tracking-tight text-white"
                 >
-                  GG
+                  {userProfile.name.slice(0, 2).toUpperCase()}
                 </motion.button>
               </div>
             </div>

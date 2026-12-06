@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, CheckCircle2, Tv, Layers, Sparkles, Heart, Settings } from 'lucide-react';
+import { X, Tv, Layers, Heart, Settings } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 
 export function ProfileSheet() {
@@ -13,8 +13,6 @@ export function ProfileSheet() {
     favoriteIds,
     watchedEpisodes,
     watchHistory,
-    offerAccepted,
-    acceptOffer,
     userProfile,
     openSettings,
   } = useAppState();
@@ -49,7 +47,7 @@ export function ProfileSheet() {
             transition={{ duration: 0.2 }}
             role="dialog"
             aria-modal="true"
-            aria-label="Account Profile"
+            aria-label="Local Profile"
             onClick={(e) => e.stopPropagation()}
             className="liquid-glass-surface w-full max-w-md rounded-3xl p-6 text-white shadow-2xl"
           >
@@ -63,14 +61,14 @@ export function ProfileSheet() {
                     {userProfile.name}
                   </h2>
                   <p className="text-xs text-gray-400">
-                    {userProfile.tier} · Dolby Vision &amp; Atmos
+                    Saved locally on this device
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setProfileOpen(false)}
-                aria-label="Close account modal"
+                aria-label="Close profile modal"
                 className="liquid-glass flex h-10 w-10 items-center justify-center rounded-full text-gray-300 transition-colors hover:text-white"
               >
                 <X className="h-4 w-4" />
@@ -107,39 +105,7 @@ export function ProfileSheet() {
               </div>
             </div>
 
-            <div className="mt-4 rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E]/80 p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <Sparkles className="h-4 w-4 text-[#0A84FF]" />
-                  <div>
-                    <p className="text-sm font-semibold text-white">
-                      Apple TV+ Anime Pass
-                    </p>
-                    <p className="text-xs text-gray-400">
-                      {offerAccepted
-                        ? '3 months free active'
-                        : 'Eligible for 3 months free'}
-                    </p>
-                  </div>
-                </div>
-                {offerAccepted ? (
-                  <span className="flex items-center gap-1 text-xs font-semibold text-[#0A84FF]">
-                    <CheckCircle2 className="h-4 w-4" />
-                    Active
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={acceptOffer}
-                    className="rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-black transition-transform hover:scale-105"
-                  >
-                    Activate
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="mt-4 flex gap-2.5">
+            <div className="mt-5 flex gap-2.5">
               <button
                 type="button"
                 onClick={() => {

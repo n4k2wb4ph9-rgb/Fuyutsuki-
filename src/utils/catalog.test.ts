@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   clampProgress,
   deriveContentAdvisories,
-  deriveRatingsFromScore,
   extractAniZipLogoAndSubtitle,
   extractExternalSiteLinks,
   extractFanartLogoUrl,
@@ -114,21 +113,6 @@ test('stripHtmlTags removes HTML tags and decodes common entities', () => {
     'An epic tale. Watch & enjoy "now".'
   );
   assert.equal(stripHtmlTags(null), '');
-});
-
-test('deriveRatingsFromScore produces MAL, IMDb, Rotten Tomatoes, and Metacritic ratings', () => {
-  assert.deepEqual(deriveRatingsFromScore(85), {
-    mal: 85,
-    imdb: '8.5',
-    rottenTomatoes: 91,
-    metacritic: 88,
-  });
-  assert.deepEqual(deriveRatingsFromScore(null), {
-    mal: 82,
-    imdb: '8.2',
-    rottenTomatoes: 88,
-    metacritic: 85,
-  });
 });
 
 test('splitTitleAndSubtitle splits colon subtitles and preserves fallback', () => {
@@ -256,9 +240,7 @@ test('DetailPage metadata formatters handle season, source, status, format, advi
 });
 
 import {
-  applyCommentFormatting,
   filterAndSortBrowseAnime,
-  filterForumThreads,
   formatContinueWatchingMeta,
   formatRelativeTime,
   formatResumeClock,
@@ -267,12 +249,10 @@ import {
   getSavedResumeTime,
   getScheduleDayKey,
   normalizeWatchHistoryList,
-  parseCommentTokens,
   pickRandomCatalogId,
   removeWatchHistoryEntry,
   setAnimeWatchStatus,
   upsertWatchHistory,
-  type ForumThreadRecord,
 } from './catalog';
 
 test('setAnimeWatchStatus updates and clears statuses cleanly', () => {
@@ -383,60 +363,6 @@ test('schedule countdown and day grouping classify aired vs upcoming episodes', 
   const tomorrowSec = Math.floor(new Date(2026, 4, 11, 9, 0, 0).getTime() / 1000);
   assert.equal(getScheduleDayKey(todaySec, nowMs), 'Today');
   assert.equal(getScheduleDayKey(tomorrowSec, nowMs), 'Tomorrow');
-});
-
-test('filterForumThreads filters by category, search query, subscribed IDs, and sorts by new/recent', () => {
-  const threads: ForumThreadRecord[] = [
-    {
-      id: 't1',
-      title: 'Feature Requests',
-      body: 'Describe requests here',
-      category: 'Site Feedback',
-      author: 'nanu',
-      createdAt: 100,
-      lastActivityAt: 500,
-      pinned: true,
-      views: 21,
-      replies: [],
-    },
-    {
-      id: 't2',
-      title: 'Episode 1 Discussion',
-      body: 'Loved the animation',
-      category: 'Anime',
-      author: 'eterneal',
-      createdAt: 400,
-      lastActivityAt: 400,
-      views: 15,
-      replies: [],
-    },
-  ];
-  assert.equal(
-    filterForumThreads(threads, { category: 'Anime' }).map((t) => t.id)[0],
-    't2'
-  );
-  assert.equal(
-    filterForumThreads(threads, { filter: 'subscribed', subscribedIds: ['t1'] }).length,
-    1
-  );
-  assert.deepEqual(
-    filterForumThreads(threads, { filter: 'new' }).map((t) => t.id),
-    ['t2', 't1']
-  );
-});
-
-test('applyCommentFormatting wraps selection and parseCommentTokens extracts spoilers safely', () => {
-  const formatted = applyCommentFormatting('Great scene', 6, 11, 'spoiler');
-  assert.equal(formatted.nextValue, 'Great ||scene||');
-  const tokens = parseCommentTokens('Watch out: ||Darth spoiler|| **wow** `code`');
-  assert.deepEqual(tokens, [
-    { type: 'text', content: 'Watch out: ' },
-    { type: 'spoiler', content: 'Darth spoiler' },
-    { type: 'text', content: ' ' },
-    { type: 'bold', content: 'wow' },
-    { type: 'text', content: ' ' },
-    { type: 'code', content: 'code' },
-  ]);
 });
 
 test('pickRandomCatalogId avoids excluded item and formatRelativeTime renders readable labels', () => {

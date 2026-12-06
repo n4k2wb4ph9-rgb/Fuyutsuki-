@@ -155,9 +155,7 @@ export async function fetchTvdbSeriesEpisodes(
       number: ep.number ?? idx + 1,
       title: ep.name?.trim() || `Episode ${ep.number ?? idx + 1}`,
       duration: ep.runtime ? `${ep.runtime}m` : fallbackDuration,
-      description:
-        ep.overview?.trim() ||
-        'Streaming in remastered Dolby Vision and Spatial Audio.',
+      description: ep.overview?.trim() || '',
       imageUrl: ep.image || fallbackBackdrop,
       artTheme,
     }));

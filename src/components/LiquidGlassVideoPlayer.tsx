@@ -84,6 +84,7 @@ export function LiquidGlassVideoPlayer() {
             showToast(`Switched stream source to ${label}`);
           }}
           autoSkipIntro={settings.autoSkipIntro}
+          autoplayNext={settings.autoplayNext}
           subtitlesEnabled={settings.subtitlesEnabled}
           nextEpisodeLabel={
             nextEpisode ? `Next: EP ${nextEpisode.number}` : undefined

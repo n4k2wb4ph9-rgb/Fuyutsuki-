@@ -1,6 +1,7 @@
-export type StreamProviderId = 'auto' | 'stremio' | 'fallback';
+export type StreamProviderId = 'auto' | 'acuanime' | 'stremio' | 'fallback';
 
 export interface StreamSubtitle {
+  id?: string;
   lang: string;
   url: string;
   label?: string;
