@@ -1,1 +1,1 @@
-PLACEHOLDER2
+FILE_CONTENT_FROM_/tmp/anilist.ts
