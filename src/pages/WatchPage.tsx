@@ -201,7 +201,7 @@ export function WatchPage() {
         <div aria-label={`Video Player: ${anime.title} Episode ${episodeNum}`}>
           <AppleTVPlayer
             kitsuId={kitsuId}
-            anilistId={anime.id}
+            anilistId={id ?? anime.id}
             title={anime.title}
             episodeNumber={episodeNum}
             episodeLabel={`S${seasonNum} E${episodeNum} · ${activeEpisode?.title || `Episode ${episodeNum}`}`}

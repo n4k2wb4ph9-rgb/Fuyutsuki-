@@ -120,6 +120,22 @@ function readStorage<T>(key: string, fallback: T): T {
   return fallback;
 }
 
+// Persisted data can outlive the code that wrote it (old builds, manual edits, a reverted
+// feature). Never trust its shape: a non-array here would crash render on `.includes`.
+function readStringArray(key: string): string[] {
+  const value = readStorage<unknown>(key, []);
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : [];
+}
+
+function readRecord<V>(key: string): Record<string, V> {
+  const value = readStorage<unknown>(key, {});
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, V>)
+    : {};
+}
+
 function writeStorage<T>(key: string, value: T) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
@@ -153,16 +169,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [catalogMap, setCatalogMap] = useState<Record<string, AnimeEntry>>(ANIME_CATALOG);
 
   const [libraryIds, setLibraryIds] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.library, [])
+    readStringArray(STORAGE_KEYS.library)
   );
   const [watchStatusMap, setWatchStatusMap] = useState<Record<string, WatchStatus>>(() =>
-    readStorage<Record<string, WatchStatus>>(STORAGE_KEYS.watchStatus, {})
+    readRecord<WatchStatus>(STORAGE_KEYS.watchStatus)
   );
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.favorites, [])
+    readStringArray(STORAGE_KEYS.favorites)
   );
   const [followingIds, setFollowingIds] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.following, [])
+    readStringArray(STORAGE_KEYS.following)
   );
   const [watchHistory, setWatchHistory] = useState<WatchHistoryRecord[]>(() => {
     try {
@@ -176,7 +192,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return [];
   });
   const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, boolean>>(() =>
-    readStorage<Record<string, boolean>>(STORAGE_KEYS.watched, {})
+    readRecord<boolean>(STORAGE_KEYS.watched)
   );
   const [userProfile, setUserProfile] = useState<UserProfileState>(() => {
     const saved = readStorage<{ name?: string }>(STORAGE_KEYS.profile, DEFAULT_PROFILE);
@@ -189,7 +205,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   });
   const [settings, setSettings] = useState<AppSettingsState>(() => ({
     ...DEFAULT_SETTINGS,
-    ...readStorage<Partial<AppSettingsState>>(STORAGE_KEYS.settings, DEFAULT_SETTINGS),
+    ...(readRecord<unknown>(STORAGE_KEYS.settings) as Partial<AppSettingsState>),
   }));
 
   const [isSidebarOpen, setSidebarOpen] = useState<boolean>(false);
