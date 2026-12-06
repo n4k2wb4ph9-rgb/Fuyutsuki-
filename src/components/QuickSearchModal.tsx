@@ -1,0 +1,166 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Search, X, ArrowRight } from 'lucide-react';
+import { useAppState } from '../context/AppStateContext';
+import { searchAnime } from '../api/anilist';
+import type { AnimeEntry } from '../data/mockData';
+import { ArtworkDisplay } from './ArtworkDisplay';
+
+export function QuickSearchModal() {
+  const navigate = useNavigate();
+  const {
+    isQuickSearchOpen,
+    setQuickSearchOpen,
+    trendingAnime,
+    registerEntries,
+  } = useAppState();
+  const [query, setQuery] = useState('');
+  const [liveResults, setLiveResults] = useState<AnimeEntry[] | null>(null);
+
+  useEffect(() => {
+    if (!isQuickSearchOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setQuickSearchOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isQuickSearchOpen, setQuickSearchOpen]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setLiveResults(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await searchAnime(trimmed, 8, controller.signal);
+        registerEntries(res);
+        setLiveResults(res);
+      } catch {
+        setLiveResults(null);
+      }
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, registerEntries]);
+
+  const animeMatches = useMemo(() => {
+    if (liveResults) return liveResults.slice(0, 6);
+    const q = query.trim().toLowerCase();
+    if (!q) return trendingAnime.slice(0, 6);
+    return trendingAnime
+      .filter(
+        (item) =>
+          item.title.toLowerCase().includes(q) ||
+          item.genre.toLowerCase().includes(q) ||
+          item.studio.toLowerCase().includes(q)
+      )
+      .slice(0, 6);
+  }, [liveResults, query, trendingAnime]);
+
+  return (
+    <AnimatePresence>
+      {isQuickSearchOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.15 }}
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 p-4 pt-16 backdrop-blur-md"
+          onClick={() => setQuickSearchOpen(false)}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: -8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: -8 }}
+            transition={{ duration: 0.16 }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quick Search"
+            onClick={(e) => e.stopPropagation()}
+            className="liquid-glass-surface w-full max-w-xl overflow-hidden rounded-3xl text-white shadow-2xl"
+          >
+            <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3.5">
+              <Search className="h-5 w-5 text-gray-400" aria-hidden="true" />
+              <input
+                type="search"
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search anime or studios..."
+                aria-label="Quick search input"
+                className="flex-1 bg-transparent text-sm font-medium text-white placeholder-gray-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setQuickSearchOpen(false)}
+                aria-label="Close quick search"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-gray-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-[60vh] overflow-y-auto p-3">
+              <p className="px-2 pb-2 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                {query.trim() ? 'Anime Results' : 'Trending Now'}
+              </p>
+              <div className="space-y-1">
+                {animeMatches.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setQuickSearchOpen(false);
+                      navigate(`/anime/${item.id}`, { state: { anime: item } });
+                    }}
+                    className="flex w-full items-center gap-3 rounded-2xl p-2 text-left transition-colors hover:bg-white/10"
+                  >
+                    <div className="h-12 w-9 shrink-0 overflow-hidden rounded-lg bg-[#1C1C1E]">
+                      <ArtworkDisplay
+                        imageUrl={item.posterUrl}
+                        alt={item.title}
+                        artTheme={item.artTheme}
+                        variant="poster"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-white">
+                        {item.title}
+                      </p>
+                      <p className="truncate text-xs text-gray-400">
+                        {item.genre} · {item.releaseYear} · {item.studio}
+                      </p>
+                    </div>
+                    <ArrowRight className="h-4 w-4 text-gray-500" />
+                  </button>
+                ))}
+              </div>
+
+              {query.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const q = encodeURIComponent(query.trim());
+                    setQuickSearchOpen(false);
+                    navigate(`/browse?q=${q}`);
+                  }}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/15"
+                >
+                  <span>View all matches in Browse</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Apple TV — Anime",
+  "description": "Cinematic anime streaming web app crafted in the iOS 26 Liquid Glass design language.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

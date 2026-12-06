@@ -1,0 +1,1317 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import Hls from 'hls.js';
+import {
+  AlertCircle,
+  Captions,
+  Check,
+  ChevronLeft,
+  ExternalLink,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  RectangleHorizontal,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
+  Settings,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import {
+  buildProxiedPlaylistUrl,
+  buildProxiedSubtitleUrl,
+  isHlsStream,
+  resolveStreamClient,
+  STREAM_PROVIDER_OPTIONS,
+  warmupStreamProvidersOnce,
+  type ClientStreamResult,
+  type ProviderStatusItem,
+  type StreamProviderId,
+  type StreamResolutionErrorPayload,
+} from '../api/stream';
+import { AnimePlayer } from './AnimePlayer';
+
+export { STREAM_PROVIDER_OPTIONS, type StreamProviderId };
+
+interface QualityLevelOption {
+  index: number;
+  label: string;
+}
+
+interface HlsAudioOption {
+  index: number;
+  label: string;
+}
+
+export interface AppleTVPlayerProps {
+  anilistId?: number | string;
+  tmdbId?: number;
+  title: string;
+  episodeNumber: number;
+  episodeLabel: string;
+  posterUrl?: string;
+  audioMode: 'SUB' | 'DUB';
+  onAudioModeChange?: (mode: 'SUB' | 'DUB') => void;
+  provider?: StreamProviderId;
+  onProviderChange?: (provider: StreamProviderId) => void;
+  autoSkipIntro?: boolean;
+  subtitlesEnabled?: boolean;
+  nextEpisodeLabel?: string;
+  onNextEpisode?: () => void;
+  onBack?: () => void;
+  backLabel?: string;
+  theaterMode?: boolean;
+  onToggleTheater?: () => void;
+  onTimeProgress?: (progressPercent: number, currentTime: number, duration: number) => void;
+  onNotify?: (message: string) => void;
+  variant?: 'embedded' | 'fullscreen';
+  className?: string;
+}
+
+const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2] as const;
+const FORBIDDEN_XHR_HEADERS = new Set(['referer', 'user-agent', 'origin', 'host']);
+
+function formatClock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) {
+    return `${hours}:${mins.toString().padStart(2, '0')}:${secs
+      .toString()
+      .padStart(2, '0')}`;
+  }
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+export function AppleTVPlayer({
+  anilistId,
+  tmdbId,
+  title,
+  episodeNumber,
+  episodeLabel,
+  posterUrl,
+  audioMode,
+  onAudioModeChange,
+  provider = 'auto',
+  onProviderChange,
+  autoSkipIntro = true,
+  subtitlesEnabled = true,
+  nextEpisodeLabel,
+  onNextEpisode,
+  onBack,
+  backLabel = 'Back',
+  theaterMode = false,
+  onToggleTheater,
+  onTimeProgress,
+  onNotify,
+  variant = 'embedded',
+  className = '',
+}: AppleTVPlayerProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const scrubberRef = useRef<HTMLDivElement>(null);
+  const idleTimerRef = useRef<number | null>(null);
+  const lastReportedProgressRef = useRef<number>(-1);
+
+  const [stream, setStream] = useState<ClientStreamResult | null>(null);
+  const [resolutionError, setResolutionError] =
+    useState<StreamResolutionErrorPayload | null>(null);
+  const [providerStatuses, setProviderStatuses] = useState<ProviderStatusItem[]>([]);
+  const [skipFirstAttempt, setSkipFirstAttempt] = useState(false);
+  const [forceInlineEmbed, setForceInlineEmbed] = useState(false);
+  const [cropEmbedHeader, setCropEmbedHeader] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+
+  const [isLoadingStream, setIsLoadingStream] = useState(true);
+  const [isBuffering, setIsBuffering] = useState(false);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [bufferedEnd, setBufferedEnd] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [isMuted, setIsMuted] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [isHoveringControls, setIsHoveringControls] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'cc' | 'settings' | null>(null);
+  const [hoverPercent, setHoverPercent] = useState<number | null>(null);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+
+  const [qualityLevels, setQualityLevels] = useState<QualityLevelOption[]>([]);
+  const [selectedQuality, setSelectedQuality] = useState<number>(-1);
+  const [hlsAudioTracks, setHlsAudioTracks] = useState<HlsAudioOption[]>([]);
+  const [selectedHlsAudio, setSelectedHlsAudio] = useState<number>(0);
+
+  const [selectedSubtitleIdx, setSelectedSubtitleIdx] = useState<number>(
+    subtitlesEnabled ? 0 : -1
+  );
+
+  // Best-effort warmup ping to wake sleeping Render/free-tier scraper APIs
+  useEffect(() => {
+    warmupStreamProvidersOnce();
+  }, []);
+
+  // Reset skipFirst when switching anime, episode, or manual provider
+  useEffect(() => {
+    setSkipFirstAttempt(false);
+  }, [anilistId, episodeNumber, audioMode, provider]);
+
+  const showControlsTemporarily = useCallback(() => {
+    setControlsVisible(true);
+    if (idleTimerRef.current) {
+      window.clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    }
+    if (isPlaying && !openMenu && !isScrubbing && !isHoveringControls) {
+      idleTimerRef.current = window.setTimeout(() => {
+        setControlsVisible(false);
+      }, 3000);
+    }
+  }, [isPlaying, openMenu, isScrubbing, isHoveringControls]);
+
+  useEffect(() => {
+    showControlsTemporarily();
+    return () => {
+      if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
+    };
+  }, [showControlsTemporarily]);
+
+  // Resolve stream via multi-provider backend /api/stream/resolve
+  useEffect(() => {
+    const controller = new AbortController();
+    setIsLoadingStream(true);
+    setResolutionError(null);
+    setForceInlineEmbed(false);
+    setStream(null);
+    setQualityLevels([]);
+    setSelectedQuality(-1);
+    setHlsAudioTracks([]);
+    setCurrentTime(0);
+    setDuration(0);
+    setBufferedEnd(0);
+    lastReportedProgressRef.current = -1;
+
+    resolveStreamClient(
+      {
+        anilistId,
+        tmdbId,
+        title,
+        episode: episodeNumber,
+        preferDub: audioMode === 'DUB',
+        provider,
+        skipFirst: skipFirstAttempt,
+      },
+      controller.signal
+    )
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        if (response.ok) {
+          setStream(response.stream);
+          setCropEmbedHeader(
+            Boolean(response.stream.isEmbed) &&
+              !response.stream.m3u8Url.includes('/embed/') &&
+              !response.stream.m3u8Url.includes('megaplay.buzz')
+          );
+          setProviderStatuses(response.stream.providers ?? []);
+          setSelectedSubtitleIdx(
+            subtitlesEnabled && response.stream.subtitles.length > 0 ? 0 : -1
+          );
+        } else {
+          setResolutionError(response.error);
+          setProviderStatuses(response.providers);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setResolutionError({
+            name: 'StreamResolutionError',
+            code: 'UPSTREAM_ERROR',
+            message: 'Stream unavailable — try another source',
+            attemptedProviders: [],
+            canRetrySkipFirst: !skipFirstAttempt,
+            details: {},
+          });
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoadingStream(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [
+    anilistId,
+    tmdbId,
+    title,
+    episodeNumber,
+    audioMode,
+    provider,
+    skipFirstAttempt,
+    retryNonce,
+    subtitlesEnabled,
+  ]);
+
+  // Attach HLS.js directly or Safari native HLS (skip when rendering external embed iframe)
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !stream || stream.isEmbed) return;
+
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+
+    const playbackUrl = buildProxiedPlaylistUrl(stream);
+    const useHls = isHlsStream(stream);
+    const localProxyFlag = stream.useLocalProxy !== false;
+
+    if (useHls && Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        backBufferLength: 60,
+        xhrSetup(xhr, url) {
+          // Only set non-forbidden custom headers if proxy flag is enabled and headers are present
+          if (localProxyFlag && stream.headers && !url.startsWith('/api/stream/')) {
+            for (const [key, value] of Object.entries(stream.headers)) {
+              if (!FORBIDDEN_XHR_HEADERS.has(key.toLowerCase()) && value) {
+                xhr.setRequestHeader(key, value);
+              }
+            }
+          }
+        },
+      });
+      hlsRef.current = hls;
+
+      hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+        const levels: QualityLevelOption[] = data.levels
+          .map((lvl, idx) => ({
+            index: idx,
+            label: lvl.height ? `${lvl.height}p` : `Tier ${idx + 1}`,
+          }))
+          .sort((a, b) => parseInt(b.label, 10) - parseInt(a.label, 10));
+        setQualityLevels(levels);
+        setSelectedQuality(-1);
+
+        if (hls.audioTracks?.length > 1) {
+          setHlsAudioTracks(
+            hls.audioTracks.map((t, idx) => ({
+              index: idx,
+              label: t.name || t.lang || `Audio ${idx + 1}`,
+            }))
+          );
+          setSelectedHlsAudio(hls.audioTrack);
+        }
+
+        video.play().catch(() => {
+          setIsPlaying(false);
+        });
+      });
+
+      hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (!data.fatal) return;
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          hls.startLoad();
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls.recoverMediaError();
+        } else {
+          hls.destroy();
+          hlsRef.current = null;
+          setResolutionError({
+            name: 'StreamResolutionError',
+            code: 'UPSTREAM_ERROR',
+            message: `${stream.providerName} stream interrupted — try another source.`,
+            attemptedProviders: [stream.providerId],
+            canRetrySkipFirst: provider === 'auto' && !skipFirstAttempt,
+            details: {},
+          });
+        }
+      });
+
+      hls.loadSource(playbackUrl);
+      hls.attachMedia(video);
+    } else if (useHls && video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = playbackUrl;
+      video.play().catch(() => {
+        setIsPlaying(false);
+      });
+    } else {
+      video.src = playbackUrl;
+      video.play().catch(() => {
+        setIsPlaying(false);
+      });
+    }
+
+    return () => {
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+    };
+  }, [stream, provider, skipFirstAttempt]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const tracks = video.textTracks;
+    for (let i = 0; i < tracks.length; i++) {
+      tracks[i].mode = i === selectedSubtitleIdx ? 'showing' : 'disabled';
+    }
+  }, [selectedSubtitleIdx, stream]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = isMuted;
+    video.volume = volume;
+    video.playbackRate = playbackRate;
+  }, [isMuted, volume, playbackRate]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video || !stream) return;
+    if (video.paused || video.ended) {
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+    showControlsTemporarily();
+  }, [showControlsTemporarily, stream]);
+
+  const seekToTime = useCallback(
+    (targetSeconds: number) => {
+      const video = videoRef.current;
+      if (!video) return;
+      const cap = duration || video.duration || 0;
+      const clamped = Math.max(0, cap > 0 ? Math.min(cap, targetSeconds) : targetSeconds);
+      video.currentTime = clamped;
+      setCurrentTime(clamped);
+      showControlsTemporarily();
+    },
+    [duration, showControlsTemporarily]
+  );
+
+  const seekRelative = useCallback(
+    (delta: number) => {
+      const video = videoRef.current;
+      const base = video ? video.currentTime : currentTime;
+      seekToTime(base + delta);
+    },
+    [currentTime, seekToTime]
+  );
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = containerRef.current;
+    if (!el) return;
+    try {
+      if (!document.fullscreenElement) {
+        await el.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      onNotify?.('Fullscreen unavailable in this frame');
+    }
+  }, [onNotify]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.key === ' ' || e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekRelative(10);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekRelative(-10);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setIsMuted(false);
+        setVolume((v) => Math.min(1, Number((v + 0.1).toFixed(2))));
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setVolume((v) => Math.max(0, Number((v - 0.1).toFixed(2))));
+      } else if (e.key.toLowerCase() === 'm') {
+        setIsMuted((m) => !m);
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        void toggleFullscreen();
+      } else if (e.key === 'Escape') {
+        if (openMenu) {
+          setOpenMenu(null);
+        } else if (variant === 'fullscreen' && onBack && !document.fullscreenElement) {
+          onBack();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [togglePlay, seekRelative, toggleFullscreen, openMenu, variant, onBack]);
+
+  const computePercentFromPointer = (clientX: number): number => {
+    const bar = scrubberRef.current;
+    if (!bar) return 0;
+    const rect = bar.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  };
+
+  const handleScrubPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsScrubbing(true);
+    const pct = computePercentFromPointer(e.clientX);
+    if (duration > 0) {
+      seekToTime(pct * duration);
+    }
+  };
+
+  const handleScrubPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const pct = computePercentFromPointer(e.clientX);
+    setHoverPercent(pct);
+    if (isScrubbing && duration > 0) {
+      seekToTime(pct * duration);
+    }
+  };
+
+  const handleScrubPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setIsScrubbing(false);
+  };
+
+  const handleQualityChange = (levelIndex: number) => {
+    setSelectedQuality(levelIndex);
+    if (hlsRef.current) {
+      hlsRef.current.currentLevel = levelIndex;
+    }
+    const label =
+      levelIndex === -1
+        ? 'Auto'
+        : qualityLevels.find((q) => q.index === levelIndex)?.label ?? 'Auto';
+    onNotify?.(`Quality set to ${label}`);
+    setOpenMenu(null);
+  };
+
+  const handleAudioTrackChange = (trackIdx: number) => {
+    setSelectedHlsAudio(trackIdx);
+    if (hlsRef.current) {
+      hlsRef.current.audioTrack = trackIdx;
+    }
+    setOpenMenu(null);
+  };
+
+  const handleTryAnotherSource = () => {
+    setResolutionError(null);
+    if (provider !== 'auto' && onProviderChange) {
+      onProviderChange('auto');
+      setSkipFirstAttempt(true);
+    } else if (!skipFirstAttempt) {
+      setSkipFirstAttempt(true);
+      setRetryNonce((n) => n + 1);
+    } else if (onProviderChange) {
+      onProviderChange('fallback');
+    } else {
+      setRetryNonce((n) => n + 1);
+    }
+  };
+
+  const selectManualProvider = (nextProvider: StreamProviderId) => {
+    setOpenMenu(null);
+    setResolutionError(null);
+    if (onProviderChange) {
+      onProviderChange(nextProvider);
+    } else {
+      setRetryNonce((n) => n + 1);
+    }
+  };
+
+  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const bufferedPct = duration > 0 ? Math.min(100, (bufferedEnd / duration) * 100) : 0;
+
+  const showSkipIntro =
+    Boolean(stream?.intro) &&
+    autoSkipIntro &&
+    currentTime >= (stream?.intro?.start ?? 0) &&
+    currentTime < (stream?.intro?.end ?? 0);
+
+  const showNextEpisodePill =
+    Boolean(onNextEpisode) && duration > 45 && duration - currentTime <= 30;
+
+  const proxiedSubtitles = useMemo(() => {
+    if (!stream) return [];
+    const useLocal = stream.useLocalProxy !== false && !stream.alreadyProxied;
+    return stream.subtitles.map((sub, idx) => ({
+      ...sub,
+      idx,
+      proxiedUrl: buildProxiedSubtitleUrl(sub.url, stream.headers, useLocal),
+    }));
+  }, [stream]);
+
+  const activeAssTrack =
+    selectedSubtitleIdx >= 0 &&
+    proxiedSubtitles[selectedSubtitleIdx] &&
+    (proxiedSubtitles[selectedSubtitleIdx].format === 'ass' ||
+      proxiedSubtitles[selectedSubtitleIdx].format === 'ssa')
+      ? proxiedSubtitles[selectedSubtitleIdx]
+      : null;
+
+  return (
+    <div
+      ref={containerRef}
+      onMouseMove={showControlsTemporarily}
+      onMouseLeave={() => {
+        if (isPlaying && !openMenu && !isScrubbing && !isHoveringControls) {
+          setControlsVisible(false);
+        }
+      }}
+      className={`group relative overflow-hidden bg-black text-white select-none ${
+        variant === 'fullscreen'
+          ? 'h-full w-full'
+          : 'aspect-video w-full rounded-3xl border border-white/10 shadow-2xl'
+      } ${className}`}
+    >
+      {/* External Embed iFrame Fallback OR Native HLS Video Element */}
+      {stream?.isEmbed ? (
+        stream.embedReachable !== false || forceInlineEmbed ? (
+          <div className="h-full w-full pt-14">
+            <AnimePlayer
+              episodeUrl={stream.m3u8Url}
+              title={`${title} Episode ${episodeNumber} External Player`}
+              cropHeader={cropEmbedHeader}
+              className="h-full"
+            />
+          </div>
+        ) : (
+          <div className="relative flex h-full w-full items-center justify-center bg-black px-4 pt-14">
+            {posterUrl && (
+              <img
+                src={posterUrl}
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25 blur-xl"
+              />
+            )}
+            <div className="relative z-10 w-full max-w-md rounded-3xl p-6 text-center shadow-2xl liquid-glass-surface">
+              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white">
+                <ExternalLink className="h-5 w-5" />
+              </div>
+              <h2 className="text-base font-semibold tracking-tight text-white">
+                External Player Ready
+              </h2>
+              <p className="mt-1.5 text-xs leading-relaxed text-white/70">
+                {stream.embedBlockedReason ||
+                  'The third-party embed host restricts inline framing. Open the player in a dedicated browser tab or switch to Fallback HLS.'}
+              </p>
+
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <a
+                  href={stream.m3u8Url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white px-5 py-2 text-xs font-semibold text-black transition-transform hover:scale-[1.02] active:scale-95"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Open in New Tab</span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() => selectManualProvider('fallback')}
+                  className="liquid-glass inline-flex min-h-[44px] items-center rounded-full px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/15"
+                >
+                  Play Fallback HLS
+                </button>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-3 border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setForceInlineEmbed(true)}
+                  className="min-h-[36px] rounded-lg bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/85 transition-colors hover:bg-white/20"
+                >
+                  Attempt Inline Frame
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectManualProvider('auto')}
+                  className="min-h-[36px] rounded-lg bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/75 transition-colors hover:bg-white/20"
+                >
+                  Back to Sources
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      ) : (
+        <video
+          ref={videoRef}
+          poster={posterUrl}
+          playsInline
+          crossOrigin="anonymous"
+          onClick={() => {
+            if (openMenu) {
+              setOpenMenu(null);
+            } else {
+              togglePlay();
+            }
+          }}
+          onPlay={() => {
+            setIsPlaying(true);
+            setIsBuffering(false);
+          }}
+          onPause={() => setIsPlaying(false)}
+          onWaiting={() => setIsBuffering(true)}
+          onPlaying={() => setIsBuffering(false)}
+          onLoadedMetadata={(e) => {
+            const vid = e.currentTarget;
+            if (Number.isFinite(vid.duration)) {
+              setDuration(vid.duration);
+            }
+          }}
+          onTimeUpdate={(e) => {
+            const vid = e.currentTarget;
+            setCurrentTime(vid.currentTime);
+            if (Number.isFinite(vid.duration) && vid.duration > 0) {
+              setDuration(vid.duration);
+              const pct = Math.round((vid.currentTime / vid.duration) * 100);
+              if (Math.abs(pct - lastReportedProgressRef.current) >= 5) {
+                lastReportedProgressRef.current = pct;
+                onTimeProgress?.(pct, vid.currentTime, vid.duration);
+              }
+            }
+            if (vid.buffered.length > 0) {
+              setBufferedEnd(vid.buffered.end(vid.buffered.length - 1));
+            }
+          }}
+          onEnded={() => {
+            setIsPlaying(false);
+            onTimeProgress?.(100, duration, duration);
+            onNextEpisode?.();
+          }}
+          onError={() => {
+            if (stream && !resolutionError) {
+              setResolutionError({
+                name: 'StreamResolutionError',
+                code: 'UPSTREAM_ERROR',
+                message: `${stream.providerName} failed during playback — try another source.`,
+                attemptedProviders: [stream.providerId],
+                canRetrySkipFirst: provider === 'auto' && !skipFirstAttempt,
+                details: {},
+              });
+            }
+          }}
+          className="h-full w-full bg-black object-contain"
+        >
+          {proxiedSubtitles.map((track) =>
+            track.format === 'vtt' || !track.format ? (
+              <track
+                key={`${track.lang}-${track.idx}`}
+                kind="subtitles"
+                label={track.lang}
+                src={track.proxiedUrl}
+                default={track.idx === selectedSubtitleIdx}
+              />
+            ) : null
+          )}
+        </video>
+      )}
+
+      {/* Edge Contrast Vignettes */}
+      {!stream?.isEmbed && (
+        <div
+          className={`pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/65 transition-opacity duration-200 ease-[cubic-bezier(0.25,0.1,0.25,1)] ${
+            controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+      )}
+
+      {/* Loading / Buffering Spinner */}
+      {(isLoadingStream || isBuffering) && !resolutionError && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <div className="h-10 w-10 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+        </div>
+      )}
+
+      {/* Minimal Apple-Style Playback Unavailable Card */}
+      {resolutionError && !isLoadingStream && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/75 px-4 backdrop-blur-md">
+          <div className="liquid-glass-surface w-full max-w-md rounded-3xl p-6 text-center shadow-2xl">
+            <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white">
+              <AlertCircle className="h-5 w-5" />
+            </div>
+            <h2 className="text-base font-semibold tracking-tight text-white">
+              Playback unavailable
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-white/70">
+              {resolutionError.message}
+            </p>
+
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleTryAnotherSource}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white px-5 py-2 text-xs font-semibold text-black transition-transform hover:scale-[1.02] active:scale-95"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Try another source</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectManualProvider('external')}
+                className="liquid-glass inline-flex min-h-[44px] items-center rounded-full px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/15"
+              >
+                Open MegaPlay Player
+              </button>
+            </div>
+
+            {onProviderChange && (
+              <div className="mt-4 border-t border-white/10 pt-3">
+                <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                  Manual Source Switcher
+                </p>
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  {(['animesdk', 'kuhi', 'anivexa', 'anipy', 'fallback'] as const).map((pid) => {
+                    const statusItem = providerStatuses.find((s) => s.id === pid);
+                    const label =
+                      pid === 'animesdk'
+                        ? 'AnimeSDK'
+                        : pid === 'kuhi'
+                        ? 'Kuhi'
+                        : pid === 'anivexa'
+                        ? 'Anivexa'
+                        : pid === 'anipy'
+                        ? 'Anipy'
+                        : 'Fallback HLS';
+                    return (
+                      <button
+                        key={pid}
+                        type="button"
+                        onClick={() => selectManualProvider(pid)}
+                        className={`min-h-[36px] rounded-lg px-3 py-1 text-[11px] font-semibold transition-colors ${
+                          provider === pid
+                            ? 'bg-[#0A84FF] text-white'
+                            : 'bg-white/10 text-white/80 hover:bg-white/20'
+                        }`}
+                      >
+                        {label}
+                        {statusItem && !statusItem.configured ? ' (Unset)' : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ASS/SSA Subtitle WebAssembly Note */}
+      {activeAssTrack && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-24 z-10 flex justify-center px-6 text-center">
+          <span className="rounded-lg bg-black/75 px-3 py-1 text-xs font-medium text-gray-200 backdrop-blur-sm">
+            {activeAssTrack.lang} (.{activeAssTrack.format}) requires subtitles-octopus WASM renderer
+          </span>
+        </div>
+      )}
+
+      {/* Top Chrome Bar */}
+      <div
+        onMouseEnter={() => setIsHoveringControls(true)}
+        onMouseLeave={() => setIsHoveringControls(false)}
+        className={`absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-3 px-4 pt-3 transition-opacity duration-200 ease-[cubic-bezier(0.25,0.1,0.25,1)] sm:px-6 sm:pt-4 ${
+          stream?.isEmbed ? 'bg-black/85 pb-2.5 backdrop-blur-md' : ''
+        } ${
+          controlsVisible || !isPlaying || Boolean(resolutionError) || Boolean(stream?.isEmbed)
+            ? 'opacity-100'
+            : 'pointer-events-none opacity-0'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label={backLabel}
+              className="liquid-glass flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full px-3 text-xs font-semibold text-white transition-transform hover:scale-105"
+            >
+              <ChevronLeft className="h-4 w-4 shrink-0" />
+              <span className="hidden sm:inline">{backLabel}</span>
+            </button>
+          )}
+          <div className="min-w-0">
+            <p className="truncate text-[11px] font-semibold uppercase tracking-widest text-white/65">
+              {title}
+              {stream?.providerName ? ` · ${stream.providerName}` : ''}
+            </p>
+            <p className="truncate text-xs font-semibold text-white sm:text-sm">
+              {episodeLabel}
+            </p>
+          </div>
+        </div>
+
+        <div className="relative flex items-center gap-1.5 sm:gap-2">
+          {onAudioModeChange && (
+            <button
+              type="button"
+              onClick={() => onAudioModeChange(audioMode === 'SUB' ? 'DUB' : 'SUB')}
+              aria-label={`Audio language ${audioMode}, click to switch`}
+              className="liquid-glass flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/15"
+            >
+              <span>{audioMode}</span>
+            </button>
+          )}
+
+          {/* Captions / Subtitles Menu */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenMenu((m) => (m === 'cc' ? null : 'cc'))}
+              aria-label="Subtitles and captions"
+              aria-expanded={openMenu === 'cc'}
+              className={`liquid-glass flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full px-3 text-xs font-semibold transition-colors ${
+                selectedSubtitleIdx >= 0
+                  ? 'border-[#0A84FF]/60 bg-[#0A84FF]/25 text-white'
+                  : 'text-white/85 hover:bg-white/15'
+              }`}
+            >
+              <Captions className="h-4 w-4" />
+              <span className="hidden sm:inline">CC</span>
+            </button>
+
+            {openMenu === 'cc' && (
+              <div className="liquid-glass-surface absolute right-0 mt-2 w-56 rounded-2xl p-2 text-xs text-white shadow-2xl">
+                <p className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50">
+                  Subtitles
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSubtitleIdx(-1);
+                    setOpenMenu(null);
+                  }}
+                  className="flex min-h-[40px] w-full items-center justify-between rounded-xl px-2.5 text-left font-medium hover:bg-white/10"
+                >
+                  <span>Off</span>
+                  {selectedSubtitleIdx === -1 && <Check className="h-3.5 w-3.5 text-[#0A84FF]" />}
+                </button>
+                {proxiedSubtitles.map((track) => (
+                  <button
+                    key={`${track.lang}-${track.idx}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSubtitleIdx(track.idx);
+                      setOpenMenu(null);
+                    }}
+                    className="flex min-h-[40px] w-full items-center justify-between rounded-xl px-2.5 text-left font-medium hover:bg-white/10"
+                  >
+                    <span className="truncate">
+                      {track.lang}
+                      {track.format && track.format !== 'vtt'
+                        ? ` (${track.format.toUpperCase()})`
+                        : ''}
+                    </span>
+                    {selectedSubtitleIdx === track.idx && (
+                      <Check className="h-3.5 w-3.5 text-[#0A84FF]" />
+                    )}
+                  </button>
+                ))}
+                {proxiedSubtitles.length === 0 && (
+                  <p className="px-2.5 py-1.5 text-[11px] text-white/45">
+                    No external tracks on this source
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Settings & Source Switcher Menu */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenMenu((m) => (m === 'settings' ? null : 'settings'))}
+              aria-label="Player settings"
+              aria-expanded={openMenu === 'settings'}
+              className="liquid-glass flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-white transition-colors hover:bg-white/15"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+
+            {openMenu === 'settings' && (
+              <div className="liquid-glass-surface absolute right-0 mt-2 w-64 space-y-3 rounded-2xl p-3.5 text-xs text-white shadow-2xl">
+                <div>
+                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50">
+                    Quality
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {qualityLevels.length > 0 ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleQualityChange(-1)}
+                          className={`rounded-lg px-2.5 py-1.5 font-semibold ${
+                            selectedQuality === -1
+                              ? 'bg-[#0A84FF] text-white'
+                              : 'bg-white/10 text-gray-200 hover:bg-white/20'
+                          }`}
+                        >
+                          Auto
+                        </button>
+                        {qualityLevels.map((lvl) => (
+                          <button
+                            key={lvl.index}
+                            type="button"
+                            onClick={() => handleQualityChange(lvl.index)}
+                            className={`rounded-lg px-2.5 py-1.5 font-semibold ${
+                              selectedQuality === lvl.index
+                                ? 'bg-[#0A84FF] text-white'
+                                : 'bg-white/10 text-gray-200 hover:bg-white/20'
+                            }`}
+                          >
+                            {lvl.label}
+                          </button>
+                        ))}
+                      </>
+                    ) : (
+                      <span className="rounded-lg bg-[#0A84FF] px-2.5 py-1.5 font-semibold text-white">
+                        Auto
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50">
+                    Playback Speed
+                  </p>
+                  <div className="flex flex-wrap gap-1">
+                    {SPEED_OPTIONS.map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        onClick={() => {
+                          setPlaybackRate(spd);
+                          setOpenMenu(null);
+                        }}
+                        className={`rounded-lg px-2 py-1.5 font-semibold ${
+                          playbackRate === spd
+                            ? 'bg-[#0A84FF] text-white'
+                            : 'bg-white/10 text-gray-200 hover:bg-white/20'
+                        }`}
+                      >
+                        {spd}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {hlsAudioTracks.length > 1 && (
+                  <div>
+                    <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50">
+                      Audio Track
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {hlsAudioTracks.map((tr) => (
+                        <button
+                          key={tr.index}
+                          type="button"
+                          onClick={() => handleAudioTrackChange(tr.index)}
+                          className={`rounded-lg px-2.5 py-1.5 font-semibold ${
+                            selectedHlsAudio === tr.index
+                              ? 'bg-[#0A84FF] text-white'
+                              : 'bg-white/10 text-gray-200 hover:bg-white/20'
+                          }`}
+                        >
+                          {tr.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {stream?.isEmbed && (
+                  <div>
+                    <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50">
+                      Embed Framing
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setCropEmbedHeader((v) => !v)}
+                      className={`flex min-h-[36px] w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left font-semibold ${
+                        cropEmbedHeader
+                          ? 'bg-[#0A84FF] text-white'
+                          : 'bg-white/10 text-gray-200 hover:bg-white/20'
+                      }`}
+                    >
+                      <span>Crop External Header (-120px)</span>
+                      {cropEmbedHeader && <Check className="h-3.5 w-3.5 shrink-0" />}
+                    </button>
+                  </div>
+                )}
+
+                <div>
+                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50">
+                    Source Switcher
+                  </p>
+                  <div className="grid grid-cols-1 gap-1">
+                    {STREAM_PROVIDER_OPTIONS.map((opt) => {
+                      const statusItem = providerStatuses.find((s) => s.id === opt.id);
+                      const isActive = provider === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => selectManualProvider(opt.id)}
+                          className={`flex min-h-[36px] items-center justify-between rounded-lg px-2.5 py-1.5 text-left font-semibold ${
+                            isActive
+                              ? 'bg-[#0A84FF] text-white'
+                              : 'bg-white/10 text-gray-200 hover:bg-white/20'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          {statusItem && !statusItem.configured && (
+                            <span className="text-[10px] text-white/60">Env unset</span>
+                          )}
+                          {isActive && <Check className="h-3.5 w-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Center Transport Controls */}
+      {!resolutionError && !stream?.isEmbed && (
+        <div
+          className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-6 transition-opacity duration-200 ease-[cubic-bezier(0.25,0.1,0.25,1)] sm:gap-10 ${
+            controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => seekRelative(-10)}
+            aria-label="Rewind 10 seconds"
+            className="liquid-glass pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full text-white transition-transform hover:scale-105 active:scale-95"
+          >
+            <RotateCcw className="h-5 w-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={togglePlay}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            className="pointer-events-auto flex h-16 w-16 items-center justify-center rounded-full bg-white text-black shadow-2xl transition-transform hover:scale-105 active:scale-95"
+          >
+            {isPlaying ? (
+              <Pause className="h-7 w-7 fill-current" />
+            ) : (
+              <Play className="ml-0.5 h-7 w-7 fill-current" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => seekRelative(10)}
+            aria-label="Forward 10 seconds"
+            className="liquid-glass pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full text-white transition-transform hover:scale-105 active:scale-95"
+          >
+            <RotateCw className="h-5 w-5" />
+          </button>
+        </div>
+      )}
+
+      {/* Next Episode Pill */}
+      {showNextEpisodePill && !resolutionError && (
+        <button
+          type="button"
+          onClick={onNextEpisode}
+          className="liquid-glass absolute top-20 right-6 z-20 flex min-h-[44px] items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white transition-transform hover:scale-105"
+        >
+          <span>{nextEpisodeLabel || 'Next Episode'}</span>
+          <SkipForward className="h-3.5 w-3.5 fill-current" />
+        </button>
+      )}
+
+      {/* Skip Intro Pill */}
+      {showSkipIntro && stream?.intro && !resolutionError && (
+        <button
+          type="button"
+          onClick={() => {
+            seekToTime(stream.intro!.end);
+            onNotify?.('Skipped opening credits');
+          }}
+          className="liquid-glass absolute right-6 bottom-20 z-20 flex min-h-[44px] items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white transition-transform hover:scale-105"
+        >
+          <span>Skip Intro</span>
+          <SkipForward className="h-3.5 w-3.5" />
+        </button>
+      )}
+
+      {/* Bottom Scrubber & Minimal Action Strip */}
+      {!stream?.isEmbed && (
+      <div
+        onMouseEnter={() => setIsHoveringControls(true)}
+        onMouseLeave={() => setIsHoveringControls(false)}
+        className={`absolute inset-x-0 bottom-0 z-20 px-4 pb-3.5 transition-opacity duration-200 ease-[cubic-bezier(0.25,0.1,0.25,1)] sm:px-6 sm:pb-4 ${
+          controlsVisible || !isPlaying ? 'opacity-100' : 'pointer-events-none opacity-0'
+        }`}
+      >
+        <div
+          ref={scrubberRef}
+          role="slider"
+          tabIndex={0}
+          aria-label="Seek timeline"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration)}
+          aria-valuenow={Math.round(currentTime)}
+          onPointerDown={handleScrubPointerDown}
+          onPointerMove={handleScrubPointerMove}
+          onPointerUp={handleScrubPointerUp}
+          onPointerLeave={() => setHoverPercent(null)}
+          className="group/scrubber relative flex h-6 cursor-pointer items-center touch-none"
+        >
+          {hoverPercent !== null && duration > 0 && (
+            <div
+              style={{ left: `${hoverPercent * 100}%` }}
+              className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-md bg-black/85 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white shadow"
+            >
+              {formatClock(hoverPercent * duration)}
+            </div>
+          )}
+
+          <div className="relative h-1 w-full overflow-hidden rounded-full bg-white/25 transition-[height] duration-150 group-hover/scrubber:h-2">
+            <div
+              style={{ width: `${bufferedPct}%` }}
+              className="absolute inset-y-0 left-0 rounded-full bg-white/30"
+            />
+            <div
+              style={{ width: `${progressPct}%` }}
+              className="absolute inset-y-0 left-0 rounded-full bg-white"
+            />
+          </div>
+
+          <div
+            style={{ left: `${progressPct}%` }}
+            className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 scale-0 rounded-full bg-white shadow transition-transform duration-150 group-hover/scrubber:scale-100"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-3 text-white">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <span className="text-xs font-medium tabular-nums text-white/90">
+              {formatClock(currentTime)}{' '}
+              <span className="text-white/45">/</span>{' '}
+              <span className="text-white/70">
+                -{formatClock(Math.max(0, duration - currentTime))}
+              </span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setIsMuted((m) => !m)}
+                aria-label={isMuted ? 'Unmute' : 'Mute'}
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/10 transition-colors hover:bg-white/20"
+              >
+                {isMuted || volume === 0 ? (
+                  <VolumeX className="h-4 w-4 text-white/85" />
+                ) : (
+                  <Volume2 className="h-4 w-4 text-white" />
+                )}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={isMuted ? 0 : volume}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setVolume(val);
+                  if (val > 0 && isMuted) setIsMuted(false);
+                }}
+                aria-label="Volume"
+                className="hidden h-1 w-16 cursor-pointer appearance-none rounded-full bg-white/30 accent-white sm:block"
+              />
+            </div>
+
+            {onNextEpisode && (
+              <button
+                type="button"
+                onClick={onNextEpisode}
+                aria-label="Next Episode"
+                title="Next Episode"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/10 transition-colors hover:bg-white/20"
+              >
+                <SkipForward className="h-4 w-4" />
+              </button>
+            )}
+
+            {onToggleTheater && (
+              <button
+                type="button"
+                onClick={onToggleTheater}
+                aria-pressed={theaterMode}
+                aria-label="Toggle theater mode"
+                className="hidden min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/10 transition-colors hover:bg-white/20 sm:flex"
+              >
+                <RectangleHorizontal className="h-4 w-4" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/10 transition-colors hover:bg-white/20"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-4 w-4" />
+              ) : (
+                <Maximize2 className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+      )}
+    </div>
+  );
+}
