@@ -1,0 +1,19 @@
+name: Apply Hero AIO Logo
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wire AIO Metadata logos into hero
+        run: |
+          set -e
+          patch -p1 < hero-aio-logo.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/pages/HomePage.tsx
+          git commit -m "feat(home): prefer AIO Metadata clear logos on hero carousel"
+          git push
