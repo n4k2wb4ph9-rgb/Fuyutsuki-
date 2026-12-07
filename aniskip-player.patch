@@ -1,0 +1,87 @@
+--- a/src/components/AppleTVPlayer.tsx
++++ b/src/components/AppleTVPlayer.tsx
+@@ -38,6 +38,12 @@
+   type StreamProviderId,
+   type StreamResolutionErrorPayload,
+ } from '../api/stream';
++import {
++  findActiveSkip,
++  labelForSkipType,
++  loadSkipTimesForEpisode,
++  type AniSkipInterval,
++} from '../api/aniskip';
+ import { filterEnglishSubtitles, VideoPlayer } from './VideoPlayer';
+ 
+ export { STREAM_PROVIDER_OPTIONS, type StreamProviderId };
+@@ -55,6 +61,8 @@
+ export interface AppleTVPlayerProps {
+   kitsuId?: number;
+   anilistId?: number | string;
++  /** MyAnimeList ID — preferred for AniSkip */
++  malId?: number;
+   tmdbId?: number;
+   title: string;
+   episodeNumber: number;
+@@ -100,6 +108,7 @@
+ export function AppleTVPlayer({
+   kitsuId,
+   anilistId,
++  malId,
+   tmdbId,
+   title,
+   episodeNumber,
+@@ -143,6 +152,12 @@
+   const [skipFirstAttempt, setSkipFirstAttempt] = useState(false);
+   const [retryNonce, setRetryNonce] = useState(0);
+ 
++  // AniSkip OP / ED / recap intervals
++  const [skipIntervals, setSkipIntervals] = useState<AniSkipInterval[]>([]);
++  const skippedSegmentsRef = useRef<Set<string>>(new Set());
++  const autoSkipEnabledRef = useRef(autoSkipIntro);
++  autoSkipEnabledRef.current = autoSkipIntro;
++
+   const [isLoadingStream, setIsLoadingStream] = useState(true);
+   const [isBuffering, setIsBuffering] = useState(false);
+ 
+@@ -175,13 +190,43 @@
+     warmupStreamProvidersOnce();
+   }, []);
+ 
++  // Load AniSkip intro / outro / recap timestamps (MAL ID via prop or AniList lookup)
++  useEffect(() => {
++    const controller = new AbortController();
++    let cancelled = false;
++
++    setSkipIntervals([]);
++    skippedSegmentsRef.current = new Set();
++
++    loadSkipTimesForEpisode({
++      malId,
++      anilistId,
++      episode: episodeNumber,
++      signal: controller.signal,
++    })
++      .then((intervals) => {
++        if (cancelled) return;
++        setSkipIntervals(intervals);
++      })
++      .catch(() => {
++        // Non-fatal — player still works without skip data
++      });
++
++    return () => {
++      cancelled = true;
++      controller.abort();
++    };
++  }, [malId, anilistId, episodeNumber]);
++
+   // Reset skipFirst and initial resume state when switching anime, episode, or manual provider
+   useEffect(() => {
+     setSkipFirstAttempt(false);
+     initialTimeRef.current = initialTime;
+     hasAppliedInitialSeekRef.current = false;
+     lastReportedTimeRef.current = -1;
+-  }, [kitsuId, anilistId, episodeNumber, audioMode, provider, initialTime]);
++    skippedSegmentsRef.current = new Set();
++    setSkipIntervals([]);
++  }, [kitsuId, anilistId, malId, episodeNumber, audioMode, provider, initialTime]);
