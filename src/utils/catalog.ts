@@ -231,7 +231,7 @@ export function parseAniListToTvdbCsv(
   return map;
 }
 
-export export function formatSeasonYear(
+export function formatSeasonYear(
   season?: string | null,
   releaseYear?: string | number | null
 ): string {
