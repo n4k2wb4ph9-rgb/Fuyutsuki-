@@ -3,11 +3,12 @@
 @@ -11,7 +11,6 @@
  import { ArtworkDisplay } from '../components/ArtworkDisplay';
  import { HeroTitle } from '../components/HeroTitle';
+ import { WatchListControls } from '../components/WatchListControls';
 -import { useAnimeLogoWaterfall } from '../hooks/useAnimeLogoWaterfall';
  import {
    clampProgress,
    formatContinueWatchingMeta,
-@@ -140,18 +139,6 @@
+@@ -140,19 +139,6 @@
      activeAnime?.mediaFormat,
    ]);
  
@@ -169,9 +170,7 @@
    }, [movies, trendingAnime, selectedGenre]);
  
    const spotlight = filteredMovies[0];
-+  const [aioSpotlight, setAioSpotlight] = useState<AioMetaData | null>(null);
-+  const [aioSpotlightLogoFailed, setAioSpotlightLogoFailed] = useState(false);
- 
+-
 -  const {
 -    logoUrl: spotlightLogoUrl,
 -    backdropUrl: spotlightBackdropUrl,
@@ -185,6 +184,9 @@
 -    releaseYear: spotlight?.releaseYear,
 -    mediaFormat: spotlight?.mediaFormat ?? 'MOVIE',
 -  });
++  const [aioSpotlight, setAioSpotlight] = useState<AioMetaData | null>(null);
++  const [aioSpotlightLogoFailed, setAioSpotlightLogoFailed] = useState(false);
++
 +  useEffect(() => {
 +    if (!spotlight?.id) {
 +      setAioSpotlight(null);
