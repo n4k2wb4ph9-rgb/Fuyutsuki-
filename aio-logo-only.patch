@@ -1,0 +1,337 @@
+--- a/src/pages/HomePage.tsx
++++ b/src/pages/HomePage.tsx
+@@ -11,7 +11,6 @@
+ import { ArtworkDisplay } from '../components/ArtworkDisplay';
+ import { HeroTitle } from '../components/HeroTitle';
+-import { useAnimeLogoWaterfall } from '../hooks/useAnimeLogoWaterfall';
+ import {
+   clampProgress,
+   formatContinueWatchingMeta,
+@@ -140,18 +139,6 @@
+     activeAnime?.mediaFormat,
+   ]);
+ 
+-  const {
+-    logoUrl: heroLogoUrl,
+-    backdropUrl: tmdbBackdropUrl,
+-    logoAspectRatio: heroLogoAspectRatio,
+-    logoLoading: heroLogoLoading,
+-    logoFailed: heroLogoFailed,
+-    markLogoFailed: markHeroLogoFailed,
+-  } = useAnimeLogoWaterfall(activeAnime?.id, activeAnime?.logoUrl, {
+-    title: activeAnime?.title,
+-    nativeTitle: activeAnime?.nativeTitle,
+-    releaseYear: activeAnime?.releaseYear,
+-    mediaFormat: activeAnime?.mediaFormat,
+-  });
+-
+   // Auto-rotate hero slides every 7s; pause while user is swiping
+   useEffect(() => {
+     if (heroItems.length <= 1 || isHeroPaused) return;
+@@ -163,22 +150,18 @@
+     return () => window.clearInterval(intervalId);
+   }, [heroItems.length, currentHeroIndex, isHeroPaused]);
+ 
+-  // Prefer AIO Metadata transparent PNG logo (TVDB/TMDB/MAL via addon), then waterfall
++  // AIO Metadata only — clear logos (no legacy waterfall)
+   const aioLogo =
+     !aioHeroLogoFailed && aioHeroMeta?.logo && aioHeroMeta.logo.trim()
+       ? aioHeroMeta.logo.trim()
+       : '';
+-  const waterfallLogo = !heroLogoFailed
+-    ? heroLogoUrl || activeAnime?.logoUrl || ''
+-    : '';
+-  // Never treat a poster as a "logo" — skip if logo URL matches poster
+   const posterUrl = activeAnime?.posterUrl || aioHeroMeta?.poster || '';
+-  const rawLogo = aioLogo || waterfallLogo;
+   const effectiveHeroLogoUrl =
+-    rawLogo && posterUrl && rawLogo === posterUrl ? '' : rawLogo;
++    aioLogo && aioLogo !== posterUrl ? aioLogo : '';
+ 
+   const effectiveHeroBackdropUrl =
+     aioHeroMeta?.background ||
+-    tmdbBackdropUrl ||
+     activeAnime?.bannerImage ||
+     activeAnime?.heroUrl ||
+     activeAnime?.posterUrl;
+@@ -292,16 +275,10 @@
+                     <HeroTitle
+                       title={activeAnime.title}
+                       logoUrl={effectiveHeroLogoUrl}
+-                      logoAspectRatio={aioLogo ? undefined : heroLogoAspectRatio}
+-                      loading={!aioLogo && heroLogoLoading}
++                      loading={Boolean(activeAnime) && !aioHeroMeta}
+                       align="center"
+-                      onLogoError={() => {
+-                        if (aioLogo) {
+-                          setAioHeroLogoFailed(true);
+-                        } else {
+-                          markHeroLogoFailed();
+-                        }
+-                      }}
++                      onLogoError={() => setAioHeroLogoFailed(true)}
+                     />
+                   </button>
+ 
+--- a/src/pages/DetailPage.tsx
++++ b/src/pages/DetailPage.tsx
+@@ -41,11 +41,7 @@
+ import { ArtworkDisplay } from '../components/ArtworkDisplay';
+ import { HeroTitle } from '../components/HeroTitle';
+ import { WatchListControls } from '../components/WatchListControls';
+-
+-import {
+-  loadAniListToTvdbMap,
+-  useAnimeLogoWaterfall,
+-} from '../hooks/useAnimeLogoWaterfall';
++import { loadAniListToTvdbMap } from '../hooks/useAnimeLogoWaterfall';
+ 
+ function XSocialIcon() {
+   return (
+@@ -112,22 +108,6 @@
+   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
+   const [openEpisodeMenu, setOpenEpisodeMenu] = useState<number | null>(null);
+ 
+-  const {
+-    logoUrl: waterfallLogoUrl,
+-    backdropUrl: tmdbBackdropUrl,
+-    logoAspectRatio: waterfallLogoAspectRatio,
+-    japaneseTitle: waterfallJapaneseTitle,
+-    logoLoading,
+-    logoFailed,
+-    markLogoFailed,
+-  } = useAnimeLogoWaterfall(id, fallbackAnime.logoUrl, {
+-    title: anime.title,
+-    nativeTitle: anime.nativeTitle,
+-    releaseYear: anime.releaseYear,
+-    mediaFormat: anime.mediaFormat,
+-  });
+-
+   useEffect(() => {
+     const base = routeAnime ?? getAnimeById(id);
+     setAnime(base);
+@@ -244,10 +224,10 @@
+   const resolvedMedia = resolveDetailHeroMedia({
+     aioMeta,
+     backgroundFailed,
+-    logoFailed: aioMeta ? aioLogoFailed : logoFailed,
+-    fallbackBackdrop: tmdbBackdropUrl || anime.bannerImage || anime.heroUrl,
++    logoFailed: aioLogoFailed,
++    fallbackBackdrop: anime.bannerImage || anime.heroUrl,
+     fallbackPoster: anime.posterUrl,
+-    fallbackLogo: waterfallLogoUrl || anime.logoUrl,
++    fallbackLogo: '',
+     fallbackTitle: anime.title,
+     fallbackDescription: anime.synopsis,
+   });
+@@ -308,7 +288,7 @@
+   );
+   const effectiveLogoUrl = resolvedMedia.logoUrl;
+   const displaySubtitle =
+-    anime.nativeTitle || waterfallJapaneseTitle || subtitle;
++    anime.nativeTitle || subtitle;
+ 
+   const genreLine = [
+     'Animation',
+@@ -430,18 +410,12 @@
+               <HeroTitle
+                 title={mainTitle}
+                 logoUrl={effectiveLogoUrl}
+-                logoAspectRatio={aioMeta ? undefined : waterfallLogoAspectRatio}
+-                loading={aioMeta ? false : logoLoading}
++                loading={!aioMeta}
+                 align="left"
+                 maxHeightClassName="max-h-[84px] sm:max-h-[112px]"
+                 textClassName="text-4xl sm:text-5xl md:text-6xl"
+-                onLogoError={() => {
+-                  if (aioMeta) {
+-                    setAioLogoFailed(true);
+-                  } else {
+-                    markLogoFailed();
+-                  }
+-                }}
++                onLogoError={() => setAioLogoFailed(true)}
+               />
+ 
+               {displaySubtitle && (
+--- a/src/pages/MoviesPage.tsx
++++ b/src/pages/MoviesPage.tsx
+@@ -7,7 +7,7 @@
+ import { useAppState } from '../context/AppStateContext';
+ import { ArtworkDisplay } from '../components/ArtworkDisplay';
+ import { HeroTitle } from '../components/HeroTitle';
+-import { useAnimeLogoWaterfall } from '../hooks/useAnimeLogoWaterfall';
++import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
+ 
+ const MOVIE_GENRES = ['All', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
+ 
+@@ -53,20 +53,48 @@
+   }, [movies, trendingAnime, selectedGenre]);
+ 
+   const spotlight = filteredMovies[0];
++  const [aioSpotlight, setAioSpotlight] = useState<AioMetaData | null>(null);
++  const [aioSpotlightLogoFailed, setAioSpotlightLogoFailed] = useState(false);
+ 
+-  const {
+-    logoUrl: spotlightLogoUrl,
+-    backdropUrl: spotlightBackdropUrl,
+-    logoAspectRatio: spotlightLogoAspectRatio,
+-    logoLoading: spotlightLogoLoading,
+-    logoFailed: spotlightLogoFailed,
+-    markLogoFailed: markSpotlightLogoFailed,
+-  } = useAnimeLogoWaterfall(spotlight?.id, spotlight?.logoUrl, {
+-    title: spotlight?.title,
+-    nativeTitle: spotlight?.nativeTitle,
+-    releaseYear: spotlight?.releaseYear,
+-    mediaFormat: spotlight?.mediaFormat ?? 'MOVIE',
+-  });
++  useEffect(() => {
++    if (!spotlight?.id) {
++      setAioSpotlight(null);
++      return;
++    }
++    const controller = new AbortController();
++    setAioSpotlight(null);
++    setAioSpotlightLogoFailed(false);
++    fetchAioMeta(spotlight.id, {
++      title: spotlight.title,
++      type: 'movie',
++      signal: controller.signal,
++    })
++      .then((meta) => {
++        if (!controller.signal.aborted) setAioSpotlight(meta);
++      })
++      .catch(() => {
++        if (!controller.signal.aborted) setAioSpotlight(null);
++      });
++    return () => controller.abort();
++  }, [spotlight?.id, spotlight?.title]);
++
++  const spotlightPoster = spotlight?.posterUrl || aioSpotlight?.poster || '';
++  const spotlightLogoUrl =
++    !aioSpotlightLogoFailed &&
++    aioSpotlight?.logo &&
++    aioSpotlight.logo.trim() &&
++    aioSpotlight.logo.trim() !== spotlightPoster
++      ? aioSpotlight.logo.trim()
++      : '';
++  const spotlightBackdropUrl =
++    aioSpotlight?.background ||
++    spotlight?.bannerImage ||
++    spotlight?.heroUrl ||
++    spotlight?.posterUrl;
+ 
+   return (
+     <div className="min-h-screen bg-black pb-16 text-white">
+@@ -129,13 +157,11 @@
+               </span>
+               <HeroTitle
+                 title={spotlight.title}
+-                logoUrl={
+-                  !spotlightLogoFailed ? spotlightLogoUrl || spotlight.logoUrl : ''
+-                }
+-                logoAspectRatio={spotlightLogoAspectRatio}
+-                loading={spotlightLogoLoading}
++                logoUrl={spotlightLogoUrl}
++                loading={!aioSpotlight}
+                 align="left"
+                 maxHeightClassName="max-h-[72px] sm:max-h-[92px]"
+                 textClassName="text-2xl sm:text-4xl"
+-                onLogoError={markSpotlightLogoFailed}
++                onLogoError={() => setAioSpotlightLogoFailed(true)}
+               />
+               <p className="mt-2.5 max-w-xl line-clamp-2 text-sm text-gray-300">
+                 {spotlight.synopsis}
+--- a/src/pages/AppleTvPage.tsx
++++ b/src/pages/AppleTvPage.tsx
+@@ -1,10 +1,11 @@
++import { useEffect, useState } from 'react';
+ import { Link } from 'react-router-dom';
+ import { motion } from 'framer-motion';
+ import { Play, Tv } from 'lucide-react';
+ import { useAppState } from '../context/AppStateContext';
+ import { ArtworkDisplay } from '../components/ArtworkDisplay';
+ import { HeroTitle } from '../components/HeroTitle';
+-import { useAnimeLogoWaterfall } from '../hooks/useAnimeLogoWaterfall';
++import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
+ 
+ export function AppleTvPage() {
+   const { trendingAnime, openPlayer } = useAppState();
+@@ -12,19 +13,48 @@
+   const list = tvShows.length > 0 ? tvShows : trendingAnime;
+   const featured = list[0];
+ 
+-  const {
+-    logoUrl: featuredLogoUrl,
+-    backdropUrl: featuredBackdropUrl,
+-    logoAspectRatio: featuredLogoAspectRatio,
+-    logoLoading: featuredLogoLoading,
+-    logoFailed: featuredLogoFailed,
+-    markLogoFailed: markFeaturedLogoFailed,
+-  } = useAnimeLogoWaterfall(featured?.id, featured?.logoUrl, {
+-    title: featured?.title,
+-    nativeTitle: featured?.nativeTitle,
+-    releaseYear: featured?.releaseYear,
+-    mediaFormat: featured?.mediaFormat,
+-  });
++  const [aioFeatured, setAioFeatured] = useState<AioMetaData | null>(null);
++  const [aioFeaturedLogoFailed, setAioFeaturedLogoFailed] = useState(false);
++
++  useEffect(() => {
++    if (!featured?.id) {
++      setAioFeatured(null);
++      return;
++    }
++    const controller = new AbortController();
++    setAioFeatured(null);
++    setAioFeaturedLogoFailed(false);
++    fetchAioMeta(featured.id, {
++      title: featured.title,
++      type: featured.mediaFormat === 'MOVIE' ? 'movie' : 'series',
++      signal: controller.signal,
++    })
++      .then((meta) => {
++        if (!controller.signal.aborted) setAioFeatured(meta);
++      })
++      .catch(() => {
++        if (!controller.signal.aborted) setAioFeatured(null);
++      });
++    return () => controller.abort();
++  }, [featured?.id, featured?.title, featured?.mediaFormat]);
++
++  const featuredPoster = featured?.posterUrl || aioFeatured?.poster || '';
++  const featuredLogoUrl =
++    !aioFeaturedLogoFailed &&
++    aioFeatured?.logo &&
++    aioFeatured.logo.trim() &&
++    aioFeatured.logo.trim() !== featuredPoster
++      ? aioFeatured.logo.trim()
++      : '';
++  const featuredBackdropUrl =
++    aioFeatured?.background ||
++    featured?.bannerImage ||
++    featured?.heroUrl ||
++    featured?.posterUrl;
+ 
+   return (
+     <div className="min-h-screen bg-black pb-16 text-white">
+@@ -58,11 +88,9 @@
+             <div className="relative z-10 flex min-h-[380px] flex-col justify-end p-6 sm:min-h-[440px] sm:p-8">
+               <p className="mb-2 text-xs font-bold uppercase tracking-widest text-[#0A84FF]">
+                 Featured TV Series
+               </p>
+               <HeroTitle
+                 title={featured.title}
+-                logoUrl={!featuredLogoFailed ? featuredLogoUrl || featured.logoUrl : ''}
+-                logoAspectRatio={featuredLogoAspectRatio}
+-                loading={featuredLogoLoading}
++                logoUrl={featuredLogoUrl}
++                loading={!aioFeatured}
+                 align="left"
+                 maxHeightClassName="max-h-[76px] sm:max-h-[96px]"
+                 textClassName="text-3xl sm:text-5xl"
+-                onLogoError={markFeaturedLogoFailed}
++                onLogoError={() => setAioFeaturedLogoFailed(true)}
+               />
+               <p className="mt-2.5 max-w-xl line-clamp-2 text-sm text-gray-300">
+                 {featured.synopsis}
