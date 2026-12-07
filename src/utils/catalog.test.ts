@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import {
   clampProgress,
   deriveContentAdvisories,
-  extractAniZipLogoAndSubtitle,
   extractExternalSiteLinks,
-  extractFanartLogoUrl,
   filterAnimeCatalog,
   filterHeroBannerItems,
   formatAniListFormat,
@@ -145,38 +143,6 @@ test('formatAppleInformationRuntime formats long-form Apple TV runtimes', () => 
   assert.equal(formatAppleInformationRuntime(null), '24 min');
 });
 
-test('extractAniZipLogoAndSubtitle handles direct logo, Clearlogo array, and empty fallback', () => {
-  assert.deepEqual(
-    extractAniZipLogoAndSubtitle({
-      logo: 'https://example.com/logo.png',
-      titles: { ja: '君の名は。' },
-    }),
-    {
-      logoUrl: 'https://example.com/logo.png',
-      japaneseTitle: '君の名は。',
-    }
-  );
-
-  assert.deepEqual(
-    extractAniZipLogoAndSubtitle({
-      images: [
-        { coverType: 'Banner', url: 'https://example.com/banner.jpg' },
-        { coverType: 'Clearlogo', url: 'https://example.com/clearlogo.png' },
-      ],
-      titles: { ja: '俺だけレベルアップな件' },
-    }),
-    {
-      logoUrl: 'https://example.com/clearlogo.png',
-      japaneseTitle: '俺だけレベルアップな件',
-    }
-  );
-
-  assert.deepEqual(extractAniZipLogoAndSubtitle({ images: [] }), {
-    logoUrl: '',
-    japaneseTitle: undefined,
-  });
-  assert.deepEqual(extractAniZipLogoAndSubtitle(null), { logoUrl: '' });
-});
 
 test('parseAniListToTvdbCsv parses semicolon noggl mapping rows and comma fallback rows', () => {
   const sampleCsv = [
@@ -192,26 +158,6 @@ test('parseAniListToTvdbCsv parses semicolon noggl mapping rows and comma fallba
   assert.deepEqual(parsed['97940'], { tvdbId: '331753' });
 });
 
-test('extractFanartLogoUrl prioritizes clearlogo then falls back to hdtvlogo', () => {
-  assert.equal(
-    extractFanartLogoUrl({
-      clearlogo: [{ url: 'https://assets.fanart.tv/clear.png' }],
-      hdtvlogo: [{ url: 'https://assets.fanart.tv/hd.png' }],
-    }),
-    'https://assets.fanart.tv/clear.png'
-  );
-
-  assert.equal(
-    extractFanartLogoUrl({
-      clearlogo: [],
-      hdtvlogo: [{ url: 'https://assets.fanart.tv/hd.png' }],
-    }),
-    'https://assets.fanart.tv/hd.png'
-  );
-
-  assert.equal(extractFanartLogoUrl({}), '');
-  assert.equal(extractFanartLogoUrl(null), '');
-});
 
 test('DetailPage metadata formatters handle season, source, status, format, advisories, and links', () => {
   assert.equal(formatSeasonYear('FALL', 2026), 'Fall 2026');

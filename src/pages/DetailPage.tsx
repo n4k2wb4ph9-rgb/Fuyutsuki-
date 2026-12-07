@@ -41,7 +41,7 @@ import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { HeroTitle } from '../components/HeroTitle';
 import { WatchListControls } from '../components/WatchListControls';
 
-import { loadAniListToTvdbMap } from '../hooks/useAnimeLogoWaterfall';
+import { loadAniListToTvdbMap } from '../api/tvdb';
 
 function XSocialIcon() {
   return (

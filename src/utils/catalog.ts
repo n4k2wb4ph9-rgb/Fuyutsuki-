@@ -184,50 +184,6 @@ export function formatAppleInformationRuntime(
   return '24 min';
 }
 
-export interface AniZipMappingPayload {
-  logo?: string | null;
-  images?: Array<{
-    coverType?: string | null;
-    url?: string | null;
-  }> | null;
-  titles?: {
-    ja?: string | null;
-  } | null;
-}
-
-export function extractAniZipLogoAndSubtitle(
-  payload?: AniZipMappingPayload | null
-): { logoUrl: string; japaneseTitle?: string } {
-  if (!payload || typeof payload !== 'object') {
-    return { logoUrl: '' };
-  }
-
-  const directLogo =
-    typeof payload.logo === 'string' ? payload.logo.trim() : '';
-
-  const imageLogo =
-    Array.isArray(payload.images)
-      ? payload.images.find((img) => {
-          const type = img?.coverType?.toLowerCase().trim();
-          return (
-            (type === 'clearlogo' || type === 'logo') &&
-            typeof img?.url === 'string' &&
-            img.url.trim().length > 0
-          );
-        })?.url?.trim() ?? ''
-      : '';
-
-  const japaneseTitle =
-    typeof payload.titles?.ja === 'string' && payload.titles.ja.trim().length > 0
-      ? payload.titles.ja.trim()
-      : undefined;
-
-  return {
-    logoUrl: directLogo || imageLogo,
-    japaneseTitle,
-  };
-}
-
 export interface TvdbMappingEntry {
   tvdbId?: string;
   movieId?: string;
@@ -275,54 +231,7 @@ export function parseAniListToTvdbCsv(
   return map;
 }
 
-export interface FanartLogoItem {
-  url?: string | null;
-  lang?: string | null;
-}
-
-export interface FanartResponsePayload {
-  clearlogo?: FanartLogoItem[] | null;
-  hdtvlogo?: FanartLogoItem[] | null;
-  hdmovielogo?: FanartLogoItem[] | null;
-  movielogo?: FanartLogoItem[] | null;
-}
-
-function pickLogoFromList(items?: FanartLogoItem[] | null): string {
-  if (!Array.isArray(items) || items.length === 0) {
-    return '';
-  }
-  const enMatch = items.find(
-    (item) =>
-      item?.lang?.toLowerCase() === 'en' &&
-      typeof item?.url === 'string' &&
-      item.url.trim().length > 0
-  );
-  if (enMatch?.url) {
-    return enMatch.url.trim();
-  }
-  const firstValid = items.find(
-    (item) => typeof item?.url === 'string' && item.url.trim().length > 0
-  );
-  return firstValid?.url?.trim() ?? '';
-}
-
-export function extractFanartLogoUrl(
-  payload?: FanartResponsePayload | null
-): string {
-  if (!payload || typeof payload !== 'object') {
-    return '';
-  }
-
-  return (
-    pickLogoFromList(payload.clearlogo) ||
-    pickLogoFromList(payload.hdtvlogo) ||
-    pickLogoFromList(payload.hdmovielogo) ||
-    pickLogoFromList(payload.movielogo) ||
-    ''
-  );
-}
-
-export function formatSeasonYear(
+export export function formatSeasonYear(
   season?: string | null,
   releaseYear?: string | number | null
 ): string {

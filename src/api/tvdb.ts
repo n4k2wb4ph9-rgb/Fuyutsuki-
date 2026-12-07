@@ -1,4 +1,5 @@
 import type { EpisodeItem, ArtTheme } from '../data/mockData';
+import { parseAniListToTvdbCsv, type TvdbMappingEntry } from '../utils/catalog';
 
 const TVDB_API_BASE = 'https://api4.thetvdb.com/v4';
 const TVDB_TOKEN_STORAGE_KEY = 'tvdb_v4_token_v1';
@@ -61,53 +62,6 @@ async function getTvdbBearerToken(signal?: AbortSignal): Promise<string | null> 
   return tvdbLoginInFlight;
 }
 
-interface TvdbArtwork {
-  image?: string | null;
-  type?: number | null;
-  language?: string | null;
-}
-
-export async function fetchTvdbClearLogo(
-  tvdbId: string,
-  kind: 'series' | 'movies' = 'series',
-  signal?: AbortSignal
-): Promise<string> {
-  if (!tvdbId) return '';
-  const token = await getTvdbBearerToken(signal);
-  if (!token) return '';
-
-  try {
-    const res = await fetch(`${TVDB_API_BASE}/${kind}/${tvdbId}/extended`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json',
-      },
-      signal,
-    });
-    if (!res.ok) return '';
-    const json = (await res.json()) as { data?: { artworks?: TvdbArtwork[] } };
-    const artworks = json?.data?.artworks ?? [];
-    // TVDB artwork type 23 (series clearlogo) or 25 (movie clearlogo)
-    const clearLogo =
-      artworks.find(
-        (a) =>
-          (a.type === 23 || a.type === 25) &&
-          a.language === 'eng' &&
-          typeof a.image === 'string' &&
-          a.image.length > 0
-      ) ||
-      artworks.find(
-        (a) =>
-          (a.type === 23 || a.type === 25) &&
-          typeof a.image === 'string' &&
-          a.image.length > 0
-      );
-    return clearLogo?.image || '';
-  } catch {
-    return '';
-  }
-}
-
 interface TvdbEpisodeRecord {
   number?: number | null;
   seasonNumber?: number | null;
@@ -115,6 +69,57 @@ interface TvdbEpisodeRecord {
   overview?: string | null;
   runtime?: number | null;
   image?: string | null;
+}
+
+
+const ANILIST_TO_TVDB_CSV_URL =
+  'https://raw.githubusercontent.com/noggl/AniListToTVDB/main/mapping.csv';
+const TVDB_MAPPING_STORAGE_KEY = 'anilist_tvdb_mapping_v1';
+
+let tvdbMappingCache: Record<string, TvdbMappingEntry> | null = null;
+let tvdbMappingInFlight: Promise<Record<string, TvdbMappingEntry>> | null = null;
+
+/** AniList to TVDB id map (episode enrichment only, not logos). */
+export async function loadAniListToTvdbMap(
+  signal?: AbortSignal
+): Promise<Record<string, TvdbMappingEntry>> {
+  if (tvdbMappingCache) return tvdbMappingCache;
+
+  try {
+    const cachedRaw = sessionStorage.getItem(TVDB_MAPPING_STORAGE_KEY);
+    if (cachedRaw) {
+      const parsed = JSON.parse(cachedRaw) as Record<string, TvdbMappingEntry>;
+      if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+        tvdbMappingCache = parsed;
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  if (!tvdbMappingInFlight) {
+    tvdbMappingInFlight = fetch(ANILIST_TO_TVDB_CSV_URL, { signal })
+      .then((res) => {
+        if (!res.ok) throw new Error(`Mapping CSV returned HTTP ${res.status}`);
+        return res.text();
+      })
+      .then((csvText) => {
+        const parsed = parseAniListToTvdbCsv(csvText);
+        tvdbMappingCache = parsed;
+        try {
+          sessionStorage.setItem(TVDB_MAPPING_STORAGE_KEY, JSON.stringify(parsed));
+        } catch {
+          // ignore
+        }
+        return parsed;
+      })
+      .finally(() => {
+        tvdbMappingInFlight = null;
+      });
+  }
+
+  return tvdbMappingInFlight;
 }
 
 export async function fetchTvdbSeriesEpisodes(

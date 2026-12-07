@@ -6,12 +6,6 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { fileURLToPath } from 'node:url';
-import {
-  getImageConfig,
-  isTmdbConfigured,
-  resolveAnimeArtwork,
-  type TmdbMediaType,
-} from './lib/tmdbArtwork.ts';
 import { fetchAioMeta } from './lib/aioMetadata.ts';
 import {
   getProviderStatuses,
@@ -65,82 +59,7 @@ async function createServer() {
     res.json({ ok: true });
   });
 
-  app.get('/api/tmdb/config', async (_req: Request, res: Response) => {
-    const configured = isTmdbConfigured();
-    if (!configured) {
-      res.setHeader('Cache-Control', 'public, max-age=60');
-      res.json({ configured: false, config: null });
-      return;
-    }
 
-    const config = await getImageConfig();
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.json({
-      configured: true,
-      config: config
-        ? {
-            secureBaseUrl: config.secureBaseUrl,
-            logoSizes: config.logoSizes,
-            backdropSizes: config.backdropSizes,
-            posterSizes: config.posterSizes,
-          }
-        : null,
-    });
-  });
-
-  app.get('/api/tmdb/artwork', async (req: Request, res: Response) => {
-    const tmdbId = parsePositiveInt(req.query.tmdbId);
-    const anilistId = parsePositiveInt(req.query.anilistId);
-    const title = parseBoundedText(req.query.title, 200);
-    const nativeTitle = parseBoundedText(req.query.nativeTitle, 200);
-    const rawMediaType = parseBoundedText(req.query.mediaType, 10)?.toLowerCase();
-    const mediaType: TmdbMediaType | undefined =
-      rawMediaType === 'tv' || rawMediaType === 'movie' ? rawMediaType : undefined;
-
-    const rawFormat = parseBoundedText(req.query.format, 10)?.toUpperCase();
-    const format: 'TV' | 'MOVIE' | undefined =
-      rawFormat === 'TV' || rawFormat === 'MOVIE' ? rawFormat : undefined;
-
-    const rawYear = parseBoundedText(req.query.year, 4);
-    const year = rawYear && /^\d{4}$/.test(rawYear) ? rawYear : undefined;
-
-    if (!tmdbId && !anilistId && !title && !nativeTitle) {
-      res.status(400).json({
-        error: 'Provide at least one identifier: tmdbId, anilistId, or title.',
-      });
-      return;
-    }
-
-    const controller = new AbortController();
-    res.on('close', () => {
-      if (!res.writableEnded) {
-        controller.abort();
-      }
-    });
-
-    try {
-      const result = await resolveAnimeArtwork(
-        {
-          tmdbId,
-          mediaType,
-          anilistId,
-          title,
-          nativeTitle,
-          year,
-          format,
-        },
-        controller.signal
-      );
-
-      res.setHeader(
-        'Cache-Control',
-        result.configured ? 'public, max-age=3600' : 'public, max-age=60'
-      );
-      res.json(result);
-    } catch {
-      res.json({ configured: isTmdbConfigured(), artwork: null });
-    }
-  });
 
   app.get('/api/meta/:id', async (req: Request, res: Response) => {
     const rawId = parseBoundedText(req.params.id, 120);
