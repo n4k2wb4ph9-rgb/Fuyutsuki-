@@ -41,10 +41,7 @@ import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { HeroTitle } from '../components/HeroTitle';
 import { WatchListControls } from '../components/WatchListControls';
 
-import {
-  loadAniListToTvdbMap,
-  useAnimeLogoWaterfall,
-} from '../hooks/useAnimeLogoWaterfall';
+import { loadAniListToTvdbMap } from '../hooks/useAnimeLogoWaterfall';
 
 function XSocialIcon() {
   return (
@@ -112,20 +109,6 @@ export function DetailPage() {
   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
   const [openEpisodeMenu, setOpenEpisodeMenu] = useState<number | null>(null);
 
-  const {
-    logoUrl: waterfallLogoUrl,
-    backdropUrl: tmdbBackdropUrl,
-    logoAspectRatio: waterfallLogoAspectRatio,
-    japaneseTitle: waterfallJapaneseTitle,
-    logoLoading,
-    logoFailed,
-    markLogoFailed,
-  } = useAnimeLogoWaterfall(id, fallbackAnime.logoUrl, {
-    title: anime.title,
-    nativeTitle: anime.nativeTitle,
-    releaseYear: anime.releaseYear,
-    mediaFormat: anime.mediaFormat,
-  });
 
   useEffect(() => {
     const base = routeAnime ?? getAnimeById(id);
@@ -244,10 +227,10 @@ export function DetailPage() {
   const resolvedMedia = resolveDetailHeroMedia({
     aioMeta,
     backgroundFailed,
-    logoFailed: aioMeta ? aioLogoFailed : logoFailed,
-    fallbackBackdrop: tmdbBackdropUrl || anime.bannerImage || anime.heroUrl,
+    logoFailed: aioLogoFailed,
+    fallbackBackdrop: anime.bannerImage || anime.heroUrl,
     fallbackPoster: anime.posterUrl,
-    fallbackLogo: waterfallLogoUrl || anime.logoUrl,
+    fallbackLogo: '',
     fallbackTitle: anime.title,
     fallbackDescription: anime.synopsis,
   });
@@ -308,7 +291,7 @@ export function DetailPage() {
   );
   const effectiveLogoUrl = resolvedMedia.logoUrl;
   const displaySubtitle =
-    anime.nativeTitle || waterfallJapaneseTitle || subtitle;
+    anime.nativeTitle || subtitle;
 
   const genreLine = [
     'Animation',
@@ -430,18 +413,11 @@ export function DetailPage() {
               <HeroTitle
                 title={mainTitle}
                 logoUrl={effectiveLogoUrl}
-                logoAspectRatio={aioMeta ? undefined : waterfallLogoAspectRatio}
-                loading={aioMeta ? false : logoLoading}
+                                loading={!aioMeta}
                 align="left"
                 maxHeightClassName="max-h-[84px] sm:max-h-[112px]"
                 textClassName="text-4xl sm:text-5xl md:text-6xl"
-                onLogoError={() => {
-                  if (aioMeta) {
-                    setAioLogoFailed(true);
-                  } else {
-                    markLogoFailed();
-                  }
-                }}
+                onLogoError={() => setAioLogoFailed(true)}
               />
 
               {displaySubtitle && (

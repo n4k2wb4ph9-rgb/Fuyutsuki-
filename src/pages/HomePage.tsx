@@ -11,7 +11,6 @@ import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { HeroTitle } from '../components/HeroTitle';
 import { WatchListControls } from '../components/WatchListControls';
-import { useAnimeLogoWaterfall } from '../hooks/useAnimeLogoWaterfall';
 import {
   clampProgress,
   formatContinueWatchingMeta,
@@ -140,19 +139,6 @@ export function HomePage() {
     activeAnime?.mediaFormat,
   ]);
 
-  const {
-    logoUrl: heroLogoUrl,
-    backdropUrl: tmdbBackdropUrl,
-    logoAspectRatio: heroLogoAspectRatio,
-    logoLoading: heroLogoLoading,
-    logoFailed: heroLogoFailed,
-    markLogoFailed: markHeroLogoFailed,
-  } = useAnimeLogoWaterfall(activeAnime?.id, activeAnime?.logoUrl, {
-    title: activeAnime?.title,
-    nativeTitle: activeAnime?.nativeTitle,
-    releaseYear: activeAnime?.releaseYear,
-    mediaFormat: activeAnime?.mediaFormat,
-  });
 
   // Auto-rotate hero slides every 7s; pause while user is swiping
   useEffect(() => {
@@ -163,23 +149,17 @@ export function HomePage() {
     return () => window.clearInterval(intervalId);
   }, [heroItems.length, currentHeroIndex, isHeroPaused]);
 
-  // Prefer AIO Metadata transparent PNG logo (TVDB/TMDB/MAL via addon), then waterfall
+  // AIO Metadata only — clear logos (no legacy waterfall)
   const aioLogo =
     !aioHeroLogoFailed && aioHeroMeta?.logo && aioHeroMeta.logo.trim()
       ? aioHeroMeta.logo.trim()
       : '';
-  const waterfallLogo = !heroLogoFailed
-    ? heroLogoUrl || activeAnime?.logoUrl || ''
-    : '';
-  // Never treat a poster as a "logo" — skip if logo URL matches poster
   const posterUrl = activeAnime?.posterUrl || aioHeroMeta?.poster || '';
-  const rawLogo = aioLogo || waterfallLogo;
   const effectiveHeroLogoUrl =
-    rawLogo && posterUrl && rawLogo === posterUrl ? '' : rawLogo;
+    aioLogo && aioLogo !== posterUrl ? aioLogo : '';
 
   const effectiveHeroBackdropUrl =
     aioHeroMeta?.background ||
-    tmdbBackdropUrl ||
     activeAnime?.bannerImage ||
     activeAnime?.heroUrl ||
     activeAnime?.posterUrl;
@@ -292,16 +272,9 @@ export function HomePage() {
                     <HeroTitle
                       title={activeAnime.title}
                       logoUrl={effectiveHeroLogoUrl}
-                      logoAspectRatio={aioLogo ? undefined : heroLogoAspectRatio}
-                      loading={!aioLogo && heroLogoLoading}
+                                            loading={Boolean(activeAnime) && !aioHeroMeta}
                       align="center"
-                      onLogoError={() => {
-                        if (aioLogo) {
-                          setAioHeroLogoFailed(true);
-                        } else {
-                          markHeroLogoFailed();
-                        }
-                      }}
+                      onLogoError={() => setAioHeroLogoFailed(true)}
                     />
                   </button>
 

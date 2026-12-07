@@ -7,7 +7,7 @@ import { fetchAnimeMovies } from '../api/anilist';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { HeroTitle } from '../components/HeroTitle';
-import { useAnimeLogoWaterfall } from '../hooks/useAnimeLogoWaterfall';
+import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 
 const MOVIE_GENRES = ['All', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
@@ -53,19 +53,45 @@ export function MoviesPage() {
 
   const spotlight = filteredMovies[0];
 
-  const {
-    logoUrl: spotlightLogoUrl,
-    backdropUrl: spotlightBackdropUrl,
-    logoAspectRatio: spotlightLogoAspectRatio,
-    logoLoading: spotlightLogoLoading,
-    logoFailed: spotlightLogoFailed,
-    markLogoFailed: markSpotlightLogoFailed,
-  } = useAnimeLogoWaterfall(spotlight?.id, spotlight?.logoUrl, {
-    title: spotlight?.title,
-    nativeTitle: spotlight?.nativeTitle,
-    releaseYear: spotlight?.releaseYear,
-    mediaFormat: spotlight?.mediaFormat ?? 'MOVIE',
-  });
+  const [aioSpotlight, setAioSpotlight] = useState<AioMetaData | null>(null);
+  const [aioSpotlightLogoFailed, setAioSpotlightLogoFailed] = useState(false);
+
+  useEffect(() => {
+    if (!spotlight?.id) {
+      setAioSpotlight(null);
+      return;
+    }
+    const controller = new AbortController();
+    setAioSpotlight(null);
+    setAioSpotlightLogoFailed(false);
+    fetchAioMeta(spotlight.id, {
+      title: spotlight.title,
+      type: 'movie',
+      signal: controller.signal,
+    })
+      .then((meta) => {
+        if (!controller.signal.aborted) setAioSpotlight(meta);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAioSpotlight(null);
+      });
+    return () => controller.abort();
+  }, [spotlight?.id, spotlight?.title]);
+
+  const spotlightPoster = spotlight?.posterUrl || aioSpotlight?.poster || '';
+  const spotlightLogoUrl =
+    !aioSpotlightLogoFailed &&
+    aioSpotlight?.logo &&
+    aioSpotlight.logo.trim() &&
+    aioSpotlight.logo.trim() !== spotlightPoster
+      ? aioSpotlight.logo.trim()
+      : '';
+  const spotlightBackdropUrl =
+    aioSpotlight?.background ||
+    spotlight?.bannerImage ||
+    spotlight?.heroUrl ||
+    spotlight?.posterUrl;
+
 
   return (
     <div className="min-h-screen bg-black pb-16 text-white">
@@ -128,15 +154,12 @@ export function MoviesPage() {
               </span>
               <HeroTitle
                 title={spotlight.title}
-                logoUrl={
-                  !spotlightLogoFailed ? spotlightLogoUrl || spotlight.logoUrl : ''
-                }
-                logoAspectRatio={spotlightLogoAspectRatio}
-                loading={spotlightLogoLoading}
+                logoUrl={spotlightLogoUrl}
+                loading={!aioSpotlight}
                 align="left"
                 maxHeightClassName="max-h-[72px] sm:max-h-[92px]"
                 textClassName="text-2xl sm:text-4xl"
-                onLogoError={markSpotlightLogoFailed}
+                onLogoError={() => setAioSpotlightLogoFailed(true)}
               />
               <p className="mt-2.5 max-w-xl line-clamp-2 text-sm text-gray-300">
                 {spotlight.synopsis}

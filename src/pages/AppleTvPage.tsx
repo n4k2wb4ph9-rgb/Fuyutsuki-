@@ -1,10 +1,11 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Play, Tv } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { HeroTitle } from '../components/HeroTitle';
-import { useAnimeLogoWaterfall } from '../hooks/useAnimeLogoWaterfall';
+import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 
 export function AppleTvPage() {
   const { trendingAnime, openPlayer } = useAppState();
@@ -12,19 +13,45 @@ export function AppleTvPage() {
   const list = tvShows.length > 0 ? tvShows : trendingAnime;
   const featured = list[0];
 
-  const {
-    logoUrl: featuredLogoUrl,
-    backdropUrl: featuredBackdropUrl,
-    logoAspectRatio: featuredLogoAspectRatio,
-    logoLoading: featuredLogoLoading,
-    logoFailed: featuredLogoFailed,
-    markLogoFailed: markFeaturedLogoFailed,
-  } = useAnimeLogoWaterfall(featured?.id, featured?.logoUrl, {
-    title: featured?.title,
-    nativeTitle: featured?.nativeTitle,
-    releaseYear: featured?.releaseYear,
-    mediaFormat: featured?.mediaFormat,
-  });
+  const [aioFeatured, setAioFeatured] = useState<AioMetaData | null>(null);
+  const [aioFeaturedLogoFailed, setAioFeaturedLogoFailed] = useState(false);
+
+  useEffect(() => {
+    if (!featured?.id) {
+      setAioFeatured(null);
+      return;
+    }
+    const controller = new AbortController();
+    setAioFeatured(null);
+    setAioFeaturedLogoFailed(false);
+    fetchAioMeta(featured.id, {
+      title: featured.title,
+      type: featured.mediaFormat === 'MOVIE' ? 'movie' : 'series',
+      signal: controller.signal,
+    })
+      .then((meta) => {
+        if (!controller.signal.aborted) setAioFeatured(meta);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAioFeatured(null);
+      });
+    return () => controller.abort();
+  }, [featured?.id, featured?.title, featured?.mediaFormat]);
+
+  const featuredPoster = featured?.posterUrl || aioFeatured?.poster || '';
+  const featuredLogoUrl =
+    !aioFeaturedLogoFailed &&
+    aioFeatured?.logo &&
+    aioFeatured.logo.trim() &&
+    aioFeatured.logo.trim() !== featuredPoster
+      ? aioFeatured.logo.trim()
+      : '';
+  const featuredBackdropUrl =
+    aioFeatured?.background ||
+    featured?.bannerImage ||
+    featured?.heroUrl ||
+    featured?.posterUrl;
+
 
   return (
     <div className="min-h-screen bg-black pb-16 text-white">
@@ -63,13 +90,12 @@ export function AppleTvPage() {
               </p>
               <HeroTitle
                 title={featured.title}
-                logoUrl={!featuredLogoFailed ? featuredLogoUrl || featured.logoUrl : ''}
-                logoAspectRatio={featuredLogoAspectRatio}
-                loading={featuredLogoLoading}
+                logoUrl={featuredLogoUrl}
+                loading={!aioFeatured}
                 align="left"
                 maxHeightClassName="max-h-[76px] sm:max-h-[96px]"
                 textClassName="text-3xl sm:text-5xl"
-                onLogoError={markFeaturedLogoFailed}
+                onLogoError={() => setAioFeaturedLogoFailed(true)}
               />
               <p className="mt-2.5 max-w-xl line-clamp-2 text-sm text-gray-300">
                 {featured.synopsis}
