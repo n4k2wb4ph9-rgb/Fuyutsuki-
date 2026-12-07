@@ -1,0 +1,81 @@
+  // Attach Safari native <video> for /play/ links or HLS.js + /api/proxy on non-Safari browsers
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !stream) return;
+
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+
+    // Torrentio / P2P magnet streams — no direct HTTP media URL
+    const magnet =
+      stream.magnetUrl ||
+      (typeof stream.m3u8Url === 'string' && stream.m3u8Url.startsWith('magnet:')
+        ? stream.m3u8Url
+        : typeof stream.videoUrl === 'string' && stream.videoUrl.startsWith('magnet:')
+          ? stream.videoUrl
+          : '');
+    if (stream.isP2P || magnet) {
+      setNativeVideoUrl(undefined);
+      setIsLoadingStream(false);
+      let cancelled = false;
+      const magnetUri = magnet || stream.magnetUrl || '';
+      (async () => {
+        try {
+          const WT = (await import(/* @vite-ignore */ 'webtorrent')).default;
+          if (cancelled || !video) return;
+          const client = new WT();
+          const torrent = client.add(magnetUri);
+          torrent.on('ready', () => {
+            if (cancelled) return;
+            const files = torrent.files || [];
+            const idx =
+              typeof stream.fileIdx === 'number' && stream.fileIdx >= 0
+                ? Math.min(stream.fileIdx, Math.max(0, files.length - 1))
+                : files.findIndex((f: { name: string }) =>
+                    /\.(mp4|mkv|webm|m4v)$/i.test(f.name)
+                  );
+            const file = files[idx >= 0 ? idx : 0];
+            if (!file) {
+              setResolutionError({
+                name: 'StreamResolutionError',
+                code: 'NO_HLS_STREAM',
+                message:
+                  'P2P stream — may buffer. No playable video file found in this torrent.',
+                attemptedProviders: [stream.providerId],
+                canRetrySkipFirst: false,
+                details: {},
+              });
+              return;
+            }
+            file.renderTo(video, { autoplay: true }, (err: Error | null) => {
+              if (err) {
+                setResolutionError({
+                  name: 'StreamResolutionError',
+                  code: 'UPSTREAM_ERROR',
+                  message:
+                    'P2P stream — may buffer. WebTorrent could not attach this magnet in your browser.',
+                  attemptedProviders: [stream.providerId],
+                  canRetrySkipFirst: false,
+                  details: { error: err.message },
+                });
+              }
+            });
+          });
+        } catch {
+          setResolutionError({
+            name: 'StreamResolutionError',
+            code: 'NO_HLS_STREAM',
+            message:
+              'P2P stream — may buffer. This source is a torrent magnet (Torrentio). Direct HTTP playback is unavailable — try AcuAnime or PenguPlay, or add WebTorrent support.',
+            attemptedProviders: [stream.providerId],
+            canRetrySkipFirst: false,
+            details: magnetUri ? { magnet: magnetUri.slice(0, 120) } : {},
+          });
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
