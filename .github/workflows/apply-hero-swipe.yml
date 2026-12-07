@@ -1,0 +1,19 @@
+name: Apply Hero Swipe
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply hero swipe patch
+        run: |
+          set -e
+          patch -p1 < hero-swipe.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/pages/HomePage.tsx
+          git commit -m "feat(home): swipeable dynamic hero carousel with artwork"
+          git push
