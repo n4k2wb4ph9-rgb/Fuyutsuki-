@@ -9,7 +9,7 @@
  import {
    CONTINUE_WATCHING_STORAGE_KEY,
    filterHeroBannerItems,
-@@ -235,11 +235,22 @@
+@@ -235,8 +235,17 @@
      async function loadTrending() {
        setIsLoadingTrending(true);
        try {
@@ -20,7 +20,6 @@
 +          fetchSimulcasts(20, controller.signal).catch(() => [] as AnimeEntry[]),
 +        ]);
 +        if (!mounted) return;
-+        // Merge + dedupe so hero can rotate across trending AND currently airing
 +        const byId = new Map<string, AnimeEntry>();
 +        for (const entry of [...trending, ...seasonal]) {
 +          if (!byId.has(entry.id)) byId.set(entry.id, entry);
@@ -30,27 +29,25 @@
          setTrendingAnime(liveEntries);
          setIsLiveAniList(true);
          registerEntries(liveEntries);
-       } catch {
-         // Retain fallback catalog if offline or aborted
-       } finally {
-@@ -512,9 +523,12 @@
-     [navigate]
-   );
+@@ -512,9 +521,13 @@
+     setActivePlayer(null);
+   }, []);
  
 -  const bannerCandidates = filterHeroBannerItems(trendingAnime, 5);
-+  // Prefer wide banner art; pull up to 15 so Home can shuffle a fresh set each visit
 +  const bannerCandidates = filterHeroBannerItems(trendingAnime, 15);
    const heroAnime =
 -    bannerCandidates.length > 0 ? bannerCandidates : trendingAnime.slice(0, 5);
 +    bannerCandidates.length > 0
 +      ? bannerCandidates
-+      : trendingAnime.filter((a) => a.bannerImage || a.heroUrl || a.posterUrl).slice(0, 15);
++      : trendingAnime
++          .filter((a) => a.bannerImage || a.heroUrl || a.posterUrl)
++          .slice(0, 15);
  
    return (
      <AppStateContext.Provider
 --- a/src/pages/HomePage.tsx
 +++ b/src/pages/HomePage.tsx
-@@ -54,16 +54,39 @@
+@@ -54,18 +54,33 @@
      return () => controller.abort();
    }, [registerEntries]);
  
@@ -72,8 +69,6 @@
 +    );
 +    const pool = [...withBanner, ...withHero].slice(0, 20);
      if (pool.length <= 1) return pool;
-+
-+    // Mix day seed + session random so order changes across visits
 +    const daySeed = Math.floor(Date.now() / 86_400_000);
 +    let seed = (daySeed * 9301 + pool.length * 49297) % 233280;
 +    const rand = () => {
