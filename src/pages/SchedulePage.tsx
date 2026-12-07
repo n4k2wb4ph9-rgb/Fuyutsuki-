@@ -29,7 +29,7 @@ export function SchedulePage() {
         if (!mounted) return;
         if (list.length > 0) {
           setEntries(list);
-          registerEntries(list.map((e) => e.anime));
+          registerEntries(list.map((e) => e.media));
         }
       })
       .catch(() => {
@@ -56,7 +56,7 @@ export function SchedulePage() {
     for (const entry of entries) {
       const countdown = formatScheduleCountdown(entry.airingAt, nowSec);
       if (hideAired && countdown.isAired) continue;
-      if (q && !entry.anime.title.toLowerCase().includes(q)) continue;
+      if (q && !entry.media.title.toLowerCase().includes(q)) continue;
 
       const dayKey = getScheduleDayKey(entry.airingAt, nowMs);
       const list = map.get(dayKey) ?? [];
@@ -191,13 +191,13 @@ export function SchedulePage() {
 
               return (
                 <motion.div
-                  key={`${item.id}-${item.anime.id}`}
+                  key={`${item.id}-${item.media.id}`}
                   whileHover={{ scale: 1.03 }}
                   whileTap={{ scale: 0.97 }}
                 >
                   <Link
-                    to={`/anime/${item.anime.id}`}
-                    state={{ anime: item.anime }}
+                    to={`/anime/${item.media.id}`}
+                    state={{ anime: item.media }}
                     className="block"
                   >
                     <div
@@ -208,10 +208,10 @@ export function SchedulePage() {
                       }`}
                     >
                       <ArtworkDisplay
-                        imageUrl={item.anime.posterUrl}
-                        alt={item.anime.title}
-                        title={item.anime.posterUrl ? undefined : item.anime.title}
-                        artTheme={item.anime.artTheme}
+                        imageUrl={item.media.posterUrl}
+                        alt={item.media.title}
+                        title={item.media.posterUrl ? undefined : item.media.title}
+                        artTheme={item.media.artTheme}
                         variant="poster"
                       />
                       <span
@@ -225,7 +225,7 @@ export function SchedulePage() {
                       </span>
                     </div>
                     <p className="mt-2 truncate text-sm font-bold tracking-tight">
-                      {item.anime.title}
+                      {item.media.title}
                     </p>
                     <p className="truncate text-xs tabular-nums text-gray-400">
                       {clock} · Ep {item.episode}

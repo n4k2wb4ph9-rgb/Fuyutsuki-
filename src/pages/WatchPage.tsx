@@ -99,8 +99,8 @@ export function WatchPage() {
   }, [id, kitsuId, routeAnime, getAnimeById, registerEntries]);
 
   const seasons = useMemo(() => {
-    if (aioMeta?.meta?.videos?.length) {
-      return buildSeasonsFromAioVideos(aioMeta.meta.videos, anime);
+    if (aioMeta?.videos?.length) {
+      return buildSeasonsFromAioVideos(aioMeta.videos, anime.artTheme);
     }
     return anime.seasons?.length ? anime.seasons : [];
   }, [aioMeta, anime]);
@@ -141,10 +141,7 @@ export function WatchPage() {
           <button
             type="button"
             onClick={() =>
-              toggleEpisodeWatched(anime.id, seasonNum, episodeNum, {
-                title: anime.title,
-                episodeTitle: activeEpisode?.title,
-              })
+              toggleEpisodeWatched(anime.id, seasonNum, episodeNum)
             }
             className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-sm"
           >
