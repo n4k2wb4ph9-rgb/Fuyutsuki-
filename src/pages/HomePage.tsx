@@ -19,6 +19,7 @@ import {
   getNextHeroIndex,
 } from '../utils/catalog';
 import { fetchSimulcasts } from '../api/anilist';
+import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import type { AnimeEntry } from '../data/mockData';
 
 export function HomePage() {
@@ -26,6 +27,8 @@ export function HomePage() {
   const [currentHeroIndex, setCurrentHeroIndex] = useState(0);
   const [simulcasts, setSimulcasts] = useState<AnimeEntry[]>([]);
   const [isHeroPaused, setIsHeroPaused] = useState(false);
+  const [aioHeroMeta, setAioHeroMeta] = useState<AioMetaData | null>(null);
+  const [aioHeroLogoFailed, setAioHeroLogoFailed] = useState(false);
   const heroDragOffsetRef = useRef(0);
   const {
     trendingAnime,
@@ -110,6 +113,33 @@ export function HomePage() {
     heroDragOffsetRef.current = 0;
   };
 
+  // AIO Metadata (same Stremio-style pipeline as Detail): transparent clear logos
+  useEffect(() => {
+    if (!activeAnime?.id) {
+      setAioHeroMeta(null);
+      return;
+    }
+    const controller = new AbortController();
+    setAioHeroMeta(null);
+    setAioHeroLogoFailed(false);
+    fetchAioMeta(activeAnime.id, {
+      title: activeAnime.title,
+      type: activeAnime.mediaFormat === 'MOVIE' ? 'movie' : 'series',
+      signal: controller.signal,
+    })
+      .then((meta) => {
+        if (!controller.signal.aborted) setAioHeroMeta(meta);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAioHeroMeta(null);
+      });
+    return () => controller.abort();
+  }, [
+    activeAnime?.id,
+    activeAnime?.title,
+    activeAnime?.mediaFormat,
+  ]);
+
   const {
     logoUrl: heroLogoUrl,
     backdropUrl: tmdbBackdropUrl,
@@ -133,10 +163,22 @@ export function HomePage() {
     return () => window.clearInterval(intervalId);
   }, [heroItems.length, currentHeroIndex, isHeroPaused]);
 
-  const effectiveHeroLogoUrl = !heroLogoFailed
+  // Prefer AIO Metadata transparent PNG logo (TVDB/TMDB/MAL via addon), then waterfall
+  const aioLogo =
+    !aioHeroLogoFailed && aioHeroMeta?.logo && aioHeroMeta.logo.trim()
+      ? aioHeroMeta.logo.trim()
+      : '';
+  const waterfallLogo = !heroLogoFailed
     ? heroLogoUrl || activeAnime?.logoUrl || ''
     : '';
+  // Never treat a poster as a "logo" — skip if logo URL matches poster
+  const posterUrl = activeAnime?.posterUrl || aioHeroMeta?.poster || '';
+  const rawLogo = aioLogo || waterfallLogo;
+  const effectiveHeroLogoUrl =
+    rawLogo && posterUrl && rawLogo === posterUrl ? '' : rawLogo;
+
   const effectiveHeroBackdropUrl =
+    aioHeroMeta?.background ||
     tmdbBackdropUrl ||
     activeAnime?.bannerImage ||
     activeAnime?.heroUrl ||
@@ -250,10 +292,16 @@ export function HomePage() {
                     <HeroTitle
                       title={activeAnime.title}
                       logoUrl={effectiveHeroLogoUrl}
-                      logoAspectRatio={heroLogoAspectRatio}
-                      loading={heroLogoLoading}
+                      logoAspectRatio={aioLogo ? undefined : heroLogoAspectRatio}
+                      loading={!aioLogo && heroLogoLoading}
                       align="center"
-                      onLogoError={markHeroLogoFailed}
+                      onLogoError={() => {
+                        if (aioLogo) {
+                          setAioHeroLogoFailed(true);
+                        } else {
+                          markHeroLogoFailed();
+                        }
+                      }}
                     />
                   </button>
 
