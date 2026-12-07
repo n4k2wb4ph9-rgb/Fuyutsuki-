@@ -7,7 +7,7 @@ import React, {
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ANIME_CATALOG, ALL_ANIME_LIST, type AnimeEntry } from '../data/mockData';
-import { fetchTrendingAnime } from '../api/anilist';
+import { fetchTrendingAnime, fetchSimulcasts } from '../api/anilist';
 import {
   CONTINUE_WATCHING_STORAGE_KEY,
   filterHeroBannerItems,
@@ -235,8 +235,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     async function loadTrending() {
       setIsLoadingTrending(true);
       try {
-        const liveEntries = await fetchTrendingAnime(15, controller.signal);
-        if (!mounted || liveEntries.length === 0) return;
+        const [trending, seasonal] = await Promise.all([
+          fetchTrendingAnime(30, controller.signal),
+          fetchSimulcasts(20, controller.signal).catch(() => [] as AnimeEntry[]),
+        ]);
+        if (!mounted) return;
+        const byId = new Map<string, AnimeEntry>();
+        for (const entry of [...trending, ...seasonal]) {
+          if (!byId.has(entry.id)) byId.set(entry.id, entry);
+        }
+        const liveEntries = Array.from(byId.values());
+        if (liveEntries.length === 0) return;
         setTrendingAnime(liveEntries);
         setIsLiveAniList(true);
         registerEntries(liveEntries);
@@ -512,9 +521,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setActivePlayer(null);
   }, []);
 
-  const bannerCandidates = filterHeroBannerItems(trendingAnime, 5);
+  const bannerCandidates = filterHeroBannerItems(trendingAnime, 15);
   const heroAnime =
-    bannerCandidates.length > 0 ? bannerCandidates : trendingAnime.slice(0, 5);
+    bannerCandidates.length > 0
+      ? bannerCandidates
+      : trendingAnime
+          .filter((a) => a.bannerImage || a.heroUrl || a.posterUrl)
+          .slice(0, 15);
 
   return (
     <AppStateContext.Provider

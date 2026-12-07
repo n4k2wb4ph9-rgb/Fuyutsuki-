@@ -54,18 +54,33 @@ export function HomePage() {
     return () => controller.abort();
   }, [registerEntries]);
 
-  // Shuffle hero pool once per session so the showcase feels dynamic
+  // Fresh shuffled hero deck — banners first, then heroUrl fallbacks
   const heroItems = useMemo(() => {
-    const pool = (heroAnime.length > 0 ? heroAnime : trendingAnime)
-      .filter((a) => Boolean(a.bannerImage || a.heroUrl))
-      .slice(0, 12);
+    const source = heroAnime.length > 0 ? heroAnime : trendingAnime;
+    const withBanner = source.filter(
+      (a) => typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0
+    );
+    const withHero = source.filter(
+      (a) =>
+        !(typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0) &&
+        typeof a.heroUrl === 'string' &&
+        a.heroUrl.trim().length > 0
+    );
+    const pool = [...withBanner, ...withHero].slice(0, 20);
     if (pool.length <= 1) return pool;
+    const daySeed = Math.floor(Date.now() / 86_400_000);
+    let seed = (daySeed * 9301 + pool.length * 49297) % 233280;
+    const rand = () => {
+      seed = (seed * 9301 + 49297) % 233280;
+      return seed / 233280;
+    };
+    const sessionBoost = Math.random();
     const shuffled = [...pool];
     for (let i = shuffled.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor((rand() * 0.55 + sessionBoost * 0.45) * (i + 1)) % (i + 1);
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    return shuffled.slice(0, 8);
+    return shuffled.slice(0, Math.min(8, shuffled.length));
   }, [heroAnime, trendingAnime]);
 
   const safeHeroIndex =
