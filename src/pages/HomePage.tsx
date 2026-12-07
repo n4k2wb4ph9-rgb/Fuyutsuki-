@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, type PanInfo } from 'framer-motion';
 import {
   Play,
   Tv,
@@ -16,6 +16,7 @@ import {
   clampProgress,
   formatContinueWatchingMeta,
   getContinueWatchingItems,
+  getNextHeroIndex,
 } from '../utils/catalog';
 import { fetchSimulcasts } from '../api/anilist';
 import type { AnimeEntry } from '../data/mockData';
@@ -24,6 +25,8 @@ export function HomePage() {
   const navigate = useNavigate();
   const [currentHeroIndex, setCurrentHeroIndex] = useState(0);
   const [simulcasts, setSimulcasts] = useState<AnimeEntry[]>([]);
+  const [isHeroPaused, setIsHeroPaused] = useState(false);
+  const heroDragOffsetRef = useRef(0);
   const {
     trendingAnime,
     heroAnime,
@@ -51,10 +54,46 @@ export function HomePage() {
     return () => controller.abort();
   }, [registerEntries]);
 
-  const heroItems = heroAnime.slice(0, 5);
+  // Shuffle hero pool once per session so the showcase feels dynamic
+  const heroItems = useMemo(() => {
+    const pool = (heroAnime.length > 0 ? heroAnime : trendingAnime)
+      .filter((a) => Boolean(a.bannerImage || a.heroUrl))
+      .slice(0, 12);
+    if (pool.length <= 1) return pool;
+    const shuffled = [...pool];
+    for (let i = shuffled.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    return shuffled.slice(0, 8);
+  }, [heroAnime, trendingAnime]);
+
   const safeHeroIndex =
     heroItems.length > 0 ? currentHeroIndex % heroItems.length : 0;
   const activeAnime = heroItems[safeHeroIndex];
+
+  const goHero = (direction: 'next' | 'prev') => {
+    if (heroItems.length <= 1) return;
+    setCurrentHeroIndex((prev) =>
+      getNextHeroIndex(prev, heroItems.length, direction)
+    );
+  };
+
+  const handleHeroDragEnd = (
+    _event: MouseEvent | TouchEvent | PointerEvent,
+    info: PanInfo
+  ) => {
+    setIsHeroPaused(false);
+    const distance = info.offset.x;
+    const velocity = info.velocity.x;
+    // Swipe left → next, swipe right → previous
+    if (distance < -60 || velocity < -400) {
+      goHero('next');
+    } else if (distance > 60 || velocity > 400) {
+      goHero('prev');
+    }
+    heroDragOffsetRef.current = 0;
+  };
 
   const {
     logoUrl: heroLogoUrl,
@@ -70,14 +109,14 @@ export function HomePage() {
     mediaFormat: activeAnime?.mediaFormat,
   });
 
-  // Auto-rotate hero slides every 6s; reset timer whenever user picks a dot
+  // Auto-rotate hero slides every 7s; pause while user is swiping
   useEffect(() => {
-    if (heroItems.length <= 1) return;
+    if (heroItems.length <= 1 || isHeroPaused) return;
     const intervalId = window.setInterval(() => {
       setCurrentHeroIndex((prev) => (prev + 1) % heroItems.length);
-    }, 6000);
+    }, 7000);
     return () => window.clearInterval(intervalId);
-  }, [heroItems.length, currentHeroIndex]);
+  }, [heroItems.length, currentHeroIndex, isHeroPaused]);
 
   const effectiveHeroLogoUrl = !heroLogoFailed
     ? heroLogoUrl || activeAnime?.logoUrl || ''
@@ -139,16 +178,22 @@ export function HomePage() {
                 <AnimatePresence mode="sync">
                   <motion.div
                     key={activeAnime.id}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 1 }}
+                    initial={{ opacity: 0, x: 24 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -24 }}
+                    transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                    drag="x"
+                    dragConstraints={{ left: 0, right: 0 }}
+                    dragElastic={0.18}
+                    onDragStart={() => setIsHeroPaused(true)}
+                    onDragEnd={handleHeroDragEnd}
                     onClick={() =>
                       navigate(`/anime/${activeAnime.id}`, {
                         state: { anime: activeAnime },
                       })
                     }
-                    className="pointer-events-auto absolute inset-0 cursor-pointer"
+                    className="pointer-events-auto absolute inset-0 cursor-grab active:cursor-grabbing touch-pan-y"
+                    style={{ touchAction: 'pan-y' }}
                   >
                     <ArtworkDisplay
                       imageUrl={effectiveHeroBackdropUrl}
@@ -261,7 +306,7 @@ export function HomePage() {
                 <div
                   className="pointer-events-auto mt-6 flex items-center justify-center gap-2"
                   role="tablist"
-                  aria-label="Featured slides"
+                  aria-label="Featured slides — swipe left or right to change"
                 >
                   {heroItems.map((item, idx) => {
                     const isCurrent = idx === safeHeroIndex;
