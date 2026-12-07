@@ -1,0 +1,21 @@
+name: Apply Torrentio P2P
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Torrentio provider + player P2P handling
+        run: |
+          set -e
+          python3 scripts/apply-torrentio.py
+          sed -i 's/export export function formatSeasonYear/export function formatSeasonYear/' src/utils/catalog.ts || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status
+          git commit -m "feat(stream): Torrentio P2P fallback (infoHash + fileIdx magnets)"
+          git push
