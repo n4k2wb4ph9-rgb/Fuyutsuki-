@@ -8,12 +8,13 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Remove legacy logo waterfall (AIO only)
+      - name: Strip legacy logo waterfall (AIO only)
         run: |
           set -e
-          patch -p1 < aio-logo-only.patch
+          python3 scripts/strip-legacy-logos.py
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add src/pages/HomePage.tsx src/pages/DetailPage.tsx src/pages/MoviesPage.tsx src/pages/AppleTvPage.tsx
+          git status
           git commit -m "feat(artwork): AIO Metadata logos only — remove legacy waterfall"
           git push
