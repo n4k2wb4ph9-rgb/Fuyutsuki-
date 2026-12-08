@@ -151,3 +151,158 @@ export async function bridgeMagnetViaBitPlay(
   console.log('[BitPlay] add', magnet.slice(0, 90));
   const sessionId = await bitplayAdd(base, magnet, signal);
   console.log('[BitPlay] sessionId', sessionId);
+  const files = await bitplayFiles(base, sessionId, signal);
+  const picked = pickLargestVideo(files, preferredFileIdx);
+  if (!picked) {
+    throw new StreamResolutionError({
+      message: 'BitPlay session has no streamable video files yet',
+      code: 'NO_HLS_STREAM',
+      attemptedProviders: ['Torrentio'],
+      canRetrySkipFirst: false,
+    });
+  }
+  const streamUrl = `${base}/api/v1/torrent/${encodeURIComponent(sessionId)}/stream/${picked.index}`;
+  console.log('[BitPlay] stream', streamUrl, picked.name);
+  return { streamUrl, sessionId, fileIndex: picked.index, fileName: picked.name };
+}
+
+export class TorrentioProvider implements StreamProvider {
+  readonly id = 'torrentio' as const;
+  readonly name = 'Torrentio + BitPlay';
+
+  isConfigured(): boolean {
+    return isTorrentioEnabled() && Boolean(getBitPlayBaseUrl());
+  }
+
+  async warmup(): Promise<void> {}
+
+  async resolve(params: ResolveStreamParams): Promise<StreamResult> {
+    if (!this.isConfigured()) {
+      throw new StreamResolutionError({
+        message: 'Torrentio/BitPlay not configured (need BITPLAY_URL).',
+        code: 'UNCONFIGURED',
+        attemptedProviders: [],
+        canRetrySkipFirst: false,
+      });
+    }
+
+    const kitsuId = params.kitsuId;
+    if (!kitsuId || kitsuId <= 0) {
+      throw new StreamResolutionError({
+        message: 'Torrentio requires a valid Kitsu ID',
+        code: 'UPSTREAM_ERROR',
+        attemptedProviders: ['Torrentio'],
+        canRetrySkipFirst: false,
+      });
+    }
+
+    const episode = Math.max(1, Math.floor(params.episode || 1));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 45_000);
+
+    try {
+      let magnet = params.pinnedUpstream?.trim() || '';
+      let infoHash = '';
+      let fileIdx: number | null = null;
+
+      if (!magnet.startsWith('magnet:')) {
+        const url = `${TORRENTIO_BASE_URL}/stream/series/kitsu:${kitsuId}:${episode}.json`;
+        console.log('[Torrentio] fetch', url);
+        const res = await fetch(url, {
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          throw new StreamResolutionError({
+            message: `Torrentio HTTP ${res.status}`,
+            code: 'UPSTREAM_ERROR',
+            attemptedProviders: ['Torrentio'],
+            canRetrySkipFirst: false,
+          });
+        }
+        const json = (await res.json()) as {
+          streams?: Array<{
+            infoHash?: string;
+            fileIdx?: number | null;
+            name?: string;
+            title?: string;
+            sources?: string[];
+            behaviorHints?: { filename?: string };
+          }>;
+        };
+        const streams = (json.streams ?? []).filter((s) => {
+          const h = (s.infoHash || '').trim();
+          return /^[a-fA-F0-9]{40}$/.test(h) || /^[a-zA-Z2-7]{32}$/.test(h);
+        });
+        if (!streams.length) {
+          throw new StreamResolutionError({
+            message: 'Torrentio returned no streams with a valid infoHash',
+            code: 'NO_HLS_STREAM',
+            attemptedProviders: ['Torrentio'],
+            canRetrySkipFirst: false,
+          });
+        }
+        const scored = streams.map((s, i) => {
+          const label = `${s.name ?? ''} ${s.title ?? ''}`.toLowerCase();
+          let score = 0;
+          if (/2160p|4k|uhd/.test(label)) score += 400;
+          else if (/1080p/.test(label)) score += 300;
+          else if (/720p/.test(label)) score += 200;
+          return { s, i, score };
+        });
+        scored.sort((a, b) => b.score - a.score || a.i - b.i);
+        const chosen = scored[0].s;
+        infoHash = String(chosen.infoHash).trim();
+        fileIdx =
+          typeof chosen.fileIdx === 'number' && chosen.fileIdx >= 0
+            ? Math.floor(chosen.fileIdx)
+            : null;
+        const releaseName =
+          chosen.behaviorHints?.filename || chosen.title || chosen.name || infoHash;
+        magnet = buildMagnetUri(infoHash, releaseName, chosen.sources);
+        console.log('[Torrentio] magnet', magnet.slice(0, 100), 'fileIdx', fileIdx);
+      }
+
+      const bridged = await bridgeMagnetViaBitPlay(magnet, fileIdx, controller.signal);
+
+      return {
+        m3u8Url: bridged.streamUrl,
+        videoUrl: bridged.streamUrl,
+        playUrl: bridged.streamUrl,
+        upstreamUrl: magnet,
+        kitsuId,
+        episode,
+        subtitles: [],
+        headers: {},
+        providerName: 'Torrentio + BitPlay',
+        providerId: 'torrentio',
+        alreadyProxied: true,
+        isHls: false,
+        isP2P: false,
+        magnetUrl: magnet,
+        infoHash: infoHash || undefined,
+        fileIdx: bridged.fileIndex,
+      };
+    } catch (error) {
+      if (error instanceof StreamResolutionError) {
+        console.error('[Torrentio/BitPlay]', error.message, error.details);
+        throw error;
+      }
+      const aborted = error instanceof Error && error.name === 'AbortError';
+      const message = aborted
+        ? 'Torrentio/BitPlay timed out'
+        : error instanceof Error
+          ? error.message
+          : 'Torrentio/BitPlay failed';
+      console.error('[Torrentio/BitPlay]', message);
+      throw new StreamResolutionError({
+        message,
+        code: aborted ? 'TIMEOUT' : 'UPSTREAM_ERROR',
+        attemptedProviders: ['Torrentio'],
+        canRetrySkipFirst: false,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
