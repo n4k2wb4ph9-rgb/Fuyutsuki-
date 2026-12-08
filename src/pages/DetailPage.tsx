@@ -1,17 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
-  ChevronLeft,
   ChevronDown,
-  Share,
+  ChevronRight,
   Play,
   Check,
-  Plus,
   MoreHorizontal,
   CheckCircle2,
-  ExternalLink,
-  Link2,
 } from 'lucide-react';
 import {
   type AnimeEntry,
@@ -20,7 +16,7 @@ import {
 } from '../data/mockData';
 import { fetchAnimeById } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
-import { fetchTvdbSeriesEpisodes } from '../api/tvdb';
+import { fetchTvdbSeriesEpisodes, loadAniListToTvdbMap } from '../api/tvdb';
 import { useAppState } from '../context/AppStateContext';
 import {
   buildSeasonsFromAioVideos,
@@ -35,25 +31,20 @@ import {
   formatAppleInformationRuntime,
   formatRuntimeLabel,
   formatSeasonYear,
-  splitTitleAndSubtitle,
 } from '../utils/catalog';
+import {
+  deriveCommonSenseCardData,
+  deriveRatingBoxLabel,
+  deriveTomatometerCardData,
+} from '../utils/detailFormatters';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
-import { HeroTitle } from '../components/HeroTitle';
-import { WatchListControls } from '../components/WatchListControls';
-
-import { loadAniListToTvdbMap } from '../api/tvdb';
-
-function XSocialIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0 fill-current"
-    >
-      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-    </svg>
-  );
-}
+import { DetailHeroSection } from '../components/DetailHeroSection';
+import {
+  AboutSheetModal,
+  AgeCheckIcon,
+  TomatoScoreIcon,
+  type AboutSheetKind,
+} from '../components/AboutSheetModal';
 
 function CastAvatar({ member }: { member: CastMember }) {
   const [imgError, setImgError] = useState(false);
@@ -65,13 +56,13 @@ function CastAvatar({ member }: { member: CastMember }) {
         alt={member.name}
         onError={() => setImgError(true)}
         referrerPolicy="no-referrer"
-        className="aspect-square h-20 w-20 rounded-full border border-[#2C2C2E] bg-[#1C1C1E] object-cover sm:h-24 sm:w-24"
+        className="aspect-square h-20 w-20 rounded-full border border-white/10 bg-[#1C1C1E] object-cover sm:h-24 sm:w-24"
       />
     );
   }
 
   return (
-    <div className="flex aspect-square h-20 w-20 items-center justify-center rounded-full border border-[#2C2C2E] bg-[#1C1C1E] text-lg font-bold tracking-tight text-white sm:h-24 sm:w-24 sm:text-xl">
+    <div className="flex aspect-square h-20 w-20 items-center justify-center rounded-full border border-white/10 bg-[#1C1C1E] text-lg font-bold tracking-tight text-white sm:h-24 sm:w-24 sm:text-xl">
       {member.initials}
     </div>
   );
@@ -85,8 +76,6 @@ export function DetailPage() {
     trendingAnime,
     getAnimeById,
     registerEntries,
-    isInLibrary,
-    toggleLibrary,
     openPlayer,
     isEpisodeWatched,
     toggleEpisodeWatched,
@@ -97,6 +86,7 @@ export function DetailPage() {
   const fallbackAnime = routeAnime ?? getAnimeById(id);
   const [anime, setAnime] = useState<AnimeEntry>(fallbackAnime);
   const [aioMeta, setAioMeta] = useState<AioMetaData | null>(null);
+  const [aioMetaResolved, setAioMetaResolved] = useState(false);
   const [backgroundFailed, setBackgroundFailed] = useState(false);
   const [aioLogoFailed, setAioLogoFailed] = useState(false);
   const [tvdbEpisodes, setTvdbEpisodes] = useState<EpisodeItem[] | null>(null);
@@ -105,26 +95,51 @@ export function DetailPage() {
     fallbackAnime.seasons[0]?.seasonNumber ?? 1
   );
   const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
-  const [heroActionsOpen, setHeroActionsOpen] = useState(false);
-  const [synopsisExpanded, setSynopsisExpanded] = useState(false);
   const [openEpisodeMenu, setOpenEpisodeMenu] = useState<number | null>(null);
+  const [openTrailerMenu, setOpenTrailerMenu] = useState<string | null>(null);
+  const [activeAboutSheet, setActiveAboutSheet] = useState<AboutSheetKind | null>(null);
 
+  useEffect(() => {
+    const closeAllMenus = () => {
+      setSeasonMenuOpen(false);
+      setOpenEpisodeMenu(null);
+      setOpenTrailerMenu(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeAllMenus();
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-detail-menu]')) return;
+      closeAllMenus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousedown', onPointerDown);
+    };
+  }, []);
 
   useEffect(() => {
     const base = routeAnime ?? getAnimeById(id);
     setAnime(base);
     setAioMeta(null);
+    setAioMetaResolved(false);
     setBackgroundFailed(false);
     setAioLogoFailed(false);
     setTvdbEpisodes(null);
     setSelectedSeasonNum(base.seasons[0]?.seasonNumber ?? 1);
     setSeasonMenuOpen(false);
-    setHeroActionsOpen(false);
-    setSynopsisExpanded(false);
     setOpenEpisodeMenu(null);
+    setOpenTrailerMenu(null);
+    setActiveAboutSheet(null);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
 
-    if (!id) return;
+    if (!id) {
+      setAioMetaResolved(true);
+      return;
+    }
 
     const controller = new AbortController();
     let mounted = true;
@@ -165,6 +180,9 @@ export function DetailPage() {
       })
       .catch(() => {
         // Fallback smoothly to AniList / local metadata
+      })
+      .finally(() => {
+        if (mounted) setAioMetaResolved(true);
       });
 
     if (!hasNumericAniListId) {
@@ -191,7 +209,6 @@ export function DetailPage() {
         setAnime(enriched);
         registerEntries([enriched]);
 
-        // Enrich episodes from TVDB v4 when mapped & not a movie
         if (detailed.mediaFormat !== 'MOVIE') {
           try {
             const csvMap = await loadAniListToTvdbMap(controller.signal);
@@ -260,7 +277,6 @@ export function DetailPage() {
         ? tvdbEpisodes
         : currentSeason?.episodes ?? [];
 
-  // Only pad if neither AIO Metadata nor TVDB provided real episodes
   const displayedEpisodes: EpisodeItem[] =
     aioSeasons.length > 0 || anime.mediaFormat === 'MOVIE'
       ? baseEpisodes
@@ -274,33 +290,16 @@ export function DetailPage() {
               title: `Episode ${idx + 1}`,
               duration: template?.duration || '24m',
               description: template?.description || resolvedMedia.description || '',
-              imageUrl: template?.imageUrl || resolvedMedia.heroImageUrl || resolvedMedia.posterUrl,
+              imageUrl:
+                template?.imageUrl ||
+                resolvedMedia.heroImageUrl ||
+                resolvedMedia.posterUrl,
               artTheme: anime.artTheme,
             };
           });
 
-  const inLibrary = isInLibrary(anime.id);
-  const firstEpisodeWatched = isEpisodeWatched(
-    anime.id,
-    currentSeason?.seasonNumber ?? 1,
-    displayedEpisodes[0]?.number ?? 1
-  );
-  const { mainTitle, subtitle } = splitTitleAndSubtitle(
-    resolvedMedia.title,
-    anime.subtitle
-  );
-  const effectiveLogoUrl = resolvedMedia.logoUrl;
-  const displaySubtitle =
-    anime.nativeTitle || subtitle;
-
-  const genreLine = [
-    'Animation',
-    ...anime.genres.filter(
-      (g) => g.toLowerCase() !== 'anime' && g.toLowerCase() !== 'animation'
-    ),
-  ]
-    .slice(0, 3)
-    .join(' • ');
+  const showEpisodesSection =
+    anime.mediaFormat !== 'MOVIE' && displayedEpisodes.length > 0;
 
   const rawDuration =
     anime.episodeDurationMinutes ||
@@ -311,31 +310,35 @@ export function DetailPage() {
 
   const trailers = (anime.trailers ?? []).filter((t) => Boolean(t.url));
 
-  const relatedCards =
-    anime.relatedItems && anime.relatedItems.length > 0
-      ? anime.relatedItems
-      : trendingAnime
-          .filter((item) => item.id !== anime.id)
-          .slice(0, 6)
-          .map((item) => ({
-            id: item.id,
-            title: item.title,
-            nativeTitle: item.nativeTitle || item.subtitle || item.genre,
-            posterUrl: item.posterUrl,
-            genre: item.genre,
-          }));
+  const primaryRelated = anime.relatedItems ?? [];
+  const seenRelatedIds = new Set<string>([anime.id, ...primaryRelated.map((r) => r.id)]);
+  const fallbackRelated = trendingAnime
+    .filter((item) => !seenRelatedIds.has(item.id))
+    .slice(0, Math.max(0, 8 - primaryRelated.length))
+    .map((item) => ({
+      id: item.id,
+      title: item.title,
+      nativeTitle: item.nativeTitle || item.subtitle || item.genre,
+      posterUrl: item.posterUrl,
+      genre: item.genre,
+    }));
+  const relatedCards = [...primaryRelated, ...fallbackRelated];
 
-  const formatBadges = ['HD', 'SUB', 'DUB', 'CC'];
   const effectiveGenres =
     aioMeta?.genres && aioMeta.genres.length > 0 ? aioMeta.genres : anime.genres;
   const aboutGenres = effectiveGenres.map((g) => g.toUpperCase()).join(', ');
   const activeDescription = resolvedMedia.description;
-  const trimmedSynopsis =
-    synopsisExpanded || activeDescription.length <= 240
-      ? activeDescription
-      : `${activeDescription.slice(0, 240).replace(/\s+\S*$/, '')}...`;
-
   const externalSiteLinks = extractExternalSiteLinks(anime.externalLinks);
+
+  const commonSenseData = deriveCommonSenseCardData({
+    rating: anime.rating,
+    genres: effectiveGenres,
+    contentAdvisories: anime.contentAdvisories,
+  });
+  const tomatometerData = deriveTomatometerCardData({
+    averageScore: anime.averageScore,
+    id: anime.id,
+  });
 
   const handleShare = async () => {
     const shareUrl = window.location.href;
@@ -349,450 +352,347 @@ export function DetailPage() {
     }
   };
 
+  const handleBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/');
+    }
+  };
+
+  const handleCopyTrailerUrl = async (url?: string, title?: string) => {
+    if (!url) return;
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url);
+      }
+      showToast(`Copied trailer link${title ? ` for ${title}` : ''}`);
+    } catch {
+      showToast('Trailer link ready');
+    }
+  };
+
   return (
-    <div className="relative min-h-screen bg-black pb-40 text-white">
-      {/* 1. Seamless Full-Bleed Hero Backdrop (meta.background -> meta.poster fallback) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[56vh] min-h-[400px] max-h-[580px] overflow-hidden"
-      >
-        <ArtworkDisplay
-          imageUrl={resolvedMedia.heroImageUrl}
-          alt={resolvedMedia.title}
-          artTheme={anime.artTheme}
-          variant="hero"
-          onError={() => setBackgroundFailed(true)}
-          className="h-full w-full object-cover object-center"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/75 to-black/25" />
-        <div className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black via-black/90 to-transparent" />
-      </div>
+    <div className="relative min-h-screen bg-black pb-16 text-white">
+      {/* 1. Apple TV iOS 26 In-Depth Atmospheric Hero */}
+      <DetailHeroSection
+        anime={anime}
+        resolvedTitle={resolvedMedia.title}
+        resolvedDescription={activeDescription}
+        heroImageUrl={resolvedMedia.heroImageUrl}
+        posterUrl={resolvedMedia.posterUrl}
+        logoUrl={resolvedMedia.logoUrl}
+        aioMetaResolved={aioMetaResolved}
+        runtimeLabel={runtimeLabel}
+        currentSeasonNumber={currentSeason?.seasonNumber ?? 1}
+        firstEpisodeNumber={displayedEpisodes[0]?.number ?? 1}
+        onBackgroundError={() => setBackgroundFailed(true)}
+        onLogoError={() => setAioLogoFailed(true)}
+        onBack={handleBack}
+        onShare={handleShare}
+        onPlay={() =>
+          openPlayer(
+            anime.id,
+            currentSeason?.seasonNumber ?? 1,
+            displayedEpisodes[0]?.number ?? 1
+          )
+        }
+      />
 
-      {/* Floating Glass Top Navigation */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-30 mx-auto flex max-w-7xl items-center justify-between pt-4 pr-4 pl-[72px] sm:pt-5 sm:pr-8 min-[1400px]:pl-8">
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => navigate(-1)}
-          aria-label="Go back"
-          className="pointer-events-auto liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-white"
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </motion.button>
+      {/* Pure Black Lower Content Stack */}
+      <div className="relative z-10 mx-auto max-w-5xl px-5 pt-4 sm:px-8">
+        {/* 2. EPISODE CAROUSEL (Series only, clean Apple TV cards) */}
+        {showEpisodesSection && (
+          <section aria-label="Episodes" className="mt-2 text-left">
+            <div data-detail-menu className="relative inline-block">
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                onClick={() => setSeasonMenuOpen((o) => !o)}
+                aria-expanded={seasonMenuOpen}
+                className="mb-3.5 flex items-center gap-1.5 text-xl font-bold tracking-tight text-white transition-colors hover:text-[#0A84FF] sm:text-2xl"
+              >
+                <span>{currentSeason?.label || 'Season 1'}</span>
+                <ChevronDown className="h-5 w-5 text-white/60" aria-hidden="true" />
+              </motion.button>
 
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={handleShare}
-          aria-label={`Share ${resolvedMedia.title}`}
-          className="pointer-events-auto liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-white"
-        >
-          <Share className="h-4 w-4" />
-        </motion.button>
-      </div>
-
-      {/* Foreground Content */}
-      <div className="relative z-10 mx-auto max-w-7xl px-5 pt-32 sm:px-8 sm:pt-44 lg:pt-52">
-        {/* Hero Poster + Logo/Title + Synopsis + Play + Metadata Row */}
-        <section aria-label={resolvedMedia.title}>
-          <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-end sm:gap-7">
-            <div className="aspect-[2/3] w-28 shrink-0 overflow-hidden rounded-2xl border border-white/15 bg-[#1C1C1E] shadow-2xl sm:w-36 md:w-44">
-              <ArtworkDisplay
-                imageUrl={resolvedMedia.posterUrl}
-                alt={`${resolvedMedia.title} cover art`}
-                title={resolvedMedia.posterUrl ? undefined : resolvedMedia.title}
-                artTheme={anime.artTheme}
-                variant="poster"
-              />
-            </div>
-
-            <div className="min-w-0 flex-1 text-left">
-              <h1 className="sr-only">{resolvedMedia.title}</h1>
-              <HeroTitle
-                title={mainTitle}
-                logoUrl={effectiveLogoUrl}
-                                loading={!aioMeta}
-                align="left"
-                maxHeightClassName="max-h-[84px] sm:max-h-[112px]"
-                textClassName="text-4xl sm:text-5xl md:text-6xl"
-                onLogoError={() => setAioLogoFailed(true)}
-              />
-
-              {displaySubtitle && (
-                <p className="mt-2 max-w-2xl text-left text-sm font-medium tracking-wide text-gray-200 sm:text-base">
-                  {displaySubtitle}
-                </p>
-              )}
-
-              <p className="mt-2 text-left text-xs font-medium text-gray-300 sm:text-sm">
-                {genreLine}
-              </p>
-
-              {activeDescription && (
-                <p className="mt-3 max-w-2xl line-clamp-3 text-left text-sm leading-relaxed text-gray-200">
-                  {activeDescription}
-                </p>
+              {seasonMenuOpen && (
+                <div className="liquid-glass-surface absolute top-10 left-0 z-20 w-44 overflow-hidden rounded-2xl py-1 shadow-2xl">
+                  {availableSeasons.map((season) => (
+                    <button
+                      key={season.seasonNumber}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSeasonNum(season.seasonNumber);
+                        setSeasonMenuOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-semibold transition-colors hover:bg-white/10 ${
+                        season.seasonNumber === currentSeason?.seasonNumber
+                          ? 'text-[#0A84FF]'
+                          : 'text-white'
+                      }`}
+                    >
+                      <span>{season.label}</span>
+                      {season.seasonNumber === currentSeason?.seasonNumber && (
+                        <Check className="h-4 w-4" />
+                      )}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
-          </div>
 
-          {/* Primary Play Pill + WatchListControls (Favorite, Status List, Follow) + More */}
-          <div className="relative mt-6 flex w-full flex-wrap items-center justify-start gap-3">
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.96 }}
-              onClick={() =>
-                openPlayer(
+            <div className="scrollbar-hide -mx-5 flex gap-3 overflow-x-auto px-5 pb-3 sm:-mx-8 sm:px-8">
+              {displayedEpisodes.map((ep) => {
+                const watched = isEpisodeWatched(
                   anime.id,
                   currentSeason?.seasonNumber ?? 1,
-                  displayedEpisodes[0]?.number ?? 1
-                )
-              }
-              className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-white px-8 text-base font-bold tracking-tight text-black shadow-lg sm:flex-none sm:min-w-[260px]"
-            >
-              <Play className="h-4 w-4 fill-current" />
-              <span>Play</span>
-            </motion.button>
+                  ep.number
+                );
+                const menuOpen = openEpisodeMenu === ep.number;
 
-            <WatchListControls animeId={anime.id} animeTitle={resolvedMedia.title} />
-
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => setHeroActionsOpen((prev) => !prev)}
-              aria-expanded={heroActionsOpen}
-              aria-label={`More options for ${anime.title}`}
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/10 bg-[#2C2C2E]/85 text-white backdrop-blur-xl"
-            >
-              <MoreHorizontal className="h-5 w-5" />
-            </motion.button>
-
-            <AnimatePresence>
-              {heroActionsOpen && (
-                <motion.div
-                  initial={{ opacity: 0, y: 6, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
-                  transition={{ duration: 0.16 }}
-                  className="liquid-glass-surface absolute top-14 left-0 z-30 w-52 overflow-hidden rounded-2xl py-1 shadow-2xl sm:left-64"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      toggleLibrary(anime.id, anime.title);
-                      setHeroActionsOpen(false);
-                    }}
-                    className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-semibold text-white transition-colors hover:bg-white/10"
+                return (
+                  <div
+                    key={ep.number}
+                    className="relative w-[260px] shrink-0 sm:w-[310px]"
                   >
-                    <span>{inLibrary ? 'In Library' : 'Add to Library'}</span>
-                    {inLibrary ? (
-                      <Check className="h-4 w-4 text-[#0A84FF]" />
-                    ) : (
-                      <Plus className="h-4 w-4 text-gray-300" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      toggleEpisodeWatched(
-                        anime.id,
-                        currentSeason?.seasonNumber ?? 1,
-                        1
-                      );
-                      setHeroActionsOpen(false);
-                    }}
-                    className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-semibold text-white transition-colors hover:bg-white/10"
-                  >
-                    <span>
-                      {firstEpisodeWatched ? 'Mark E1 Unwatched' : 'Mark E1 Watched'}
-                    </span>
-                    <CheckCircle2
-                      className={`h-4 w-4 ${
-                        firstEpisodeWatched ? 'text-[#0A84FF]' : 'text-gray-400'
-                      }`}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeroActionsOpen(false);
-                      void handleShare();
-                    }}
-                    className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-semibold text-white transition-colors hover:bg-white/10"
-                  >
-                    <span>Share</span>
-                    <Share className="h-4 w-4 text-gray-300" />
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* Metadata Row: Year, Duration, Rating Badges, and Format Badges (HD, SUB, DUB, CC) */}
-          <div
-            aria-label="Metadata and ratings"
-            className="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-left text-xs font-semibold text-gray-200 sm:text-sm"
-          >
-            <span className="tabular-nums text-white">{anime.releaseYear}</span>
-            <span aria-hidden="true" className="text-gray-500">
-              •
-            </span>
-            <span className="tabular-nums text-gray-200">{runtimeLabel}</span>
-            {typeof anime.averageScore === 'number' && (
-              <>
-                <span aria-hidden="true" className="text-gray-500">
-                  •
-                </span>
-                <span className="tabular-nums text-white">
-                  {anime.averageScore}%
-                </span>
-              </>
-            )}
-            <span aria-hidden="true" className="text-gray-500">
-              •
-            </span>
-            <span className="inline-flex items-center rounded border border-white/40 px-1.5 py-0.5 text-[11px] leading-none font-semibold tracking-tight text-gray-200">
-              {anime.rating}
-            </span>
-            {formatBadges.map((badge) => (
-              <span
-                key={badge}
-                className="inline-flex items-center rounded border border-white/30 bg-white/10 px-1.5 py-0.5 text-[10px] leading-none font-bold tracking-wide text-gray-200"
-              >
-                {badge}
-              </span>
-            ))}
-          </div>
-        </section>
-
-        {/* 2. EPISODE CAROUSEL (Season 1) */}
-        <section aria-label="Episodes" className="mt-10 text-left">
-          <div className="relative inline-block">
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.95 }}
-              onClick={() => setSeasonMenuOpen((o) => !o)}
-              aria-expanded={seasonMenuOpen}
-              className="mb-4 flex items-center gap-1.5 text-3xl font-bold tracking-tight text-white transition-colors hover:text-[#0A84FF]"
-            >
-              <span>{currentSeason?.label || 'Season 1'}</span>
-              <ChevronDown className="h-6 w-6 text-gray-400" />
-            </motion.button>
-
-            {seasonMenuOpen && (
-              <div className="liquid-glass-surface absolute top-11 left-0 z-20 w-44 overflow-hidden rounded-2xl py-1 shadow-2xl">
-                {availableSeasons.map((season) => (
-                  <button
-                    key={season.seasonNumber}
-                    type="button"
-                    onClick={() => {
-                      setSelectedSeasonNum(season.seasonNumber);
-                      setSeasonMenuOpen(false);
-                    }}
-                    className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-semibold transition-colors hover:bg-white/10 ${
-                      season.seasonNumber === currentSeason?.seasonNumber
-                        ? 'text-[#0A84FF]'
-                        : 'text-white'
-                    }`}
-                  >
-                    <span>{season.label}</span>
-                    {season.seasonNumber === currentSeason?.seasonNumber && (
-                      <Check className="h-4 w-4" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="scrollbar-hide -mx-5 flex gap-3 overflow-x-auto px-5 pb-3 sm:-mx-8 sm:px-8">
-            {displayedEpisodes.map((ep) => {
-              const watched = isEpisodeWatched(
-                anime.id,
-                currentSeason?.seasonNumber ?? 1,
-                ep.number
-              );
-              const menuOpen = openEpisodeMenu === ep.number;
-
-              return (
-                <div
-                  key={ep.number}
-                  className="relative w-[285px] shrink-0 sm:w-[332px]"
-                >
-                  <motion.div
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.96 }}
-                    className="group relative aspect-video w-full overflow-hidden rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E]"
-                  >
-                    <ArtworkDisplay
-                      imageUrl={
-                        ep.imageUrl ||
-                        resolvedMedia.heroImageUrl ||
-                        resolvedMedia.posterUrl
-                      }
-                      alt={`Episode ${ep.number}: ${ep.title}`}
-                      artTheme={ep.artTheme}
-                      variant="landscape"
-                    />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/95 via-black/55 to-black/30" />
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openPlayer(
-                          anime.id,
-                          currentSeason?.seasonNumber ?? 1,
-                          ep.number
-                        )
-                      }
-                      aria-label={`Play Episode ${ep.number}: ${ep.title}`}
-                      className="absolute inset-0 z-10 flex flex-col justify-between p-4 text-left"
+                    <motion.div
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.97 }}
+                      className="group relative aspect-video w-full overflow-hidden rounded-[18px] bg-[#1C1C1E]"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-300">
-                          EPISODE {ep.number}
-                        </span>
-                        {watched && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#0A84FF]/25 px-2 py-0.5 text-[10px] font-semibold text-[#0A84FF]">
-                            <CheckCircle2 className="h-3 w-3" />
-                            Watched
-                          </span>
-                        )}
-                      </div>
+                      <ArtworkDisplay
+                        imageUrl={
+                          ep.imageUrl ||
+                          resolvedMedia.heroImageUrl ||
+                          resolvedMedia.posterUrl
+                        }
+                        alt={`Episode ${ep.number}: ${ep.title}`}
+                        artTheme={ep.artTheme}
+                        variant="landscape"
+                      />
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/20" />
 
-                      <div>
-                        <h3 className="truncate text-base font-bold tracking-tight text-white">
-                          {ep.title}
-                        </h3>
-                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-gray-300">
-                          {ep.description}
-                        </p>
-
-                        <div className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-white">
-                          <Play className="h-3.5 w-3.5 fill-current" />
-                          <span className="tabular-nums">{ep.duration}</span>
-                        </div>
-                      </div>
-                    </button>
-
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.95 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setOpenEpisodeMenu(menuOpen ? null : ep.number);
-                      }}
-                      aria-label={`Episode ${ep.number} options`}
-                      className="liquid-glass absolute right-3 bottom-3 z-20 flex h-8 w-8 items-center justify-center rounded-full text-white"
-                    >
-                      <MoreHorizontal className="h-4 w-4" />
-                    </motion.button>
-                  </motion.div>
-
-                  {menuOpen && (
-                    <div className="liquid-glass-surface absolute right-3 bottom-12 z-30 w-44 overflow-hidden rounded-xl py-1 shadow-xl">
                       <button
                         type="button"
-                        onClick={() => {
-                          toggleEpisodeWatched(
-                            anime.id,
-                            currentSeason?.seasonNumber ?? 1,
-                            ep.number
-                          );
-                          setOpenEpisodeMenu(null);
-                        }}
-                        className="w-full px-3.5 py-2 text-left text-xs font-semibold text-white hover:bg-white/10"
-                      >
-                        {watched ? 'Mark as Unwatched' : 'Mark as Watched'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenEpisodeMenu(null);
+                        onClick={() =>
                           openPlayer(
                             anime.id,
                             currentSeason?.seasonNumber ?? 1,
                             ep.number
-                          );
-                        }}
-                        className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[#0A84FF] hover:bg-white/10"
+                          )
+                        }
+                        aria-label={`Play Episode ${ep.number}: ${ep.title}`}
+                        className="absolute inset-0 z-10 flex flex-col justify-between p-3.5 text-left"
                       >
-                        Play Episode {ep.number}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold tracking-wider text-white/75 uppercase">
+                            Episode {ep.number}
+                          </span>
+                          {watched && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#0A84FF]/25 px-2 py-0.5 text-[10px] font-semibold text-[#0A84FF]">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Watched
+                            </span>
+                          )}
+                        </div>
 
-        {/* 3. TRAILERS CAROUSEL (only when real trailer URLs exist) */}
+                        <div className="pr-8">
+                          <h3 className="truncate text-sm font-bold tracking-tight text-white">
+                            {ep.title}
+                          </h3>
+                          <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-white/75">
+                            {ep.description}
+                          </p>
+
+                          <div className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-white">
+                            <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                            <span className="tabular-nums">{ep.duration}</span>
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-detail-menu
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenEpisodeMenu(menuOpen ? null : ep.number);
+                        }}
+                        aria-label={`Episode ${ep.number} options`}
+                        className="absolute right-2.5 bottom-2.5 z-20 flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/15"
+                      >
+                        <MoreHorizontal className="h-4 w-4" />
+                      </button>
+                    </motion.div>
+
+                    {menuOpen && (
+                      <div
+                        data-detail-menu
+                        className="liquid-glass-surface absolute right-2 bottom-12 z-30 w-44 overflow-hidden rounded-xl py-1 shadow-xl"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            toggleEpisodeWatched(
+                              anime.id,
+                              currentSeason?.seasonNumber ?? 1,
+                              ep.number
+                            );
+                            setOpenEpisodeMenu(null);
+                          }}
+                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-white hover:bg-white/10"
+                        >
+                          {watched ? 'Mark as Unwatched' : 'Mark as Watched'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenEpisodeMenu(null);
+                            openPlayer(
+                              anime.id,
+                              currentSeason?.seasonNumber ?? 1,
+                              ep.number
+                            );
+                          }}
+                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[#0A84FF] hover:bg-white/10"
+                        >
+                          Play Episode {ep.number}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* 3. TRAILERS CAROUSEL (1-to-1 with Apple TV screenshot) */}
         {trailers.length > 0 && (
-          <section aria-labelledby="heading-trailers" className="mt-12 text-left">
+          <section
+            aria-labelledby="heading-trailers"
+            className={`${showEpisodesSection ? 'mt-9' : 'mt-2'} text-left`}
+          >
             <h2
               id="heading-trailers"
-              className="mb-4 text-3xl font-bold tracking-tight text-white"
+              className="mb-3.5 flex items-center gap-1 text-xl font-bold tracking-tight text-white sm:text-2xl"
             >
-              Trailers
+              <span>Trailers</span>
+              <ChevronRight className="h-5 w-5 text-white/55" aria-hidden="true" />
             </h2>
 
-            <div className="scrollbar-hide -mx-5 flex gap-3 overflow-x-auto px-5 pb-2 sm:-mx-8 sm:px-8">
-              {trailers.map((trailer) => (
-                <motion.a
-                  key={trailer.id}
-                  href={trailer.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.96 }}
-                  className="group relative w-[270px] shrink-0 text-left sm:w-[310px]"
-                >
-                  <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E]">
-                    <ArtworkDisplay
-                      imageUrl={
-                        trailer.thumbnailUrl || anime.heroUrl || anime.posterUrl
-                      }
-                      alt={trailer.title}
-                      artTheme={anime.artTheme}
-                      variant="landscape"
-                    />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
+            <div className="scrollbar-hide -mx-5 flex gap-3.5 overflow-x-auto px-5 pb-2 sm:-mx-8 sm:px-8">
+              {trailers.map((trailer) => {
+                const menuOpen = openTrailerMenu === trailer.id;
+                return (
+                  <div
+                    key={trailer.id}
+                    className="relative w-[240px] shrink-0 text-left sm:w-[292px]"
+                  >
+                    <motion.div
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.97 }}
+                      className="group relative aspect-[16/10] w-full overflow-hidden rounded-[18px] bg-[#1C1C1E]"
+                    >
+                      <a
+                        href={trailer.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Watch ${trailer.title}`}
+                        className="block h-full w-full"
+                      >
+                        <ArtworkDisplay
+                          imageUrl={
+                            trailer.thumbnailUrl ||
+                            resolvedMedia.heroImageUrl ||
+                            resolvedMedia.posterUrl
+                          }
+                          alt={trailer.title}
+                          artTheme={anime.artTheme}
+                          variant="landscape"
+                          className={
+                            trailer.thumbnailUrl?.includes('hqdefault.jpg')
+                              ? 'scale-[1.35]'
+                              : ''
+                          }
+                        />
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
 
-                    <div className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-md border border-white/15 bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-md">
-                      <span>Trailer</span>
-                      <ExternalLink className="h-3 w-3 text-gray-300" />
-                    </div>
+                        <div className="absolute right-10 bottom-3 left-3.5">
+                          <p className="truncate text-sm font-bold tracking-tight text-white">
+                            {trailer.title}
+                          </p>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-white/85">
+                            <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+                            <span>Anime</span>
+                            {trailer.duration && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="tabular-nums">{trailer.duration}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </a>
 
-                    <div className="absolute right-3 bottom-3 left-3 flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-bold tracking-tight text-white">
-                        {trailer.title}
-                      </span>
-                      {trailer.duration && (
-                        <span className="shrink-0 text-xs font-semibold tabular-nums text-gray-300">
-                          {trailer.duration}
-                        </span>
-                      )}
-                    </div>
+                      <button
+                        type="button"
+                        data-detail-menu
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setOpenTrailerMenu(menuOpen ? null : trailer.id);
+                        }}
+                        aria-label={`${trailer.title} options`}
+                        className="absolute right-2.5 bottom-2.5 z-20 flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/15"
+                      >
+                        <MoreHorizontal className="h-4 w-4" />
+                      </button>
+                    </motion.div>
+
+                    {menuOpen && (
+                      <div
+                        data-detail-menu
+                        className="liquid-glass-surface absolute right-2 bottom-12 z-30 w-44 overflow-hidden rounded-xl py-1 shadow-xl"
+                      >
+                        <a
+                          href={trailer.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => setOpenTrailerMenu(null)}
+                          className="block w-full px-3.5 py-2 text-left text-xs font-semibold text-white hover:bg-white/10"
+                        >
+                          Watch Trailer
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenTrailerMenu(null);
+                            void handleCopyTrailerUrl(trailer.url, trailer.title);
+                          }}
+                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[#0A84FF] hover:bg-white/10"
+                        >
+                          Copy Trailer Link
+                        </button>
+                      </div>
+                    )}
                   </div>
-                </motion.a>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
 
         {/* 4. RELATED CAROUSEL */}
         {relatedCards.length > 0 && (
-          <section aria-labelledby="heading-related" className="mt-12 text-left">
+          <section aria-labelledby="heading-related" className="mt-9 text-left">
             <h2
               id="heading-related"
-              className="mb-4 text-3xl font-bold tracking-tight text-white"
+              className="mb-3.5 flex items-center gap-1 text-xl font-bold tracking-tight text-white sm:text-2xl"
             >
-              Related
+              <span>Related</span>
+              <ChevronRight className="h-5 w-5 text-white/55" aria-hidden="true" />
             </h2>
             <div className="scrollbar-hide -mx-5 flex gap-3 overflow-x-auto px-5 pb-2 sm:-mx-8 sm:px-8">
               {relatedCards.map((rel) => (
@@ -800,13 +700,10 @@ export function DetailPage() {
                   key={rel.id}
                   whileHover={{ scale: 1.03 }}
                   whileTap={{ scale: 0.96 }}
-                  className="w-[144px] shrink-0 sm:w-[166px]"
+                  className="w-[114px] shrink-0 sm:w-[152px]"
                 >
-                  <Link
-                    to={`/anime/${rel.id}`}
-                    className="block text-left"
-                  >
-                    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E]">
+                  <Link to={`/anime/${rel.id}`} className="block text-left">
+                    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[14px] bg-[#1C1C1E]">
                       <ArtworkDisplay
                         imageUrl={rel.posterUrl}
                         alt={rel.title}
@@ -815,10 +712,10 @@ export function DetailPage() {
                         variant="poster"
                       />
                     </div>
-                    <p className="mt-2 truncate text-sm font-bold tracking-tight text-white">
+                    <p className="mt-1.5 truncate text-xs font-semibold tracking-tight text-white sm:text-sm">
                       {rel.title}
                     </p>
-                    <p className="truncate text-xs text-gray-400">
+                    <p className="truncate text-[11px] text-white/55 sm:text-xs">
                       {rel.nativeTitle || rel.genre || 'Anime'}
                     </p>
                   </Link>
@@ -830,24 +727,25 @@ export function DetailPage() {
 
         {/* 5. CAST & CREW CAROUSEL */}
         {anime.cast.length > 0 && (
-          <section aria-labelledby="heading-cast" className="mt-12 text-left">
+          <section aria-labelledby="heading-cast" className="mt-9 text-left">
             <h2
               id="heading-cast"
-              className="mb-4 text-3xl font-bold tracking-tight text-white"
+              className="mb-3.5 flex items-center gap-1 text-xl font-bold tracking-tight text-white sm:text-2xl"
             >
-              Cast &amp; Crew
+              <span>Cast &amp; Crew</span>
+              <ChevronRight className="h-5 w-5 text-white/55" aria-hidden="true" />
             </h2>
-            <div className="scrollbar-hide -mx-5 flex gap-3 overflow-x-auto px-5 pb-2 sm:-mx-8 sm:px-8">
+            <div className="scrollbar-hide -mx-5 flex gap-3.5 overflow-x-auto px-5 pb-2 sm:-mx-8 sm:px-8">
               {anime.cast.map((member) => (
                 <div
                   key={member.id}
-                  className="flex w-24 shrink-0 flex-col items-center text-center sm:w-28"
+                  className="flex w-22 shrink-0 flex-col items-center text-center sm:w-26"
                 >
                   <CastAvatar member={member} />
-                  <p className="mt-2.5 w-full truncate text-xs font-bold text-white sm:text-sm">
+                  <p className="mt-2 w-full truncate text-xs font-semibold text-white sm:text-sm">
                     {member.name}
                   </p>
-                  <p className="w-full truncate text-[11px] text-gray-400 sm:text-xs">
+                  <p className="w-full truncate text-[11px] text-white/55 sm:text-xs">
                     {member.character}
                   </p>
                 </div>
@@ -856,191 +754,238 @@ export function DetailPage() {
           </section>
         )}
 
-
-
-        {/* 7. ABOUT SECTION */}
-        <section aria-labelledby="heading-about" className="mt-12 text-left">
+        {/* 6. ABOUT SECTION (Apple TV Synopsis + Common Sense + Tomatometer Cards) */}
+        <section aria-labelledby="heading-about" className="mt-10 text-left">
           <h2
             id="heading-about"
-            className="mb-4 text-3xl font-bold tracking-tight text-white"
+            className="mb-3.5 text-xl font-bold tracking-tight text-white sm:text-2xl"
           >
             About
           </h2>
 
-          <div className="rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E] p-5 sm:p-6">
-            <h3 className="text-lg font-bold tracking-tight text-white">
-              {resolvedMedia.title}
-            </h3>
-            <p className="mt-1 text-xs font-semibold uppercase tracking-wider text-gray-400">
-              {aboutGenres}
-            </p>
-            <p className="mt-3 text-sm leading-relaxed text-gray-200 sm:text-base">
-              <span>{trimmedSynopsis}</span>
-              {activeDescription.length > 240 && (
-                <button
-                  type="button"
-                  onClick={() => setSynopsisExpanded((prev) => !prev)}
-                  aria-expanded={synopsisExpanded}
-                  className="ml-2 inline-flex items-center text-xs font-bold tracking-wide text-white uppercase hover:text-[#0A84FF]"
-                >
-                  {synopsisExpanded ? 'LESS' : 'MORE'}
-                </button>
-              )}
-            </p>
-
-            {(externalSiteLinks.officialUrl || externalSiteLinks.twitterUrl) && (
-              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-white/10 pt-4">
-                {externalSiteLinks.officialUrl && (
-                  <a
-                    href={externalSiteLinks.officialUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0A84FF] hover:underline sm:text-sm"
-                  >
-                    <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Official Site</span>
-                  </a>
-                )}
-                {externalSiteLinks.twitterUrl && externalSiteLinks.twitterHandle && (
-                  <a
-                    href={externalSiteLinks.twitterUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0A84FF] hover:underline sm:text-sm"
-                  >
-                    <XSocialIcon />
-                    <span>{externalSiteLinks.twitterHandle}</span>
-                  </a>
-                )}
+          <div className="scrollbar-hide -mx-5 flex gap-3 overflow-x-auto px-5 pb-2 sm:-mx-8 sm:px-8">
+            {/* Box 1: Synopsis Card */}
+            <button
+              type="button"
+              onClick={() => setActiveAboutSheet('synopsis')}
+              aria-label={`Read full synopsis for ${resolvedMedia.title}`}
+              className="flex min-h-[172px] w-[224px] shrink-0 flex-col justify-between rounded-2xl bg-[#1C1C1E] p-4 text-left transition-colors hover:bg-[#242428] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[260px]"
+            >
+              <div>
+                <h3 className="truncate text-[15px] font-bold tracking-tight text-white">
+                  {resolvedMedia.title}
+                </h3>
+                <p className="mt-0.5 truncate text-[11px] font-bold tracking-wider text-white/50 uppercase">
+                  {aboutGenres}
+                </p>
               </div>
-            )}
+              <div className="relative mt-3">
+                <p className="line-clamp-4 text-[13.5px] leading-[1.32] font-semibold text-white/90">
+                  {activeDescription}
+                </p>
+                <div className="mt-1.5 flex justify-end">
+                  <span className="text-[11px] font-bold tracking-wider text-white/55 uppercase">
+                    MORE
+                  </span>
+                </div>
+              </div>
+            </button>
+
+            {/* Box 2: Common Sense Age & Advisories Card */}
+            <button
+              type="button"
+              onClick={() => setActiveAboutSheet('common-sense')}
+              aria-label={`Open Common Sense age rating ${commonSenseData.ageLabel} details`}
+              className="flex min-h-[172px] w-[176px] shrink-0 flex-col justify-between rounded-2xl bg-[#1C1C1E] p-4 text-left transition-colors hover:bg-[#242428] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[200px]"
+            >
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <AgeCheckIcon className="h-[18px] w-[18px]" />
+                  <span className="text-[19px] leading-none font-extrabold tracking-tight text-white tabular-nums">
+                    {commonSenseData.ageLabel}
+                  </span>
+                </div>
+                <p className="mt-1 truncate text-[11px] font-bold tracking-wider text-white/50 uppercase">
+                  COMMON SENSE
+                </p>
+              </div>
+              <div className="mt-3">
+                <p className="line-clamp-4 text-[13.5px] leading-[1.28] font-bold text-white/90">
+                  {commonSenseData.summary}
+                </p>
+                <div className="mt-1.5 flex justify-end">
+                  <span className="text-[11px] font-bold tracking-wider text-white/55 uppercase">
+                    MORE
+                  </span>
+                </div>
+              </div>
+            </button>
+
+            {/* Box 3: Tomatometer Breakdown Card */}
+            <button
+              type="button"
+              onClick={() => setActiveAboutSheet('tomatometer')}
+              aria-label={`Open Tomatometer ${tomatometerData.scorePercent}% review breakdown`}
+              className="flex min-h-[172px] w-[176px] shrink-0 flex-col justify-between rounded-2xl bg-[#1C1C1E] p-4 text-left transition-colors hover:bg-[#242428] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[200px]"
+            >
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <TomatoScoreIcon className="h-[18px] w-[18px]" />
+                  <span className="text-[19px] leading-none font-extrabold tracking-tight text-white tabular-nums">
+                    {tomatometerData.scorePercent}%
+                  </span>
+                </div>
+                <p className="mt-1 truncate text-[11px] font-bold tracking-wider text-white/50 uppercase">
+                  TOMATOMETER
+                </p>
+              </div>
+
+              <dl className="mt-3 space-y-0.5 text-[13px] font-bold">
+                <div className="flex items-center justify-between">
+                  <dt className="text-white/75">Reviews</dt>
+                  <dd className="text-white tabular-nums">{tomatometerData.reviews}</dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-white/75">Fresh</dt>
+                  <dd className="text-white tabular-nums">{tomatometerData.fresh}</dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-white/75">Rotten</dt>
+                  <dd className="text-white tabular-nums">{tomatometerData.rotten}</dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-white/75">Average</dt>
+                  <dd className="text-white tabular-nums">{tomatometerData.average}</dd>
+                </div>
+              </dl>
+            </button>
           </div>
         </section>
 
-        {/* 8. INFORMATION SECTION (Apple TV Style) */}
-        <section aria-labelledby="heading-information" className="mt-12 text-left">
+        {/* 7. INFORMATION SECTION */}
+        <section aria-labelledby="heading-information" className="mt-10 text-left">
           <h2
             id="heading-information"
-            className="mb-4 text-3xl font-bold tracking-tight text-white"
+            className="mb-3 text-xl font-bold tracking-tight text-white sm:text-2xl"
           >
             Information
           </h2>
 
-          <dl className="divide-y divide-gray-800 border-b border-gray-800">
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+          <dl className="divide-y divide-white/10 border-b border-white/10">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Released
               </dt>
-              <dd className="text-sm text-gray-400">
+              <dd className="text-sm text-white/60">
                 {formatSeasonYear(anime.season, anime.releaseYear)}
               </dd>
             </div>
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Rated
               </dt>
-              <dd className="text-sm text-gray-400">{anime.rating}</dd>
+              <dd className="text-sm text-white/60">{anime.rating}</dd>
             </div>
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Content Advisories
               </dt>
-              <dd className="text-sm text-gray-400">
+              <dd className="text-sm text-white/60">
                 {anime.contentAdvisories?.join(', ') ||
                   deriveContentAdvisories(anime.genres)}
               </dd>
             </div>
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Studio
               </dt>
-              <dd className="text-sm text-gray-400">{anime.studio}</dd>
+              <dd className="text-sm text-white/60">{anime.studio}</dd>
             </div>
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Based on
               </dt>
-              <dd className="text-sm text-gray-400">
+              <dd className="text-sm text-white/60">
                 {formatAniListSource(anime.source)}
               </dd>
             </div>
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Region of Origin
               </dt>
-              <dd className="text-sm text-gray-400">{anime.regionOfOrigin}</dd>
+              <dd className="text-sm text-white/60">{anime.regionOfOrigin}</dd>
             </div>
           </dl>
         </section>
 
-        {/* 9. LANGUAGES SECTION */}
-        <section aria-labelledby="heading-languages" className="mt-12 text-left">
+        {/* 8. LANGUAGES SECTION */}
+        <section aria-labelledby="heading-languages" className="mt-10 text-left">
           <h2
             id="heading-languages"
-            className="mb-4 text-3xl font-bold tracking-tight text-white"
+            className="mb-3 text-xl font-bold tracking-tight text-white sm:text-2xl"
           >
             Languages
           </h2>
 
-          <dl className="divide-y divide-gray-800 border-b border-gray-800">
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+          <dl className="divide-y divide-white/10 border-b border-white/10">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Original Audio
               </dt>
-              <dd className="text-sm text-gray-400">Japanese</dd>
+              <dd className="text-sm text-white/60">Japanese</dd>
             </div>
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Audio
               </dt>
-              <dd className="text-sm text-gray-400">Japanese, English</dd>
+              <dd className="text-sm text-white/60">Japanese, English</dd>
             </div>
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Subtitles
               </dt>
-              <dd className="text-sm text-gray-400">English</dd>
+              <dd className="text-sm text-white/60">English</dd>
             </div>
           </dl>
         </section>
 
-        {/* 10. DETAILS SECTION */}
-        <section aria-labelledby="heading-details" className="mt-12 text-left">
+        {/* 9. DETAILS SECTION */}
+        <section aria-labelledby="heading-details" className="mt-10 text-left">
           <h2
             id="heading-details"
-            className="mb-4 text-3xl font-bold tracking-tight text-white"
+            className="mb-3 text-xl font-bold tracking-tight text-white sm:text-2xl"
           >
             Details
           </h2>
 
-          <dl className="divide-y divide-gray-800 border-b border-gray-800">
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+          <dl className="divide-y divide-white/10 border-b border-white/10">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Format
               </dt>
-              <dd className="text-sm text-gray-400">
+              <dd className="text-sm text-white/60">
                 {formatAniListFormat(anime.rawFormat || anime.mediaFormat)}
               </dd>
             </div>
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Episodes
               </dt>
-              <dd className="text-sm tabular-nums text-gray-400">
+              <dd className="text-sm tabular-nums text-white/60">
                 {anime.totalEpisodes ?? displayedEpisodes.length}
               </dd>
             </div>
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Episode Length
               </dt>
-              <dd className="text-sm text-gray-400">{episodeLengthLabel}</dd>
+              <dd className="text-sm text-white/60">{episodeLengthLabel}</dd>
             </div>
-            <div className="flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8">
+            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Status
               </dt>
-              <dd className="text-sm text-gray-400">
+              <dd className="text-sm text-white/60">
                 {formatAniListStatus(anime.status)}
               </dd>
             </div>
@@ -1048,6 +993,20 @@ export function DetailPage() {
         </section>
       </div>
 
+      {/* Apple TV About Folder / Sheet Modal */}
+      <AboutSheetModal
+        activeSheet={activeAboutSheet}
+        onClose={() => setActiveAboutSheet(null)}
+        title={resolvedMedia.title}
+        genresLabel={aboutGenres}
+        description={activeDescription}
+        ratingLabel={deriveRatingBoxLabel(anime.rating)}
+        commonSense={commonSenseData}
+        tomatometer={tomatometerData}
+        officialUrl={externalSiteLinks.officialUrl}
+        twitterUrl={externalSiteLinks.twitterUrl}
+        twitterHandle={externalSiteLinks.twitterHandle}
+      />
     </div>
   );
 }

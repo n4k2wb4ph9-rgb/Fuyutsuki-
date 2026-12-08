@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -11,6 +11,8 @@ import {
   User,
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
+import { fetchAnimeById } from '../api/anilist';
+import { createFallbackAnimeEntry, type AnimeEntry } from '../data/mockData';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import {
   WATCH_STATUS_LABELS,
@@ -42,6 +44,7 @@ const TABS: Array<{ id: MyLibraryTab; label: string }> = [
 export function MyLibraryPage() {
   const {
     catalogMap,
+    registerEntries,
     watchStatusMap,
     setWatchStatus,
     favoriteIds,
@@ -57,6 +60,67 @@ export function MyLibraryPage() {
   } = useAppState();
 
   const [activeTab, setActiveTab] = useState<MyLibraryTab>('watching');
+  const requestedIdsRef = useRef<Set<string>>(new Set());
+
+  const allTrackedIds = useMemo(() => {
+    const ids = new Set<string>([
+      ...favoriteIds,
+      ...followingIds,
+      ...Object.keys(watchStatusMap),
+      ...watchHistory.map((h) => h.animeId),
+    ]);
+    return Array.from(ids);
+  }, [favoriteIds, followingIds, watchStatusMap, watchHistory]);
+
+  // Hydrate metadata for saved IDs that aren't in the top 50 trending cache yet
+  useEffect(() => {
+    const missingNumericIds = allTrackedIds.filter((id) => {
+      if (catalogMap[id] || requestedIdsRef.current.has(id)) return false;
+      const num = Number(id);
+      return Number.isInteger(num) && num > 0;
+    });
+    if (missingNumericIds.length === 0) return;
+
+    const controller = new AbortController();
+    let mounted = true;
+
+    for (const id of missingNumericIds.slice(0, 12)) {
+      requestedIdsRef.current.add(id);
+      fetchAnimeById(Number(id), controller.signal)
+        .then((entry) => {
+          if (mounted && entry) {
+            registerEntries([entry]);
+          }
+        })
+        .catch(() => {
+          // Allow fallback metadata display if offline or rate-limited
+        });
+    }
+
+    return () => {
+      mounted = false;
+      controller.abort();
+    };
+  }, [allTrackedIds, catalogMap, registerEntries]);
+
+  const resolveEntry = (animeId: string): AnimeEntry => {
+    const cached = catalogMap[animeId];
+    if (cached) return cached;
+    const histMatch = watchHistory.find((h) => h.animeId === animeId);
+    const fallback = createFallbackAnimeEntry(animeId);
+    if (histMatch) {
+      return {
+        ...fallback,
+        title: histMatch.title || `Anime #${animeId}`,
+        posterUrl: histMatch.posterUrl || histMatch.heroUrl,
+        heroUrl: histMatch.heroUrl || histMatch.posterUrl,
+      };
+    }
+    return {
+      ...fallback,
+      title: `Anime #${animeId}`,
+    };
+  };
 
   const getTabCount = (tab: MyLibraryTab): number => {
     if (tab === 'favorites') return favoriteIds.length;
@@ -65,18 +129,17 @@ export function MyLibraryPage() {
     return Object.values(watchStatusMap).filter((s) => s === tab).length;
   };
 
-  const listEntries = (() => {
+  const listEntries: AnimeEntry[] = (() => {
     if (activeTab === 'favorites') {
-      return favoriteIds.map((id) => catalogMap[id]).filter(Boolean);
+      return favoriteIds.map((id) => resolveEntry(id));
     }
     if (activeTab === 'following') {
-      return followingIds.map((id) => catalogMap[id]).filter(Boolean);
+      return followingIds.map((id) => resolveEntry(id));
     }
     if (activeTab === 'history') return [];
     return Object.entries(watchStatusMap)
       .filter(([, status]) => status === activeTab)
-      .map(([id]) => catalogMap[id])
-      .filter(Boolean);
+      .map(([id]) => resolveEntry(id));
   })();
 
   return (
@@ -91,7 +154,7 @@ export function MyLibraryPage() {
               <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
                 My Library
               </h1>
-              <p className="text-xs text-gray-400">
+              <p className="text-xs text-gray-600 dark:text-gray-400">
                 {userProfile.name} · Lists, Favorites, Following &amp; Watch History
               </p>
             </div>
@@ -100,7 +163,7 @@ export function MyLibraryPage() {
           <button
             type="button"
             onClick={() => openSettings('account')}
-            className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold hover:bg-white/10"
+            className="rounded-xl border border-black/15 bg-black/[0.04] px-4 py-2 text-xs font-semibold hover:bg-black/10 dark:border-white/15 dark:bg-white/5 dark:hover:bg-white/10"
           >
             Account Settings
           </button>
@@ -124,14 +187,16 @@ export function MyLibraryPage() {
                 onClick={() => setActiveTab(tab.id)}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
                   active
-                    ? 'bg-white text-black'
-                    : 'liquid-glass text-gray-300 hover:text-white'
+                    ? 'bg-gray-900 text-white dark:bg-white dark:text-black'
+                    : 'liquid-glass text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'
                 }`}
               >
                 <span>{tab.label}</span>
                 <span
                   className={`tabular-nums ${
-                    active ? 'text-black/70' : 'text-gray-400'
+                    active
+                      ? 'text-white/75 dark:text-black/70'
+                      : 'text-gray-500 dark:text-gray-400'
                   }`}
                 >
                   {count}
@@ -154,7 +219,7 @@ export function MyLibraryPage() {
                 <button
                   type="button"
                   onClick={clearWatchHistory}
-                  className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-400 hover:bg-red-500/20"
+                  className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-500 hover:bg-red-500/20 dark:text-red-400"
                 >
                   Clear History
                 </button>
@@ -165,7 +230,7 @@ export function MyLibraryPage() {
               <div className="liquid-glass-surface rounded-3xl p-12 text-center">
                 <History className="mx-auto h-10 w-10 text-gray-500" />
                 <p className="mt-3 text-base font-bold">No Watch History Yet</p>
-                <p className="mt-1 text-sm text-gray-400">
+                <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
                   Play any episode to track your resume point automatically.
                 </p>
               </div>
@@ -173,35 +238,41 @@ export function MyLibraryPage() {
               <div className="space-y-3">
                 {watchHistory.map((item) => {
                   const anime = catalogMap[item.animeId];
-                  if (!anime) return null;
+                  const resolved = anime ?? resolveEntry(item.animeId);
+                  const displayTitle = anime?.title || item.title || resolved.title;
+                  const posterUrl =
+                    anime?.posterUrl || item.posterUrl || item.heroUrl;
+
                   return (
                     <div
                       key={`${item.animeId}-${item.season}-${item.episodeNumber}`}
-                      className="flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-3.5"
+                      className="flex items-center justify-between gap-4 rounded-2xl border border-black/10 bg-black/[0.04] p-3.5 dark:border-white/10 dark:bg-white/[0.04]"
                     >
                       <div className="flex min-w-0 items-center gap-3.5">
                         <Link
-                          to={`/anime/${anime.id}`}
-                          state={{ anime }}
+                          to={`/anime/${item.animeId}`}
+                          state={{ anime: resolved }}
                           className="h-16 w-12 shrink-0 overflow-hidden rounded-xl bg-[#1C1C1E]"
                         >
                           <ArtworkDisplay
-                            imageUrl={anime.posterUrl}
-                            alt={anime.title}
-                            artTheme={anime.artTheme}
+                            imageUrl={posterUrl}
+                            alt={displayTitle}
+                            title={posterUrl ? undefined : displayTitle}
+                            artTheme={resolved.artTheme}
                             variant="poster"
                           />
                         </Link>
                         <div className="min-w-0">
                           <Link
-                            to={`/anime/${anime.id}`}
-                            state={{ anime }}
+                            to={`/anime/${item.animeId}`}
+                            state={{ anime: resolved }}
                             className="block truncate text-sm font-bold hover:underline"
                           >
-                            {anime.title}
+                            {displayTitle}
                           </Link>
-                          <p className="mt-0.5 truncate text-xs text-gray-400">
-                            S{item.season} E{item.episodeNumber} · {item.episodeTitle}
+                          <p className="mt-0.5 truncate text-xs text-gray-600 dark:text-gray-400">
+                            S{item.season} E{item.episodeNumber} ·{' '}
+                            {item.episodeTitle || `Episode ${item.episodeNumber}`}
                           </p>
                           <p className="mt-0.5 text-[11px] text-gray-500">
                             Watched {formatRelativeTime(item.watchedAt)}
@@ -214,13 +285,13 @@ export function MyLibraryPage() {
                           type="button"
                           onClick={() =>
                             openPlayer(
-                              anime.id,
+                              item.animeId,
                               item.season,
                               item.episodeNumber,
                               item.currentTime
                             )
                           }
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-black"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-gray-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200"
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
                           <span>Resume</span>
@@ -234,8 +305,8 @@ export function MyLibraryPage() {
                               item.episodeNumber
                             )
                           }
-                          aria-label={`Remove ${anime.title} S${item.season} E${item.episodeNumber} from History`}
-                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-gray-400 hover:text-red-400"
+                          aria-label={`Remove ${displayTitle} S${item.season} E${item.episodeNumber} from History`}
+                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-black/10 bg-black/[0.04] text-gray-600 hover:text-red-500 dark:border-white/10 dark:bg-white/5 dark:text-gray-400 dark:hover:text-red-400"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -252,13 +323,13 @@ export function MyLibraryPage() {
             <h2 className="mt-4 text-lg font-bold tracking-tight">
               Nothing in {TABS.find((t) => t.id === activeTab)?.label}
             </h2>
-            <p className="mt-1 max-w-sm text-sm text-gray-400">
+            <p className="mt-1 max-w-sm text-sm text-gray-600 dark:text-gray-400">
               Use the Add to List, Heart, or Follow buttons on any anime to organize
               your collection.
             </p>
             <Link
               to="/browse"
-              className="mt-6 rounded-full bg-white px-6 py-2.5 text-sm font-bold text-black"
+              className="mt-6 rounded-full bg-gray-900 px-6 py-2.5 text-sm font-bold text-white dark:bg-white dark:text-black"
             >
               Browse Anime
             </Link>
@@ -269,7 +340,7 @@ export function MyLibraryPage() {
               <motion.div
                 key={`${activeTab}-${item.id}`}
                 whileHover={{ scale: 1.02 }}
-                className="flex flex-col rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E]/60 p-2.5"
+                className="flex flex-col rounded-2xl border border-black/10 bg-black/[0.04] p-2.5 dark:border-[#2C2C2E] dark:bg-[#1C1C1E]/60"
               >
                 <Link
                   to={`/anime/${item.id}`}
@@ -285,10 +356,10 @@ export function MyLibraryPage() {
                       variant="poster"
                     />
                   </div>
-                  <p className="mt-2.5 truncate text-sm font-bold tracking-tight text-white">
+                  <p className="mt-2.5 truncate text-sm font-bold tracking-tight text-gray-900 dark:text-white">
                     {item.title}
                   </p>
-                  <p className="truncate text-xs text-gray-400">
+                  <p className="truncate text-xs text-gray-600 dark:text-gray-400">
                     {item.nativeTitle || `${item.genre} · ${item.rating}`}
                   </p>
                 </Link>
@@ -304,7 +375,7 @@ export function MyLibraryPage() {
                         item.title
                       )
                     }
-                    className="mt-2 h-8 w-full rounded-lg border border-white/10 bg-black/50 px-2 text-xs font-semibold text-white"
+                    className="mt-2 h-8 w-full rounded-lg border border-black/10 bg-white px-2 text-xs font-semibold text-gray-900 dark:border-white/10 dark:bg-black/50 dark:text-white"
                   >
                     {(Object.keys(WATCH_STATUS_LABELS) as WatchStatus[]).map(
                       (statusKey) => (
@@ -321,7 +392,7 @@ export function MyLibraryPage() {
                   <button
                     type="button"
                     onClick={() => openPlayer(item.id, 1, 1)}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-white py-2 text-xs font-bold text-black"
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-gray-900 py-2 text-xs font-bold text-white dark:bg-white dark:text-black"
                   >
                     <Play className="h-3.5 w-3.5 fill-current" />
                     <span>Play</span>

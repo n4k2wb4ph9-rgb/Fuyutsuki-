@@ -6,7 +6,12 @@ import React, {
   useCallback,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ANIME_CATALOG, ALL_ANIME_LIST, type AnimeEntry } from '../data/mockData';
+import {
+  ANIME_CATALOG,
+  ALL_ANIME_LIST,
+  createFallbackAnimeEntry,
+  type AnimeEntry,
+} from '../data/mockData';
 import { fetchTrendingAnime, fetchSimulcasts } from '../api/anilist';
 import {
   CONTINUE_WATCHING_STORAGE_KEY,
@@ -48,6 +53,7 @@ interface AppStateContextValue {
   heroAnime: AnimeEntry[];
   isLoadingTrending: boolean;
   isLiveAniList: boolean;
+  reloadTrending: () => void;
   catalogMap: Record<string, AnimeEntry>;
   registerEntries: (entries: AnimeEntry[]) => void;
   getAnimeById: (id?: string) => AnimeEntry;
@@ -228,6 +234,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const [trendingRefreshKey, setTrendingRefreshKey] = useState<number>(0);
+
+  const reloadTrending = useCallback(() => {
+    setTrendingRefreshKey((k) => k + 1);
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     let mounted = true;
@@ -263,7 +275,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       mounted = false;
       controller.abort();
     };
-  }, [registerEntries]);
+  }, [registerEntries, trendingRefreshKey]);
 
   useEffect(() => writeStorage(STORAGE_KEYS.library, libraryIds), [libraryIds]);
   useEffect(() => writeStorage(STORAGE_KEYS.watchStatus, watchStatusMap), [watchStatusMap]);
@@ -330,7 +342,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     if (id && catalogRef.current[id]) {
       return catalogRef.current[id];
     }
-    return trendingRef.current[0] ?? ANIME_CATALOG['solo-leveling'];
+    return trendingRef.current[0] ?? createFallbackAnimeEntry(id);
   }, []);
 
   const toggleLibrary = useCallback(
@@ -536,6 +548,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         heroAnime,
         isLoadingTrending,
         isLiveAniList,
+        reloadTrending,
         catalogMap,
         registerEntries,
         getAnimeById,

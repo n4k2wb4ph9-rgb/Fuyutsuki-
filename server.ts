@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { fetchAioMeta } from './lib/aioMetadata.ts';
 import {
   getProviderStatuses,
+  isWebtorConfigured,
   resolveStream,
   runProviderDiagnostics,
   StreamResolutionError,
@@ -113,7 +114,15 @@ async function createServer() {
   });
 
   const formatStreamResponse = (stream: StreamResult) => {
-    const proxyActive = isLocalProxyEnabled() && !stream.alreadyProxied;
+    const isP2P =
+      stream.isP2P ||
+      (Boolean(stream.infoHash) && !stream.m3u8Url && !stream.videoUrl);
+    const hasCustomHeaders = Object.keys(stream.headers ?? {}).length > 0;
+    const proxyActive =
+      isLocalProxyEnabled() &&
+      !stream.alreadyProxied &&
+      !isP2P &&
+      (stream.isHls !== false || hasCustomHeaders);
     if (!proxyActive) {
       return {
         ...stream,
@@ -157,6 +166,7 @@ async function createServer() {
     res.json({
       providers: getProviderStatuses(),
       useLocalProxy: isLocalProxyEnabled(),
+      webtorConfigured: isWebtorConfigured(),
     });
   });
 
@@ -194,6 +204,7 @@ async function createServer() {
     const preferDub = rawAudio === 'dub';
     const rawProvider = parseBoundedText(req.query.provider, 30)?.toLowerCase();
     const provider: StreamProviderId =
+      rawProvider === 'animee' ||
       rawProvider === 'acuanime' ||
       rawProvider === 'stremio' ||
       rawProvider === 'torrentio' ||
@@ -245,7 +256,7 @@ async function createServer() {
           message:
             'Stream providers are currently down. Please try again later or select a different episode.',
           code: 'ALL_FAILED',
-          attemptedProviders: ['acuanime', 'stremio'],
+          attemptedProviders: ['animee', 'acuanime', 'stremio', 'torrentio'],
         }).toJSON(),
         providers: getProviderStatuses(),
       });
@@ -301,7 +312,13 @@ async function createServer() {
         return;
       }
 
-      const vttText = await upstreamRes.text();
+      const rawText = await upstreamRes.text();
+      const trimmed = rawText.replace(/^\uFEFF/, '').trimStart();
+      const vttText = /^WEBVTT\b/i.test(trimmed)
+        ? rawText
+        : `WEBVTT\n\n${trimmed
+            .replace(/\r\n/g, '\n')
+            .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')}`;
       res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -631,6 +648,9 @@ async function createServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
+    app.use('/api', (_req: Request, res: Response) => {
+      res.status(404).json({ ok: false, error: 'API route not found' });
+    });
     app.use(express.static(distDir, { index: false }));
     app.get('*', (_req: Request, res: Response) => {
       const indexPath = path.join(distDir, 'index.html');

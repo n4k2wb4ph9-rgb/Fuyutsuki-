@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search as SearchIcon, SlidersHorizontal, X } from 'lucide-react';
+import { Search as SearchIcon, SlidersHorizontal, X, Tv } from 'lucide-react';
 import { browseAniListAnime } from '../api/anilist';
 import type { AnimeEntry } from '../data/mockData';
 import { useAppState } from '../context/AppStateContext';
@@ -14,7 +14,7 @@ import { ArtworkDisplay } from '../components/ArtworkDisplay';
 
 export function BrowsePage() {
   const [searchParams] = useSearchParams();
-  const { trendingAnime, registerEntries, settings } = useAppState();
+  const { trendingAnime, registerEntries, settings, setProfileOpen } = useAppState();
 
   const [query, setQuery] = useState(searchParams.get('q') || '');
   const [selectedGenre, setSelectedGenre] = useState(
@@ -27,6 +27,28 @@ export function BrowsePage() {
 
   const [apiResults, setApiResults] = useState<AnimeEntry[] | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const filterPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        filterPopoverRef.current &&
+        !filterPopoverRef.current.contains(e.target as Node)
+      ) {
+        setFiltersOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFiltersOpen(false);
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [filtersOpen]);
 
   useEffect(() => {
     const qParam = searchParams.get('q');
@@ -47,7 +69,7 @@ export function BrowsePage() {
             format: formatFilter !== 'ALL' ? formatFilter : undefined,
             status: statusFilter !== 'ALL' ? statusFilter : undefined,
             sort: sortBy,
-            perPage: 24,
+            perPage: 28,
           },
           controller.signal
         );
@@ -107,49 +129,62 @@ export function BrowsePage() {
     : ANIKURA_GENRES;
 
   return (
-    <div className="min-h-screen pb-16">
-      <header className="mx-auto max-w-7xl pt-5 pr-5 pb-4 pl-[72px] sm:pt-6 sm:pr-8 min-[1400px]:pl-8">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Browse</h1>
+    <div className="min-h-screen bg-black pb-28 text-white">
+      {/* Top Header matching Screenshot 1-to-1 */}
+      <header className="sticky top-0 z-30 bg-black/95 px-5 pt-5 pb-4 backdrop-blur-2xl sm:px-8 sm:pt-6">
+        <div className="flex items-center gap-4">
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => setProfileOpen(true)}
+            aria-label="Open profile or menu"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#1C1C1E] text-white ring-1 ring-white/20 shadow-lg"
+          >
+            <Tv className="h-5 w-5 text-white" />
+          </motion.button>
+          <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl">Browse</h1>
+        </div>
 
-          <div className="relative flex w-full items-center gap-2 sm:w-auto">
-            <div className="relative flex-1 sm:w-72">
-              <SearchIcon
-                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-gray-400"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search titles..."
-                aria-label="Search anime titles"
-                className="liquid-glass h-10 w-full rounded-xl pr-8 pl-10 text-sm font-medium placeholder-gray-400 focus:border-[#0A84FF] focus:outline-none"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  aria-label="Clear search"
-                  className="absolute top-1/2 right-2.5 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full bg-white/15"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-            </div>
+        <div className="mt-4 flex items-center gap-3">
+          <div className="relative flex-1">
+            <SearchIcon
+              className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-white/40"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search titles..."
+              aria-label="Search anime titles"
+              className="h-12 w-full rounded-2xl bg-[#1C1C1E] pr-9 pl-11 text-base font-medium text-white placeholder-white/40 shadow-inner ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-[#0A84FF]"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-3 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-white/20 text-white hover:bg-white/30"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
 
+          <div ref={filterPopoverRef} className="relative">
             <button
               type="button"
               onClick={() => setFiltersOpen((o) => !o)}
               aria-expanded={filtersOpen}
               aria-label="Toggle browse filters"
-              className={`liquid-glass flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${
+              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#1C1C1E] transition-colors ring-1 ring-white/10 ${
                 filtersOpen || formatFilter !== 'ALL' || statusFilter !== 'ALL'
-                  ? 'border-[#0A84FF] text-[#0A84FF]'
-                  : 'text-gray-300 hover:text-white'
+                  ? 'bg-[#0A84FF] text-white ring-[#0A84FF]'
+                  : 'text-white/80 hover:text-white'
               }`}
             >
-              <SlidersHorizontal className="h-4 w-4" />
+              <SlidersHorizontal className="h-5 w-5" />
             </button>
 
             <AnimatePresence>
@@ -158,12 +193,12 @@ export function BrowsePage() {
                   initial={{ opacity: 0, y: 6, scale: 0.97 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 6, scale: 0.97 }}
-                  className="liquid-glass-surface absolute top-12 right-0 z-30 w-64 space-y-3 rounded-2xl p-4 shadow-2xl"
+                  className="absolute top-14 right-0 z-40 w-64 space-y-3 rounded-2xl bg-[#1C1C1E] p-4 shadow-2xl ring-1 ring-white/15"
                 >
                   <div>
                     <label
                       htmlFor="browse-format-select"
-                      className="block text-[11px] font-bold uppercase tracking-wider text-gray-400"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-white/50"
                     >
                       Format
                     </label>
@@ -171,7 +206,7 @@ export function BrowsePage() {
                       id="browse-format-select"
                       value={formatFilter}
                       onChange={(e) => setFormatFilter(e.target.value)}
-                      className="mt-1 h-9 w-full rounded-xl border border-white/10 bg-black/50 px-2.5 text-xs font-semibold text-white"
+                      className="mt-1 h-10 w-full rounded-xl bg-black/60 px-3 text-xs font-semibold text-white ring-1 ring-white/10 focus:outline-none"
                     >
                       <option value="ALL">All Formats</option>
                       <option value="TV">TV Series</option>
@@ -185,7 +220,7 @@ export function BrowsePage() {
                   <div>
                     <label
                       htmlFor="browse-status-select"
-                      className="block text-[11px] font-bold uppercase tracking-wider text-gray-400"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-white/50"
                     >
                       Status
                     </label>
@@ -193,7 +228,7 @@ export function BrowsePage() {
                       id="browse-status-select"
                       value={statusFilter}
                       onChange={(e) => setStatusFilter(e.target.value)}
-                      className="mt-1 h-9 w-full rounded-xl border border-white/10 bg-black/50 px-2.5 text-xs font-semibold text-white"
+                      className="mt-1 h-10 w-full rounded-xl bg-black/60 px-3 text-xs font-semibold text-white ring-1 ring-white/10 focus:outline-none"
                     >
                       <option value="ALL">Any Status</option>
                       <option value="RELEASING">Airing</option>
@@ -205,7 +240,7 @@ export function BrowsePage() {
                   <div>
                     <label
                       htmlFor="browse-sort-select"
-                      className="block text-[11px] font-bold uppercase tracking-wider text-gray-400"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-white/50"
                     >
                       Sort By
                     </label>
@@ -213,7 +248,7 @@ export function BrowsePage() {
                       id="browse-sort-select"
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value as BrowseSortOption)}
-                      className="mt-1 h-9 w-full rounded-xl border border-white/10 bg-black/50 px-2.5 text-xs font-semibold text-white"
+                      className="mt-1 h-10 w-full rounded-xl bg-black/60 px-3 text-xs font-semibold text-white ring-1 ring-white/10 focus:outline-none"
                     >
                       <option value="POPULARITY">Most Popular</option>
                       <option value="SCORE">Highest Rated</option>
@@ -227,7 +262,7 @@ export function BrowsePage() {
           </div>
         </div>
 
-        {/* Horizontal Genre Chips */}
+        {/* Horizontal Genre Pills matching Screenshot */}
         <div className="scrollbar-hide mt-4 flex items-center gap-2 overflow-x-auto pb-1">
           {availableGenres.map((genre) => {
             const active = selectedGenre === genre;
@@ -236,10 +271,10 @@ export function BrowsePage() {
                 key={genre}
                 type="button"
                 onClick={() => setSelectedGenre(genre)}
-                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition-all ${
                   active
-                    ? 'bg-white text-black'
-                    : 'liquid-glass text-gray-300 hover:text-white'
+                    ? 'bg-white text-black font-bold shadow-md'
+                    : 'bg-[#1C1C1E] text-white/80 hover:text-white ring-1 ring-white/10'
                 }`}
               >
                 {genre}
@@ -249,7 +284,8 @@ export function BrowsePage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-5 sm:px-8">
+      {/* Grid matching Screenshot: 2-column vertical poster grid with titles and subtitles */}
+      <main className="mx-auto max-w-7xl px-5 pt-4 sm:px-8">
         {isLoading && !apiResults ? (
           <div className="mt-2 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {Array.from({ length: 12 }).map((_, i) => (
@@ -260,20 +296,14 @@ export function BrowsePage() {
             ))}
           </div>
         ) : displayedResults.length === 0 ? (
-          <div className="liquid-glass-surface mt-6 rounded-3xl p-10 text-center">
-            <p className="text-base font-bold">No Results Found</p>
-            <p className="mt-1 text-sm text-gray-400">
+          <div className="mt-6 rounded-3xl bg-[#1C1C1E] p-10 text-center ring-1 ring-white/10">
+            <p className="text-base font-bold text-white">No Results Found</p>
+            <p className="mt-1 text-sm text-white/50">
               Try clearing a genre or format filter, or search for another title.
             </p>
           </div>
         ) : (
-          <div
-            className={`mt-2 grid gap-4 ${
-              settings.compactCards
-                ? 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7'
-                : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6'
-            }`}
-          >
+          <div className="mt-2 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {displayedResults.map((item) => (
               <motion.div
                 key={item.id}
@@ -283,22 +313,23 @@ export function BrowsePage() {
                 <Link
                   to={`/anime/${item.id}`}
                   state={{ anime: item }}
-                  className="block"
+                  className="group block"
                 >
-                  <div className="aspect-[2/3] w-full overflow-hidden rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E]">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/15 bg-[#1C1C1E] shadow-xl">
                     <ArtworkDisplay
                       imageUrl={item.posterUrl}
                       alt={item.title}
                       title={item.posterUrl ? undefined : item.title}
                       artTheme={item.artTheme}
                       variant="poster"
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                     />
                   </div>
-                  <p className="mt-2 truncate text-sm font-bold tracking-tight">
+                  <p className="mt-2 truncate text-base font-bold tracking-tight text-white group-hover:text-[#0A84FF]">
                     {item.title}
                   </p>
-                  <p className="truncate text-xs text-gray-400">
-                    {item.nativeTitle || `${item.genre} · ${item.releaseYear}`}
+                  <p className="truncate text-xs font-semibold text-white/50">
+                    {item.nativeTitle || `${item.genre} · ${item.releaseYear || '2025'}`}
                   </p>
                 </Link>
               </motion.div>

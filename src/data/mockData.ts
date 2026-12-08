@@ -96,3 +96,39 @@ export interface AnimeEntry {
 export const ANIME_CATALOG: Record<string, AnimeEntry> = {};
 
 export const ALL_ANIME_LIST: AnimeEntry[] = Object.values(ANIME_CATALOG);
+
+export function createFallbackAnimeEntry(id: string = 'unknown'): AnimeEntry {
+  return {
+    id: id || 'unknown',
+    title: 'Loading Title...',
+    genre: 'Anime',
+    genres: ['Anime'],
+    categoryLabel: 'Series',
+    releaseYear: '2026',
+    rating: 'TV-14',
+    studio: 'Unknown Studio',
+    regionOfOrigin: 'Japan',
+    badges: ['HD', 'SUB'],
+    synopsis: 'Loading anime details and episode metadata.',
+    artTheme: {
+      from: '#0f172a',
+      via: '#1e1b4b',
+      to: '#09090b',
+      accent: '#0A84FF',
+      motif: 'aurora',
+    },
+    seasons: [
+      {
+        seasonNumber: 1,
+        label: 'Season 1',
+        episodes: [],
+      },
+    ],
+    relatedIds: [],
+    cast: [],
+  };
+}
+
+export const catalog = ANIME_CATALOG;
+
+export default catalog;

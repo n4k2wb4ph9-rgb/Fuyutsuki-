@@ -48,7 +48,7 @@ export function HeroTitle({
               ? { aspectRatio: String(logoAspectRatio) }
               : undefined
           }
-          className={`${maxHeightClassName} w-auto max-w-[82%] object-contain drop-shadow-[0_6px_28px_rgba(0,0,0,0.95)] transition-opacity duration-200 ${
+          className={`${maxHeightClassName} w-auto max-w-[82%] border-0 bg-transparent object-contain transition-opacity duration-200 ${
             align === 'center' ? 'mx-auto' : 'mr-auto'
           }`}
         />

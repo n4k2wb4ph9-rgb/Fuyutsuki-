@@ -29,6 +29,8 @@ import {
   buildProxiedSubtitleUrl,
   choosePlaybackPlan,
   hasValidStreamUrl,
+  isP2PStream,
+  P2P_STREAM_UNSUPPORTED_MESSAGE,
   resolveStreamClient,
   STREAM_PROVIDER_OPTIONS,
   STREAM_PROVIDERS_DOWN_MESSAGE,
@@ -158,6 +160,10 @@ export function AppleTVPlayer({
   const skippedSegmentsRef = useRef<Set<string>>(new Set());
   const autoSkipEnabledRef = useRef(autoSkipIntro);
   autoSkipEnabledRef.current = autoSkipIntro;
+  const subtitlesEnabledRef = useRef(subtitlesEnabled);
+  subtitlesEnabledRef.current = subtitlesEnabled;
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
 
   const [isLoadingStream, setIsLoadingStream] = useState(true);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -219,15 +225,23 @@ export function AppleTVPlayer({
     };
   }, [malId, anilistId, episodeNumber]);
 
-  // Reset skipFirst and initial resume state when switching anime, episode, or manual provider
+  // Reset initial resume state only when switching anime or episode
   useEffect(() => {
     setSkipFirstAttempt(false);
     initialTimeRef.current = initialTime;
     hasAppliedInitialSeekRef.current = false;
     lastReportedTimeRef.current = -1;
-    skippedSegmentsRef.current = new Set();
-    setSkipIntervals([]);
-  }, [kitsuId, anilistId, malId, episodeNumber, audioMode, provider, initialTime]);
+  }, [kitsuId, anilistId, malId, episodeNumber, initialTime]);
+
+  // Preserve current playback position when toggling SUB/DUB or switching provider mid-episode
+  useEffect(() => {
+    setSkipFirstAttempt(false);
+    const liveTime = videoRef.current?.currentTime ?? 0;
+    if (liveTime >= 1) {
+      initialTimeRef.current = liveTime;
+      hasAppliedInitialSeekRef.current = false;
+    }
+  }, [audioMode, provider]);
 
   const showControlsTemporarily = useCallback(() => {
     setControlsVisible(true);
@@ -282,15 +296,39 @@ export function AppleTVPlayer({
     )
       .then((response) => {
         if (controller.signal.aborted) return;
+        if (response.ok && isP2PStream(response.stream)) {
+          setStream(null);
+          setNativeVideoUrl(undefined);
+          setResolutionError({
+            name: 'StreamResolutionError',
+            code: 'P2P_STREAM_UNSUPPORTED',
+            message: P2P_STREAM_UNSUPPORTED_MESSAGE,
+            attemptedProviders: [response.stream.providerId],
+            canRetrySkipFirst: false,
+            details: response.stream.infoHash
+              ? { infoHash: response.stream.infoHash }
+              : {},
+          });
+          setProviderStatuses(response.stream.providers ?? []);
+          onNotifyRef.current?.(P2P_STREAM_UNSUPPORTED_MESSAGE);
+          return;
+        }
+        const isBridgedWebtor =
+          response.ok &&
+          response.stream.isP2P === false &&
+          (response.stream.providerId === 'torrentio' ||
+            Boolean(response.stream.webtorResourceId));
         if (
           response.ok &&
-          (hasValidStreamUrl(response.stream.m3u8Url) ||
-            hasValidStreamUrl(response.stream.videoUrl))
+          (hasValidStreamUrl(response.stream.m3u8Url, { allowAnyHttp: isBridgedWebtor }) ||
+            hasValidStreamUrl(response.stream.videoUrl, { allowAnyHttp: isBridgedWebtor }))
         ) {
           const englishCount = filterEnglishSubtitles(response.stream.subtitles).length;
           setStream(response.stream);
           setProviderStatuses(response.stream.providers ?? []);
-          setSelectedSubtitleIdx(subtitlesEnabled && englishCount > 0 ? 0 : -1);
+          setSelectedSubtitleIdx(
+            subtitlesEnabledRef.current && englishCount > 0 ? 0 : -1
+          );
         } else if (response.ok) {
           setResolutionError({
             name: 'StreamResolutionError',
@@ -304,6 +342,9 @@ export function AppleTVPlayer({
         } else {
           setResolutionError(response.error);
           setProviderStatuses(response.providers);
+          if (response.error.code === 'P2P_STREAM_UNSUPPORTED') {
+            onNotifyRef.current?.(response.error.message);
+          }
         }
       })
       .catch(() => {
@@ -335,13 +376,15 @@ export function AppleTVPlayer({
     provider,
     skipFirstAttempt,
     retryNonce,
-    subtitlesEnabled,
   ]);
 
   // Attach Safari native <video> for /play/ links or HLS.js + /api/proxy on non-Safari browsers
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !stream) return;
+    if (!video || !stream || isP2PStream(stream)) {
+      setNativeVideoUrl(undefined);
+      return;
+    }
 
     if (hlsRef.current) {
       hlsRef.current.destroy();
@@ -861,16 +904,19 @@ export function AppleTVPlayer({
     const rawSubs = stream?.subtitles;
     if (!stream || !Array.isArray(rawSubs) || rawSubs.length === 0) return [];
     const useLocal = stream.useLocalProxy !== false && !stream.alreadyProxied;
-    return filterEnglishSubtitles(rawSubs)
-      .filter((sub) => sub.format === 'vtt' || !sub.format)
-      .map((sub, idx) => ({
-        ...sub,
-        id: sub.id ?? `sub-${idx}`,
-        idx,
-        url: buildProxiedSubtitleUrl(sub.url, stream.headers, useLocal),
-        lang: 'English',
-        label: 'English',
-      }));
+    const filtered = filterEnglishSubtitles(rawSubs).filter(
+      (sub) => sub.format === 'vtt' || sub.format === 'srt' || !sub.format
+    );
+    return filtered.map((sub, idx) => ({
+      ...sub,
+      id: sub.id ?? `sub-${idx}`,
+      idx,
+      url: buildProxiedSubtitleUrl(sub.url, stream.headers, useLocal),
+      lang: sub.lang || 'English',
+      label:
+        sub.label ||
+        (filtered.length > 1 ? `English ${idx + 1}` : 'English'),
+    }));
   }, [stream]);
 
   return (
@@ -882,7 +928,7 @@ export function AppleTVPlayer({
           setControlsVisible(false);
         }
       }}
-      className={`group relative overflow-hidden bg-black text-white select-none ${
+      className={`player-dark-scope group relative overflow-hidden bg-black text-white select-none ${
         variant === 'fullscreen'
           ? 'h-full w-full'
           : 'aspect-video w-full rounded-3xl border border-white/10 shadow-2xl'
@@ -1142,7 +1188,9 @@ export function AppleTVPlayer({
               <AlertCircle className="h-5 w-5" />
             </div>
             <h2 className="text-base font-semibold tracking-tight text-white">
-              Playback unavailable
+              {resolutionError.code === 'P2P_STREAM_UNSUPPORTED'
+                ? 'P2P Stream Detected'
+                : 'Playback unavailable'}
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-white/70">
               {resolutionError.message}
@@ -1173,30 +1221,36 @@ export function AppleTVPlayer({
                   Manual Source Switcher
                 </p>
                 <div className="flex flex-wrap justify-center gap-1.5">
-                  {(['acuanime', 'stremio', 'fallback'] as const).map((pid) => {
-                    const statusItem = providerStatuses.find((s) => s.id === pid);
-                    const label =
-                      pid === 'acuanime'
-                        ? 'AcuAnime'
-                        : pid === 'stremio'
-                        ? 'PenguPlay'
-                        : 'Fallback HLS';
-                    return (
-                      <button
-                        key={pid}
-                        type="button"
-                        onClick={() => selectManualProvider(pid)}
-                        className={`min-h-[36px] rounded-lg px-3 py-1 text-[11px] font-semibold transition-colors ${
-                          provider === pid
-                            ? 'bg-[#0A84FF] text-white'
-                            : 'bg-white/10 text-white/80 hover:bg-white/20'
-                        }`}
-                      >
-                        {label}
-                        {statusItem && !statusItem.configured ? ' (Unset)' : ''}
-                      </button>
-                    );
-                  })}
+                  {(['animee', 'acuanime', 'stremio', 'torrentio', 'fallback'] as const).map(
+                    (pid) => {
+                      const statusItem = providerStatuses.find((s) => s.id === pid);
+                      const label =
+                        pid === 'animee'
+                          ? 'Animee'
+                          : pid === 'acuanime'
+                          ? 'AcuAnime'
+                          : pid === 'stremio'
+                          ? 'PenguPlay'
+                          : pid === 'torrentio'
+                          ? 'Torrentio'
+                          : 'Fallback HLS';
+                      return (
+                        <button
+                          key={pid}
+                          type="button"
+                          onClick={() => selectManualProvider(pid)}
+                          className={`min-h-[36px] rounded-lg px-3 py-1 text-[11px] font-semibold transition-colors ${
+                            provider === pid
+                              ? 'bg-[#0A84FF] text-white'
+                              : 'bg-white/10 text-white/80 hover:bg-white/20'
+                          }`}
+                        >
+                          {label}
+                          {statusItem && !statusItem.configured ? ' (Unset)' : ''}
+                        </button>
+                      );
+                    }
+                  )}
                 </div>
               </div>
             )}
@@ -1294,11 +1348,7 @@ export function AppleTVPlayer({
                     }}
                     className="flex min-h-[40px] w-full items-center justify-between rounded-xl px-2.5 text-left font-medium hover:bg-white/10"
                   >
-                    <span className="truncate">
-                      {proxiedSubtitles.length > 1
-                        ? `English ${track.idx + 1}`
-                        : 'English'}
-                    </span>
+                    <span className="truncate">{track.label}</span>
                     {selectedSubtitleIdx === track.idx && (
                       <Check className="h-3.5 w-3.5 text-[#0A84FF]" />
                     )}

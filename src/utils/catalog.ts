@@ -816,3 +816,43 @@ export function formatRelativeTime(timestampMs: number, nowMs: number = Date.now
   if (diffDays === 1) return '1 day ago';
   return `${diffDays} days ago`;
 }
+
+export const catalog = {
+  filterAnimeCatalog,
+  toggleLibraryId,
+  formatEpisodeMeta,
+  getNextHeroIndex,
+  filterHeroBannerItems,
+  clampProgress,
+  stripHtmlTags,
+  splitTitleAndSubtitle,
+  formatRuntimeLabel,
+  formatAppleInformationRuntime,
+  parseAniListToTvdbCsv,
+  formatSeasonYear,
+  formatAniListSource,
+  formatAniListStatus,
+  formatAniListFormat,
+  deriveContentAdvisories,
+  extractExternalSiteLinks,
+  WATCH_STATUS_LABELS,
+  ANIKURA_GENRES,
+  setAnimeWatchStatus,
+  CONTINUE_WATCHING_STORAGE_KEY,
+  formatResumeClock,
+  normalizeWatchHistoryRecord,
+  normalizeWatchHistoryList,
+  upsertWatchHistory,
+  removeWatchHistoryEntry,
+  getContinueWatchingItems,
+  getSavedResumeTime,
+  formatContinueWatchingMeta,
+  filterAndSortBrowseAnime,
+  formatScheduleCountdown,
+  formatScheduleClock,
+  getScheduleDayKey,
+  pickRandomCatalogId,
+  formatRelativeTime,
+};
+
+export default catalog;

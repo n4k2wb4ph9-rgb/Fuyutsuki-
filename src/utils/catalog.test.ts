@@ -319,3 +319,24 @@ test('pickRandomCatalogId avoids excluded item and formatRelativeTime renders re
   assert.equal(formatRelativeTime(0, 3 * 3600_000), '3h ago');
 });
 
+test('catalog exports both named catalog and default catalog object', async () => {
+  const mod = await import('./catalog');
+  assert.equal(typeof mod.catalog.formatSeasonYear, 'function');
+  assert.equal(mod.default, mod.catalog);
+});
+
+test('createFallbackAnimeEntry returns safe defaults for uncached IDs', async () => {
+  const { createFallbackAnimeEntry, ANIME_CATALOG, catalog } = await import(
+    '../data/mockData'
+  );
+  const entry = createFallbackAnimeEntry('151807');
+  assert.equal(entry.id, '151807');
+  assert.ok(Array.isArray(entry.seasons) && entry.seasons.length === 1);
+  assert.ok(Array.isArray(entry.genres) && entry.genres.length > 0);
+  assert.ok(Array.isArray(entry.cast));
+  assert.ok(Array.isArray(entry.relatedIds));
+  assert.equal(typeof entry.artTheme?.motif, 'string');
+  assert.equal(catalog, ANIME_CATALOG);
+});
+
+

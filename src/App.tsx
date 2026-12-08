@@ -24,6 +24,8 @@ import { WatchPage } from './pages/WatchPage';
 import { RandomPage } from './pages/RandomPage';
 import { AppleTvPage } from './pages/AppleTvPage';
 import { MoviesPage } from './pages/MoviesPage';
+import { CategoryListPage } from './pages/CategoryListPage';
+import { SearchPage } from './pages/SearchPage';
 
 function ToastBanner() {
   const { toastMessage } = useAppState();
@@ -40,7 +42,7 @@ function ToastBanner() {
           aria-live="polite"
           className="pointer-events-none fixed inset-x-0 top-5 z-50 flex justify-center px-4"
         >
-          <div className="liquid-glass-surface rounded-full px-5 py-2.5 text-xs font-semibold tracking-tight text-white shadow-2xl">
+          <div className="liquid-glass-surface rounded-full px-5 py-2.5 text-xs font-semibold tracking-tight shadow-2xl">
             {toastMessage}
           </div>
         </motion.div>
@@ -146,6 +148,14 @@ function AnimatedRoutes() {
           }
         />
         <Route
+          path="/title/:id"
+          element={
+            <PageTransition>
+              <DetailPage />
+            </PageTransition>
+          }
+        />
+        <Route
           path="/tv"
           element={
             <PageTransition>
@@ -162,10 +172,18 @@ function AnimatedRoutes() {
           }
         />
         <Route
+          path="/category"
+          element={
+            <PageTransition>
+              <CategoryListPage />
+            </PageTransition>
+          }
+        />
+        <Route
           path="/search"
           element={
             <PageTransition>
-              <BrowsePage />
+              <SearchPage />
             </PageTransition>
           }
         />

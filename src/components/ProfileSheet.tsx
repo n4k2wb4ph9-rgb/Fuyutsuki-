@@ -49,7 +49,7 @@ export function ProfileSheet() {
             aria-modal="true"
             aria-label="Local Profile"
             onClick={(e) => e.stopPropagation()}
-            className="liquid-glass-surface w-full max-w-md rounded-3xl p-6 text-white shadow-2xl"
+            className="liquid-glass-surface w-full max-w-md rounded-3xl p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3.5">
@@ -57,10 +57,10 @@ export function ProfileSheet() {
                   {userProfile.name.slice(0, 2).toUpperCase()}
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold tracking-tight text-white">
+                  <h2 className="text-lg font-bold tracking-tight">
                     {userProfile.name}
                   </h2>
-                  <p className="text-xs text-gray-400">
+                  <p className="text-xs text-gray-600 dark:text-gray-400">
                     Saved locally on this device
                   </p>
                 </div>
@@ -69,37 +69,37 @@ export function ProfileSheet() {
                 type="button"
                 onClick={() => setProfileOpen(false)}
                 aria-label="Close profile modal"
-                className="liquid-glass flex h-10 w-10 items-center justify-center rounded-full text-gray-300 transition-colors hover:text-white"
+                className="liquid-glass flex h-10 w-10 items-center justify-center rounded-full opacity-80 transition-opacity hover:opacity-100"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="mt-6 grid grid-cols-3 gap-2.5">
-              <div className="rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E]/80 p-3.5">
-                <div className="flex items-center gap-1.5 text-[11px] text-gray-400">
+              <div className="rounded-2xl border border-black/10 bg-black/[0.04] p-3.5 dark:border-[#2C2C2E] dark:bg-[#1C1C1E]/80">
+                <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
                   <Layers className="h-3.5 w-3.5 text-[#0A84FF]" />
                   <span>Library</span>
                 </div>
-                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight text-white">
+                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">
                   {libraryIds.length}
                 </p>
               </div>
-              <div className="rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E]/80 p-3.5">
-                <div className="flex items-center gap-1.5 text-[11px] text-gray-400">
+              <div className="rounded-2xl border border-black/10 bg-black/[0.04] p-3.5 dark:border-[#2C2C2E] dark:bg-[#1C1C1E]/80">
+                <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
                   <Heart className="h-3.5 w-3.5 text-[#FF2D55]" />
                   <span>Favorites</span>
                 </div>
-                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight text-white">
+                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">
                   {favoriteIds.length}
                 </p>
               </div>
-              <div className="rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E]/80 p-3.5">
-                <div className="flex items-center gap-1.5 text-[11px] text-gray-400">
+              <div className="rounded-2xl border border-black/10 bg-black/[0.04] p-3.5 dark:border-[#2C2C2E] dark:bg-[#1C1C1E]/80">
+                <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
                   <Tv className="h-3.5 w-3.5 text-[#0A84FF]" />
                   <span>Watched</span>
                 </div>
-                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight text-white">
+                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">
                   {watchedCount}
                 </p>
               </div>
@@ -112,7 +112,7 @@ export function ProfileSheet() {
                   setProfileOpen(false);
                   navigate('/my');
                 }}
-                className="flex-1 rounded-2xl bg-white py-2.5 text-xs font-bold text-black hover:bg-gray-200"
+                className="flex-1 rounded-2xl bg-gray-900 py-2.5 text-xs font-bold text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200"
               >
                 Open My Library
               </button>
@@ -122,7 +122,7 @@ export function ProfileSheet() {
                   setProfileOpen(false);
                   openSettings('account');
                 }}
-                className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/15"
+                className="flex items-center justify-center gap-1.5 rounded-2xl border border-black/15 bg-black/[0.06] px-4 py-2.5 text-xs font-semibold hover:bg-black/10 dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/15"
               >
                 <Settings className="h-3.5 w-3.5" />
                 <span>Settings</span>

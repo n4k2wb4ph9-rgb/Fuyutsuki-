@@ -84,10 +84,10 @@ export function QuickSearchModal() {
             aria-modal="true"
             aria-label="Quick Search"
             onClick={(e) => e.stopPropagation()}
-            className="liquid-glass-surface w-full max-w-xl overflow-hidden rounded-3xl text-white shadow-2xl"
+            className="liquid-glass-surface w-full max-w-xl overflow-hidden rounded-3xl shadow-2xl"
           >
-            <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3.5">
-              <Search className="h-5 w-5 text-gray-400" aria-hidden="true" />
+            <div className="flex items-center gap-3 border-b border-black/10 px-4 py-3.5 dark:border-white/10">
+              <Search className="h-5 w-5 text-gray-500 dark:text-gray-400" aria-hidden="true" />
               <input
                 type="search"
                 autoFocus
@@ -95,20 +95,20 @@ export function QuickSearchModal() {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search anime or studios..."
                 aria-label="Quick search input"
-                className="flex-1 bg-transparent text-sm font-medium text-white placeholder-gray-400 focus:outline-none"
+                className="flex-1 bg-transparent text-sm font-medium text-gray-900 placeholder-gray-500 focus:outline-none dark:text-white dark:placeholder-gray-400"
               />
               <button
                 type="button"
                 onClick={() => setQuickSearchOpen(false)}
                 aria-label="Close quick search"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-gray-300 hover:text-white"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/10 text-gray-600 hover:text-gray-900 dark:bg-white/10 dark:text-gray-300 dark:hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="max-h-[60vh] overflow-y-auto p-3">
-              <p className="px-2 pb-2 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+              <p className="px-2 pb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {query.trim() ? 'Anime Results' : 'Trending Now'}
               </p>
               <div className="space-y-1">
@@ -120,7 +120,7 @@ export function QuickSearchModal() {
                       setQuickSearchOpen(false);
                       navigate(`/anime/${item.id}`, { state: { anime: item } });
                     }}
-                    className="flex w-full items-center gap-3 rounded-2xl p-2 text-left transition-colors hover:bg-white/10"
+                    className="flex w-full items-center gap-3 rounded-2xl p-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
                   >
                     <div className="h-12 w-9 shrink-0 overflow-hidden rounded-lg bg-[#1C1C1E]">
                       <ArtworkDisplay
@@ -131,10 +131,10 @@ export function QuickSearchModal() {
                       />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-white">
+                      <p className="truncate text-sm font-semibold">
                         {item.title}
                       </p>
-                      <p className="truncate text-xs text-gray-400">
+                      <p className="truncate text-xs text-gray-600 dark:text-gray-400">
                         {item.genre} · {item.releaseYear} · {item.studio}
                       </p>
                     </div>
@@ -151,7 +151,7 @@ export function QuickSearchModal() {
                     setQuickSearchOpen(false);
                     navigate(`/browse?q=${q}`);
                   }}
-                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/15"
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-black/10 py-2.5 text-xs font-semibold hover:bg-black/15 dark:bg-white/10 dark:hover:bg-white/15"
                 >
                   <span>View all matches in Browse</span>
                   <ArrowRight className="h-3.5 w-3.5" />

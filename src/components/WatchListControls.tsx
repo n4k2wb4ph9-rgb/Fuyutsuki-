@@ -119,9 +119,9 @@ export function WatchListControls({
               transition={{ duration: 0.14 }}
               role="menu"
               aria-label="Watch list status options"
-              className="liquid-glass-surface absolute bottom-14 left-1/2 z-40 w-48 -translate-x-1/2 overflow-hidden rounded-2xl py-1.5 text-left text-white shadow-2xl"
+              className="liquid-glass-surface absolute bottom-14 left-1/2 z-40 w-48 -translate-x-1/2 overflow-hidden rounded-2xl py-1.5 text-left shadow-2xl"
             >
-              <p className="px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+              <p className="px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 Add to List
               </p>
               {STATUS_OPTIONS.map((status) => {
@@ -136,8 +136,8 @@ export function WatchListControls({
                       setWatchStatus(animeId, status, animeTitle);
                       setMenuOpen(false);
                     }}
-                    className={`flex w-full items-center justify-between px-3.5 py-2 text-xs font-semibold transition-colors hover:bg-white/10 ${
-                      selected ? 'text-[#0A84FF]' : 'text-white'
+                    className={`flex w-full items-center justify-between px-3.5 py-2 text-xs font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
+                      selected ? 'text-[#0A84FF]' : ''
                     }`}
                   >
                     <span>{WATCH_STATUS_LABELS[status]}</span>
@@ -152,7 +152,7 @@ export function WatchListControls({
                     setWatchStatus(animeId, null, animeTitle);
                     setMenuOpen(false);
                   }}
-                  className="mt-1 w-full border-t border-white/10 px-3.5 py-2 text-left text-xs font-semibold text-red-400 hover:bg-white/10"
+                  className="mt-1 w-full border-t border-black/10 px-3.5 py-2 text-left text-xs font-semibold text-red-500 hover:bg-black/5 dark:border-white/10 dark:text-red-400 dark:hover:bg-white/10"
                 >
                   Remove from List
                 </button>

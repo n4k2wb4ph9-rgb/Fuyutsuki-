@@ -8,21 +8,25 @@ import { HeroTitle } from '../components/HeroTitle';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 
 export function AppleTvPage() {
-  const { trendingAnime, openPlayer } = useAppState();
+  const { trendingAnime, openPlayer, isLoadingTrending, reloadTrending } =
+    useAppState();
   const tvShows = trendingAnime.filter((item) => item.mediaFormat !== 'MOVIE');
   const list = tvShows.length > 0 ? tvShows : trendingAnime;
   const featured = list[0];
 
   const [aioFeatured, setAioFeatured] = useState<AioMetaData | null>(null);
+  const [aioFeaturedResolved, setAioFeaturedResolved] = useState(false);
   const [aioFeaturedLogoFailed, setAioFeaturedLogoFailed] = useState(false);
 
   useEffect(() => {
     if (!featured?.id) {
       setAioFeatured(null);
+      setAioFeaturedResolved(true);
       return;
     }
     const controller = new AbortController();
     setAioFeatured(null);
+    setAioFeaturedResolved(false);
     setAioFeaturedLogoFailed(false);
     fetchAioMeta(featured.id, {
       title: featured.title,
@@ -34,6 +38,9 @@ export function AppleTvPage() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setAioFeatured(null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setAioFeaturedResolved(true);
       });
     return () => controller.abort();
   }, [featured?.id, featured?.title, featured?.mediaFormat]);
@@ -52,24 +59,23 @@ export function AppleTvPage() {
     featured?.heroUrl ||
     featured?.posterUrl;
 
-
   return (
-    <div className="min-h-screen bg-black pb-16 text-white">
+    <div className="min-h-screen pb-16">
       <header className="mx-auto flex max-w-7xl items-center justify-between pt-5 pr-5 pb-4 pl-[72px] sm:pt-6 sm:pr-8 min-[1400px]:pl-8">
         <div className="flex items-center gap-2.5">
-          <Tv className="h-7 w-7 text-white" aria-hidden="true" />
-          <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
+          <Tv className="h-7 w-7 text-gray-900 dark:text-white" aria-hidden="true" />
+          <h1 className="text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl dark:text-white">
             TV
           </h1>
         </div>
-        <span className="text-xs font-semibold text-gray-400">
-          Series & Simulcasts
+        <span className="text-xs font-semibold text-gray-600 dark:text-gray-400">
+          Series &amp; Simulcasts
         </span>
       </header>
 
       <main className="mx-auto max-w-7xl px-5 sm:px-8">
         {featured && (
-          <section className="relative min-h-[380px] overflow-hidden rounded-3xl border border-[#2C2C2E] bg-[#1C1C1E] sm:min-h-[440px]">
+          <section className="relative min-h-[380px] overflow-hidden rounded-3xl border border-black/10 bg-[#1C1C1E] sm:min-h-[440px] dark:border-[#2C2C2E]">
             <ArtworkDisplay
               imageUrl={
                 featuredBackdropUrl ||
@@ -84,14 +90,14 @@ export function AppleTvPage() {
             />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-black/70 to-black/10" />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/80 via-black/35 to-transparent" />
-            <div className="relative z-10 flex min-h-[380px] flex-col justify-end p-6 sm:min-h-[440px] sm:p-8">
+            <div className="player-dark-scope relative z-10 flex min-h-[380px] flex-col justify-end p-6 text-white sm:min-h-[440px] sm:p-8">
               <p className="mb-2 text-xs font-bold uppercase tracking-widest text-[#0A84FF]">
                 Featured TV Series
               </p>
               <HeroTitle
                 title={featured.title}
                 logoUrl={featuredLogoUrl}
-                loading={!aioFeatured}
+                loading={!aioFeaturedResolved}
                 align="left"
                 maxHeightClassName="max-h-[76px] sm:max-h-[96px]"
                 textClassName="text-3xl sm:text-5xl"
@@ -126,38 +132,62 @@ export function AppleTvPage() {
         )}
 
         <section className="mt-9">
-          <h2 className="mb-4 text-xl font-bold tracking-tight text-white sm:text-2xl">
+          <h2 className="mb-4 text-xl font-bold tracking-tight text-gray-900 sm:text-2xl dark:text-white">
             Trending TV Series
           </h2>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {list.map((item) => (
-              <motion.div
-                key={item.id}
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
+          {isLoadingTrending && list.length === 0 ? (
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {Array.from({ length: 10 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="aspect-[2/3] animate-pulse rounded-2xl bg-black/10 dark:bg-[#1C1C1E]"
+                />
+              ))}
+            </div>
+          ) : list.length === 0 ? (
+            <div className="liquid-glass-surface rounded-3xl p-10 text-center">
+              <p className="text-base font-bold">Could not load TV series</p>
+              <button
+                type="button"
+                onClick={reloadTrending}
+                className="mt-4 rounded-full bg-[#0A84FF] px-5 py-2 text-xs font-bold text-white"
               >
-                <Link
-                  to={`/anime/${item.id}`}
-                  state={{ anime: item }}
-                  className="block"
+                Retry
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {list.map((item) => (
+                <motion.div
+                  key={item.id}
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
                 >
-                  <div className="aspect-[2/3] w-full overflow-hidden rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E]">
-                    <ArtworkDisplay
-                      imageUrl={item.posterUrl}
-                      alt={item.title}
-                      title={item.posterUrl ? undefined : item.title}
-                      artTheme={item.artTheme}
-                      variant="poster"
-                    />
-                  </div>
-                  <p className="mt-2 truncate text-sm font-bold tracking-tight text-white">
-                    {item.title}
-                  </p>
-                  <p className="truncate text-xs text-gray-400">{item.categoryLabel}</p>
-                </Link>
-              </motion.div>
-            ))}
-          </div>
+                  <Link
+                    to={`/anime/${item.id}`}
+                    state={{ anime: item }}
+                    className="block"
+                  >
+                    <div className="aspect-[2/3] w-full overflow-hidden rounded-2xl border border-black/10 bg-[#1C1C1E] dark:border-[#2C2C2E]">
+                      <ArtworkDisplay
+                        imageUrl={item.posterUrl}
+                        alt={item.title}
+                        title={item.posterUrl ? undefined : item.title}
+                        artTheme={item.artTheme}
+                        variant="poster"
+                      />
+                    </div>
+                    <p className="mt-2 truncate text-sm font-bold tracking-tight text-gray-900 dark:text-white">
+                      {item.title}
+                    </p>
+                    <p className="truncate text-xs text-gray-600 dark:text-gray-400">
+                      {item.categoryLabel}
+                    </p>
+                  </Link>
+                </motion.div>
+              ))}
+            </div>
+          )}
         </section>
       </main>
     </div>

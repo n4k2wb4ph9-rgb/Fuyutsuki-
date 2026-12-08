@@ -119,7 +119,9 @@ export function SchedulePage() {
               aria-pressed={hideAired}
               title={hideAired ? 'Showing upcoming only' : 'Show upcoming only'}
               className={`liquid-glass inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors ${
-                hideAired ? 'border-[#0A84FF] text-[#0A84FF]' : 'text-gray-300'
+                hideAired
+                  ? 'border-[#0A84FF] text-[#0A84FF]'
+                  : 'text-gray-700 dark:text-gray-300'
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -148,14 +150,16 @@ export function SchedulePage() {
                 onClick={() => setSelectedDay(day)}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
                   isSelected
-                    ? 'bg-white text-black'
-                    : 'liquid-glass text-gray-300 hover:text-white'
+                    ? 'bg-gray-900 text-white dark:bg-white dark:text-black'
+                    : 'liquid-glass text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'
                 }`}
               >
                 <span>{day}</span>
                 <span
                   className={`tabular-nums ${
-                    isSelected ? 'text-black/70' : 'text-gray-400'
+                    isSelected
+                      ? 'text-white/75 dark:text-black/70'
+                      : 'text-gray-500 dark:text-gray-400'
                   }`}
                 >
                   {count}

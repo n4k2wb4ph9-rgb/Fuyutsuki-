@@ -112,10 +112,16 @@ export function WatchPage() {
     episodes.find((ep) => ep.number === episodeNum) ?? episodes[0];
   const nextEpisode = episodes.find((ep) => ep.number === episodeNum + 1);
 
+  const watchHistoryRef = useRef(watchHistory);
+  watchHistoryRef.current = watchHistory;
+
   const initialResumeTime = useMemo(() => {
     if (Number.isFinite(rawTimeParam) && rawTimeParam > 0) return rawTimeParam;
-    return getSavedResumeTime(watchHistory, anime.id, seasonNum, episodeNum) || 0;
-  }, [rawTimeParam, watchHistory, anime.id, seasonNum, episodeNum]);
+    return (
+      getSavedResumeTime(watchHistoryRef.current, anime.id, seasonNum, episodeNum) ||
+      0
+    );
+  }, [rawTimeParam, anime.id, seasonNum, episodeNum]);
 
   const handleSwitchEpisode = (num: number) => {
     setSearchParams((prev) => {
@@ -132,8 +138,9 @@ export function WatchPage() {
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4 pb-24">
         <div className="flex items-center justify-between gap-3">
           <Link
-            to={id ? `/title/${id}` : '/'}
-            className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-sm text-white/90"
+            to={id ? `/anime/${id}` : '/'}
+            state={{ anime }}
+            className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-sm text-white/90 hover:bg-white/10"
           >
             <ChevronLeft className="h-4 w-4" />
             <span className="line-clamp-1">Back to {anime.title}</span>
@@ -143,7 +150,11 @@ export function WatchPage() {
             onClick={() =>
               toggleEpisodeWatched(anime.id, seasonNum, episodeNum)
             }
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-sm"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors ${
+              isEpisodeWatched(anime.id, seasonNum, episodeNum)
+                ? 'border-[#0A84FF]/60 bg-[#0A84FF]/20 text-[#0A84FF]'
+                : 'border-white/15 bg-white/5 text-white/90 hover:bg-white/10'
+            }`}
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
             <span>
@@ -190,13 +201,13 @@ export function WatchPage() {
             onToggleTheater={() => setTheaterMode((t) => !t)}
             initialTime={initialResumeTime}
             onTimeProgress={(progressPercent, curTime, dur) => {
-              if (anime?.id && activeEpisode) {
+              if (anime?.id) {
                 recordWatchHistory({
                   animeId: anime.id,
                   season: seasonNum,
                   episode: episodeNum,
                   episodeNumber: episodeNum,
-                  episodeTitle: activeEpisode.title,
+                  episodeTitle: activeEpisode?.title || `Episode ${episodeNum}`,
                   currentTime: curTime,
                   duration: dur > 0 ? dur : undefined,
                   progress: progressPercent,

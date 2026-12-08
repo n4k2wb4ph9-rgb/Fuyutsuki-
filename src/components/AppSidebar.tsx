@@ -92,10 +92,14 @@ export function AppSidebar() {
     }
   };
 
+  const isDetailRoute =
+    location.pathname.startsWith('/anime/') ||
+    location.pathname.startsWith('/title/');
+
   return (
     <>
-      {/* Floating Top-Left Sidebar Toggle (only visible when sidebar is closed) */}
-      {!isSidebarOpen && (
+      {/* Floating Top-Left Sidebar Toggle (only visible when sidebar is closed and not on detail view) */}
+      {!isSidebarOpen && !isDetailRoute && (
         <button
           ref={openButtonRef}
           type="button"

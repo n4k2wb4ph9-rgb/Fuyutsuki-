@@ -54,15 +54,18 @@ export function MoviesPage() {
   const spotlight = filteredMovies[0];
 
   const [aioSpotlight, setAioSpotlight] = useState<AioMetaData | null>(null);
+  const [aioSpotlightResolved, setAioSpotlightResolved] = useState(false);
   const [aioSpotlightLogoFailed, setAioSpotlightLogoFailed] = useState(false);
 
   useEffect(() => {
     if (!spotlight?.id) {
       setAioSpotlight(null);
+      setAioSpotlightResolved(true);
       return;
     }
     const controller = new AbortController();
     setAioSpotlight(null);
+    setAioSpotlightResolved(false);
     setAioSpotlightLogoFailed(false);
     fetchAioMeta(spotlight.id, {
       title: spotlight.title,
@@ -74,6 +77,9 @@ export function MoviesPage() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setAioSpotlight(null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setAioSpotlightResolved(true);
       });
     return () => controller.abort();
   }, [spotlight?.id, spotlight?.title]);
@@ -94,16 +100,16 @@ export function MoviesPage() {
 
 
   return (
-    <div className="min-h-screen bg-black pb-16 text-white">
+    <div className="min-h-screen pb-16">
       <header className="mx-auto max-w-7xl pt-5 pr-5 pb-4 pl-[72px] sm:pt-6 sm:pr-8 min-[1400px]:pl-8">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <Film className="h-7 w-7 text-white" aria-hidden="true" />
-            <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
+            <Film className="h-7 w-7 text-gray-900 dark:text-white" aria-hidden="true" />
+            <h1 className="text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl dark:text-white">
               Movies
             </h1>
           </div>
-          <span className="text-xs font-semibold text-gray-400">
+          <span className="text-xs font-semibold text-gray-600 dark:text-gray-400">
             Theatrical Anime Cuts
           </span>
         </div>
@@ -120,8 +126,8 @@ export function MoviesPage() {
                 onClick={() => setSelectedGenre(genre)}
                 className={`min-h-[40px] shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
                   active
-                    ? 'bg-white text-black'
-                    : 'liquid-glass text-gray-300 hover:text-white'
+                    ? 'bg-gray-900 text-white dark:bg-white dark:text-black'
+                    : 'liquid-glass text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'
                 }`}
               >
                 {genre}
@@ -148,14 +154,14 @@ export function MoviesPage() {
             />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-black/70 to-black/10" />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/80 via-black/35 to-transparent" />
-            <div className="relative z-10 flex min-h-[340px] flex-col justify-end p-6 sm:min-h-[400px] sm:p-8">
+            <div className="player-dark-scope relative z-10 flex min-h-[340px] flex-col justify-end p-6 text-white sm:min-h-[400px] sm:p-8">
               <span className="liquid-glass mb-3 inline-flex w-fit rounded-full px-3 py-1 text-xs font-semibold text-white">
                 Featured Film
               </span>
               <HeroTitle
                 title={spotlight.title}
                 logoUrl={spotlightLogoUrl}
-                loading={!aioSpotlight}
+                loading={!aioSpotlightResolved}
                 align="left"
                 maxHeightClassName="max-h-[72px] sm:max-h-[92px]"
                 textClassName="text-2xl sm:text-4xl"
@@ -200,7 +206,7 @@ export function MoviesPage() {
 
         <section>
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+            <h2 className="text-xl font-bold tracking-tight text-gray-900 sm:text-2xl dark:text-white">
               Popular Anime Films
             </h2>
             {isLoading && (
@@ -208,37 +214,55 @@ export function MoviesPage() {
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {filteredMovies.map((item) => (
-              <motion.div
-                key={item.id}
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-              >
-                <Link
-                  to={`/anime/${item.id}`}
-                  state={{ anime: item }}
-                  className="block"
+          {isLoading && filteredMovies.length === 0 ? (
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {Array.from({ length: 10 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="aspect-[2/3] animate-pulse rounded-2xl bg-black/10 dark:bg-[#1C1C1E]"
+                />
+              ))}
+            </div>
+          ) : filteredMovies.length === 0 ? (
+            <div className="liquid-glass-surface rounded-3xl p-10 text-center">
+              <p className="text-base font-bold">No Films Found</p>
+              <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                Try selecting a different genre filter.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {filteredMovies.map((item) => (
+                <motion.div
+                  key={item.id}
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
                 >
-                  <div className="aspect-[2/3] w-full overflow-hidden rounded-2xl border border-[#2C2C2E] bg-[#1C1C1E]">
-                    <ArtworkDisplay
-                      imageUrl={item.posterUrl}
-                      alt={item.title}
-                      title={item.posterUrl ? undefined : item.title}
-                      artTheme={item.artTheme}
-                      variant="poster"
-                    />
-                  </div>
-                  <p className="mt-2 truncate text-sm font-bold tracking-tight text-white">
-                    {item.title}
-                  </p>
-                  <p className="truncate text-xs text-gray-400">
-                    {item.genre} · {item.releaseYear}
-                  </p>
-                </Link>
-              </motion.div>
-            ))}
-          </div>
+                  <Link
+                    to={`/anime/${item.id}`}
+                    state={{ anime: item }}
+                    className="block"
+                  >
+                    <div className="aspect-[2/3] w-full overflow-hidden rounded-2xl border border-black/10 bg-[#1C1C1E] dark:border-[#2C2C2E]">
+                      <ArtworkDisplay
+                        imageUrl={item.posterUrl}
+                        alt={item.title}
+                        title={item.posterUrl ? undefined : item.title}
+                        artTheme={item.artTheme}
+                        variant="poster"
+                      />
+                    </div>
+                    <p className="mt-2 truncate text-sm font-bold tracking-tight text-gray-900 dark:text-white">
+                      {item.title}
+                    </p>
+                    <p className="truncate text-xs text-gray-600 dark:text-gray-400">
+                      {item.genre} · {item.releaseYear}
+                    </p>
+                  </Link>
+                </motion.div>
+              ))}
+            </div>
+          )}
         </section>
       </main>
     </div>
