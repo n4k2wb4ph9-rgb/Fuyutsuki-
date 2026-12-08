@@ -33,6 +33,7 @@ export interface ClientStreamResult {
   magnetUrl?: string;
   infoHash?: string;
   fileIdx?: number;
+  webtorResourceId?: string;
   providers?: ProviderStatusItem[];
 }
 
@@ -70,7 +71,31 @@ export const STREAM_PROVIDER_OPTIONS: Array<{
 export const STREAM_PROVIDERS_DOWN_MESSAGE =
   'Stream providers are currently down. Please try again later or select a different episode.';
 
-export function hasValidStreamUrl(rawUrl?: string | null): boolean {
+export const P2P_STREAM_UNSUPPORTED_MESSAGE =
+  'This episode only has a P2P torrent link. Switch source (AcuAnime / PenguPlay) or enable BitPlay.';
+
+/** True when the stream is a raw magnet / unplayable P2P payload (not a BitPlay HTTP bridge). */
+export function isP2PStream(
+  stream: Pick<
+    ClientStreamResult,
+    'isP2P' | 'm3u8Url' | 'videoUrl' | 'playUrl' | 'magnetUrl'
+  >
+): boolean {
+  const url = (stream.m3u8Url || stream.videoUrl || stream.playUrl || '').trim();
+  // Bridged progressive HTTP (BitPlay etc.) is playable even if isP2P was set earlier
+  if (/^https?:\/\//i.test(url) && !url.startsWith('magnet:')) {
+    return false;
+  }
+  if (stream.isP2P === true) return true;
+  if (url.startsWith('magnet:?')) return true;
+  if ((stream.magnetUrl || '').startsWith('magnet:?') && !url) return true;
+  return false;
+}
+
+export function hasValidStreamUrl(
+  rawUrl?: string | null,
+  options?: { allowAnyHttp?: boolean }
+): boolean {
   if (typeof rawUrl !== 'string') return false;
   const trimmed = rawUrl.trim();
   if (!trimmed || /no-streams/i.test(trimmed)) return false;
@@ -79,6 +104,7 @@ export function hasValidStreamUrl(rawUrl?: string | null): boolean {
     return true;
   }
   if (!/^https?:\/\//i.test(trimmed)) return false;
+  if (options?.allowAnyHttp) return true;
   const lower = trimmed.toLowerCase();
   const cleanPath = lower.split('?')[0];
   return (
