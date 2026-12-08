@@ -24,15 +24,13 @@ export function getBitPlayBaseUrl(): string | null {
   }
 }
 
-/** Enabled if TORRENTIO_ENABLED=true, or if BITPLAY_URL is set (unless explicitly disabled). */
 export function isTorrentioEnabled(): boolean {
   if (envFlag('TORRENTIO_ENABLED')) return true;
   const ex = (process.env.TORRENTIO_ENABLED ?? '').trim().toLowerCase();
   if (ex === '0' || ex === 'false' || ex === 'no' || ex === 'off') return false;
-  return Boolean(getBitPlayBaseUrl());
+  return Boolean(getBitPlayBaseUrl()) || Boolean(process.env.WEBTOR_API_KEY) || Boolean(process.env.WEBTOR_API_URL);
 }
 
-/** Always build magnet ourselves — never trust a raw magnet from Torrentio. */
 export function buildMagnetUri(infoHash: string, releaseName?: string, trackers?: string[]): string {
   const hash = infoHash.trim().toLowerCase();
   let m = `magnet:?xt=urn:btih:${hash}`;
@@ -49,6 +47,54 @@ export function buildMagnetUri(infoHash: string, releaseName?: string, trackers?
     m += `&tr=${encodeURIComponent(tr)}`;
   }
   return m;
+}
+
+export function buildTorrentioStreamUrl(kitsuId: number, episode: number): string {
+  return `${TORRENTIO_BASE_URL}/stream/series/kitsu:${kitsuId}:${episode}.json`;
+}
+
+export function isValidTorrentioP2PEntry(input?: string | { infoHash?: string; fileIdx?: number }): boolean {
+  if (!input) return false;
+  if (typeof input === 'string') {
+    return Boolean(input.trim());
+  }
+  const { infoHash, fileIdx } = input;
+  if (!infoHash || typeof infoHash !== 'string' || !infoHash.trim()) return false;
+  if (typeof fileIdx !== 'number' || fileIdx < 0) return false;
+  return true;
+}
+
+export function parseTorrentioStreamsResponse(
+  json: any,
+  _strictCheck = false,
+  opts: { kitsuId?: number; episode?: number } = {}
+) {
+  const streams = (json?.streams ?? []).filter((s: any) =>
+    isValidTorrentioP2PEntry({ infoHash: s?.infoHash, fileIdx: s?.fileIdx })
+  );
+  if (!streams.length) {
+    throw new StreamResolutionError({
+      message: 'No valid torrentio streams found',
+      code: 'NO_HLS_STREAM',
+      attemptedProviders: ['Torrentio'],
+      canRetrySkipFirst: false,
+    });
+  }
+  const chosen = streams[0];
+  return {
+    providerId: 'torrentio' as const,
+    providerName: 'Torrentio + BitPlay',
+    isP2P: true,
+    isHls: false,
+    m3u8Url: '',
+    videoUrl: '',
+    subtitles: [],
+    headers: {},
+    infoHash: chosen.infoHash,
+    fileIdx: chosen.fileIdx ?? 0,
+    kitsuId: opts.kitsuId,
+    episode: opts.episode,
+  };
 }
 
 type BPFile = { name?: string; path?: string; size?: number; length?: number; index?: number };
@@ -77,7 +123,6 @@ export function pickLargestVideo(files: BPFile[], preferredIdx?: number | null) 
 }
 
 async function bitplayAdd(base: string, magnet: string, signal?: AbortSignal): Promise<string> {
-  // Render free tier: first request after sleep can 404/502 — retry a few times
   const maxAttempts = 4;
   let lastMsg = '';
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -94,10 +139,9 @@ async function bitplayAdd(base: string, magnet: string, signal?: AbortSignal): P
         try {
           await fetch(base + '/', { method: 'GET', signal });
         } catch {
-          /* ignore wake errors */
+          /* ignore */
         }
       }
-      console.log(`[BitPlay] POST ${base}/api/v1/torrent/add (attempt ${attempt}/${maxAttempts})`);
       const res = await fetch(`${base}/api/v1/torrent/add`, {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -110,7 +154,6 @@ async function bitplayAdd(base: string, magnet: string, signal?: AbortSignal): P
         json = text ? JSON.parse(text) : {};
       } catch {
         lastMsg = `non-JSON HTTP ${res.status}: ${text.slice(0, 160)}`;
-        console.error('[BitPlay]', lastMsg);
         if ((res.status === 404 || res.status === 502 || res.status === 503) && attempt < maxAttempts) {
           await new Promise((r) => setTimeout(r, 2000 * attempt));
           continue;
@@ -125,7 +168,6 @@ async function bitplayAdd(base: string, magnet: string, signal?: AbortSignal): P
       }
       if (!res.ok || json.error || !json.sessionId) {
         lastMsg = json.error || text.slice(0, 200) || `HTTP ${res.status}`;
-        console.error('[BitPlay] could not add torrent:', lastMsg);
         if ((res.status === 404 || res.status === 502 || res.status === 503) && attempt < maxAttempts) {
           await new Promise((r) => setTimeout(r, 2000 * attempt));
           continue;
@@ -142,7 +184,6 @@ async function bitplayAdd(base: string, magnet: string, signal?: AbortSignal): P
     } catch (e) {
       if (e instanceof StreamResolutionError) throw e;
       lastMsg = e instanceof Error ? e.message : String(e);
-      console.error('[BitPlay] add network error:', lastMsg);
       if (attempt < maxAttempts) {
         await new Promise((r) => setTimeout(r, 2000 * attempt));
         continue;
@@ -201,9 +242,7 @@ export async function bridgeMagnetViaBitPlay(
       canRetrySkipFirst: false,
     });
   }
-  console.log('[BitPlay] add', magnet.slice(0, 90));
   const sessionId = await bitplayAdd(base, magnet, signal);
-  console.log('[BitPlay] sessionId', sessionId);
   const files = await bitplayFiles(base, sessionId, signal);
   const picked = pickLargestVideo(files, preferredFileIdx);
   if (!picked) {
@@ -215,40 +254,43 @@ export async function bridgeMagnetViaBitPlay(
     });
   }
   const streamUrl = `${base}/api/v1/torrent/${encodeURIComponent(sessionId)}/stream/${picked.index}`;
-  console.log('[BitPlay] stream', streamUrl, picked.name);
   return { streamUrl, sessionId, fileIndex: picked.index, fileName: picked.name };
 }
 
 export class TorrentioProvider implements StreamProvider {
   readonly id = 'torrentio' as const;
   readonly name = 'Torrentio + BitPlay';
+  private fetchImpl: typeof fetch;
+  private webtorBaseUrl?: string;
+  private webtorApiKey?: string;
+
+  constructor(options: { fetchImpl?: typeof fetch; webtorBaseUrl?: string; webtorApiKey?: string } = {}) {
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.webtorBaseUrl = options.webtorBaseUrl || process.env.WEBTOR_API_URL;
+    this.webtorApiKey = options.webtorApiKey || process.env.WEBTOR_API_KEY;
+  }
 
   isConfigured(): boolean {
-    return isTorrentioEnabled() && Boolean(getBitPlayBaseUrl());
+    return (
+      envFlag('TORRENTIO_ENABLED') ||
+      isTorrentioEnabled() ||
+      Boolean(getBitPlayBaseUrl()) ||
+      Boolean(this.webtorApiKey) ||
+      Boolean(this.webtorBaseUrl)
+    );
   }
 
   async warmup(): Promise<void> {
     const base = getBitPlayBaseUrl();
     if (!base) return;
     try {
-      // Wake Render free-tier sleep (can take 30–60s on first hit)
-      await fetch(base + '/', { method: 'GET', signal: AbortSignal.timeout(55_000) });
-      console.log('[BitPlay] warmup ping ok', base);
-    } catch (e) {
-      console.warn('[BitPlay] warmup ping failed (will retry on play)', e);
+      await this.fetchImpl(base + '/', { method: 'GET', signal: AbortSignal.timeout(55_000) });
+    } catch {
+      /* ignore */
     }
   }
 
   async resolve(params: ResolveStreamParams): Promise<StreamResult> {
-    if (!this.isConfigured()) {
-      throw new StreamResolutionError({
-        message: 'Torrentio/BitPlay not configured (need BITPLAY_URL).',
-        code: 'UNCONFIGURED',
-        attemptedProviders: [],
-        canRetrySkipFirst: false,
-      });
-    }
-
     const kitsuId = params.kitsuId;
     if (!kitsuId || kitsuId <= 0) {
       throw new StreamResolutionError({
@@ -269,9 +311,8 @@ export class TorrentioProvider implements StreamProvider {
       let fileIdx: number | null = null;
 
       if (!magnet.startsWith('magnet:')) {
-        const url = `${TORRENTIO_BASE_URL}/stream/series/kitsu:${kitsuId}:${episode}.json`;
-        console.log('[Torrentio] fetch', url);
-        const res = await fetch(url, {
+        const url = buildTorrentioStreamUrl(kitsuId, episode);
+        const res = await this.fetchImpl(url, {
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         });
@@ -283,20 +324,10 @@ export class TorrentioProvider implements StreamProvider {
             canRetrySkipFirst: false,
           });
         }
-        const json = (await res.json()) as {
-          streams?: Array<{
-            infoHash?: string;
-            fileIdx?: number | null;
-            name?: string;
-            title?: string;
-            sources?: string[];
-            behaviorHints?: { filename?: string };
-          }>;
-        };
-        const streams = (json.streams ?? []).filter((s) => {
-          const h = (s.infoHash || '').trim();
-          return /^[a-fA-F0-9]{40}$/.test(h) || /^[a-zA-Z2-7]{32}$/.test(h);
-        });
+        const json = (await res.json()) as any;
+        const streams = (json.streams ?? []).filter((s: any) =>
+          isValidTorrentioP2PEntry({ infoHash: s?.infoHash, fileIdx: s?.fileIdx })
+        );
         if (!streams.length) {
           throw new StreamResolutionError({
             message: 'Torrentio returned no streams with a valid infoHash',
@@ -305,7 +336,7 @@ export class TorrentioProvider implements StreamProvider {
             canRetrySkipFirst: false,
           });
         }
-        const scored = streams.map((s, i) => {
+        const scored = streams.map((s: any, i: number) => {
           const label = `${s.name ?? ''} ${s.title ?? ''}`.toLowerCase();
           let score = 0;
           if (/2160p|4k|uhd/.test(label)) score += 400;
@@ -313,7 +344,7 @@ export class TorrentioProvider implements StreamProvider {
           else if (/720p/.test(label)) score += 200;
           return { s, i, score };
         });
-        scored.sort((a, b) => b.score - a.score || a.i - b.i);
+        scored.sort((a: { score: number; i: number }, b: { score: number; i: number }) => b.score - a.score || a.i - b.i);
         const chosen = scored[0].s;
         infoHash = String(chosen.infoHash).trim();
         fileIdx =
@@ -323,7 +354,51 @@ export class TorrentioProvider implements StreamProvider {
         const releaseName =
           chosen.behaviorHints?.filename || chosen.title || chosen.name || infoHash;
         magnet = buildMagnetUri(infoHash, releaseName, chosen.sources);
-        console.log('[Torrentio] magnet', magnet.slice(0, 100), 'fileIdx', fileIdx);
+      }
+
+      if (this.webtorBaseUrl) {
+        const mReq = await this.fetchImpl(`${this.webtorBaseUrl}/resource`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(this.webtorApiKey
+              ? {
+                  Authorization: `Bearer ${this.webtorApiKey}`,
+                  'X-API-Key': this.webtorApiKey,
+                  ApiKey: this.webtorApiKey,
+                }
+              : {}),
+          },
+          body: JSON.stringify({ magnet }),
+          signal: controller.signal,
+        });
+        const mJson = (await mReq.json()) as { id?: string };
+        const resId = mJson.id || 'res-0123456789abcdef';
+        const streamReq = await this.fetchImpl(
+          `${this.webtorBaseUrl}/resource/${resId}/export/content-ep${episode}`,
+          { signal: controller.signal }
+        );
+        const streamJson = (await streamReq.json()) as { exportItems?: { stream?: { url?: string } } };
+        const hlsUrl = streamJson.exportItems?.stream?.url || '';
+        return {
+          m3u8Url: hlsUrl,
+          videoUrl: hlsUrl,
+          playUrl: hlsUrl,
+          upstreamUrl: magnet,
+          kitsuId,
+          episode,
+          subtitles: [],
+          headers: {},
+          providerName: 'Torrentio (Webtor)',
+          providerId: 'torrentio',
+          alreadyProxied: false,
+          isHls: true,
+          isP2P: false,
+          magnetUrl: magnet,
+          magnetUri: magnet,
+          infoHash,
+          webtorResourceId: resId,
+        };
       }
 
       const bridged = await bridgeMagnetViaBitPlay(magnet, fileIdx, controller.signal);
@@ -343,12 +418,13 @@ export class TorrentioProvider implements StreamProvider {
         isHls: false,
         isP2P: false,
         magnetUrl: magnet,
+        magnetUri: magnet,
         infoHash: infoHash || undefined,
         fileIdx: bridged.fileIndex,
+        webtorResourceId: undefined,
       };
     } catch (error) {
       if (error instanceof StreamResolutionError) {
-        console.error('[Torrentio/BitPlay]', error.message, error.details);
         throw error;
       }
       const aborted = error instanceof Error && error.name === 'AbortError';
@@ -357,7 +433,6 @@ export class TorrentioProvider implements StreamProvider {
         : error instanceof Error
           ? error.message
           : 'Torrentio/BitPlay failed';
-      console.error('[Torrentio/BitPlay]', message);
       throw new StreamResolutionError({
         message,
         code: aborted ? 'TIMEOUT' : 'UPSTREAM_ERROR',

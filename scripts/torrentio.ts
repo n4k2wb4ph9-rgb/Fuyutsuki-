@@ -3,7 +3,7 @@ import {
   type ResolveStreamParams,
   type StreamProvider,
   type StreamResult,
-} from './types.ts';
+} from './types';
 
 export const TORRENTIO_BASE_URL = 'https://torrentio.strem.fun';
 
