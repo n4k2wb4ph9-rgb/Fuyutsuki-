@@ -98,3 +98,40 @@ html.theme-light .liquid-glass-surface {
   }
 }
 
+
+
+/* True fullscreen (Fullscreen API) */
+.group:fullscreen,
+.group:-webkit-full-screen {
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+  border: none !important;
+  aspect-ratio: auto !important;
+}
+
+/* CSS fallback fullscreen (iOS / blocked Fullscreen API) */
+.player-css-fullscreen {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9999 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+  border: none !important;
+  aspect-ratio: auto !important;
+  background: #000 !important;
+}
+.player-css-fullscreen video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+}
+body.player-fs-lock {
+  overflow: hidden !important;
+  touch-action: none;
+}

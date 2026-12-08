@@ -541,12 +541,39 @@ export function AppleTVPlayer({
   }, [isMuted, volume, playbackRate]);
 
   useEffect(() => {
-    const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+    const syncFs = () => {
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        mozFullScreenElement?: Element | null;
+        msFullscreenElement?: Element | null;
+      };
+      const apiFs = Boolean(
+        document.fullscreenElement ||
+          doc.webkitFullscreenElement ||
+          doc.mozFullScreenElement ||
+          doc.msFullscreenElement
+      );
+      const cssFs = containerRef.current?.classList.contains('player-css-fullscreen') ?? false;
+      setIsFullscreen(apiFs || cssFs);
     };
-    document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
+    const onWebkitBegin = () => setIsFullscreen(true);
+    const onWebkitEnd = () => {
+      // Keep CSS fullscreen if active
+      const cssFs = containerRef.current?.classList.contains('player-css-fullscreen') ?? false;
+      setIsFullscreen(cssFs);
+    };
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs as EventListener);
+    const video = videoRef.current;
+    video?.addEventListener('webkitbeginfullscreen', onWebkitBegin);
+    video?.addEventListener('webkitendfullscreen', onWebkitEnd);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs as EventListener);
+      video?.removeEventListener('webkitbeginfullscreen', onWebkitBegin);
+      video?.removeEventListener('webkitendfullscreen', onWebkitEnd);
+    };
+  }, [stream]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
@@ -583,17 +610,101 @@ export function AppleTVPlayer({
 
   const toggleFullscreen = useCallback(async () => {
     const el = containerRef.current;
+    const video = videoRef.current as HTMLVideoElement & {
+      webkitEnterFullscreen?: () => void;
+      webkitExitFullscreen?: () => void;
+      webkitDisplayingFullscreen?: boolean;
+    };
     if (!el) return;
+
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+      mozCancelFullScreen?: () => Promise<void> | void;
+      msExitFullscreen?: () => Promise<void> | void;
+    };
+    const isApiFullscreen = Boolean(
+      document.fullscreenElement ||
+        doc.webkitFullscreenElement ||
+        (video && video.webkitDisplayingFullscreen)
+    );
+    const isCssFullscreen = el.classList.contains('player-css-fullscreen');
+
+    // Exit path
+    if (isApiFullscreen || isCssFullscreen) {
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        } else if (doc.mozCancelFullScreen) {
+          await doc.mozCancelFullScreen();
+        } else if (doc.msExitFullscreen) {
+          await doc.msExitFullscreen();
+        } else if (video?.webkitDisplayingFullscreen && video.webkitExitFullscreen) {
+          video.webkitExitFullscreen();
+        }
+      } catch {
+        /* fall through to CSS exit */
+      }
+      el.classList.remove('player-css-fullscreen');
+      document.body.classList.remove('player-fs-lock');
+      setIsFullscreen(false);
+      showControlsTemporarily();
+      return;
+    }
+
+    // Enter path — try standard API, then webkit container, then iOS video, then CSS fallback
+    let entered = false;
     try {
-      if (!document.fullscreenElement) {
+      if (el.requestFullscreen) {
         await el.requestFullscreen();
-      } else {
-        await document.exitFullscreen();
+        entered = true;
       }
     } catch {
-      onNotify?.('Fullscreen unavailable in this frame');
+      /* try next */
     }
-  }, [onNotify]);
+    if (!entered) {
+      const anyEl = el as HTMLElement & {
+        webkitRequestFullscreen?: () => void;
+        webkitRequestFullScreen?: () => void;
+        mozRequestFullScreen?: () => void;
+        msRequestFullscreen?: () => void;
+      };
+      try {
+        if (anyEl.webkitRequestFullscreen) {
+          anyEl.webkitRequestFullscreen();
+          entered = true;
+        } else if (anyEl.webkitRequestFullScreen) {
+          anyEl.webkitRequestFullScreen();
+          entered = true;
+        } else if (anyEl.mozRequestFullScreen) {
+          anyEl.mozRequestFullScreen();
+          entered = true;
+        } else if (anyEl.msRequestFullscreen) {
+          anyEl.msRequestFullscreen();
+          entered = true;
+        }
+      } catch {
+        /* try next */
+      }
+    }
+    // iOS Safari: only the video element can go fullscreen
+    if (!entered && video?.webkitEnterFullscreen) {
+      try {
+        video.webkitEnterFullscreen();
+        entered = true;
+      } catch {
+        /* CSS fallback */
+      }
+    }
+    if (!entered) {
+      el.classList.add('player-css-fullscreen');
+      document.body.classList.add('player-fs-lock');
+      setIsFullscreen(true);
+    }
+    showControlsTemporarily();
+  }, [onNotify, showControlsTemporarily]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -624,7 +735,13 @@ export function AppleTVPlayer({
       } else if (e.key === 'Escape') {
         if (openMenu) {
           setOpenMenu(null);
-        } else if (variant === 'fullscreen' && onBack && !document.fullscreenElement) {
+        } else if (
+          containerRef.current?.classList.contains('player-css-fullscreen') ||
+          document.fullscreenElement
+        ) {
+          e.preventDefault();
+          void toggleFullscreen();
+        } else if (variant === 'fullscreen' && onBack) {
           onBack();
         }
       }
@@ -769,7 +886,7 @@ export function AppleTVPlayer({
         variant === 'fullscreen'
           ? 'h-full w-full'
           : 'aspect-video w-full rounded-3xl border border-white/10 shadow-2xl'
-      } ${className}`}
+      } ${isFullscreen ? 'is-fullscreen' : ''} ${className}`}
     >
       {/* Dedicated Native VideoPlayer Element */}
       <VideoPlayer
