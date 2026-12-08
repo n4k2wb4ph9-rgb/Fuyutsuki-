@@ -8,7 +8,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Install Torrentio + BitPlay bridge
+      - name: Install Torrentio + BitPlay HTTP bridge
         run: |
           set -e
           python3 scripts/apply-bitplay.py
