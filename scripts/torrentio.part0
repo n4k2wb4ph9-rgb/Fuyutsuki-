@@ -1,0 +1,152 @@
+import {
+  StreamResolutionError,
+  type ResolveStreamParams,
+  type StreamProvider,
+  type StreamResult,
+} from './types.ts';
+
+export const TORRENTIO_BASE_URL = 'https://torrentio.strem.fun';
+
+export interface TorrentioStreamEntry {
+  name?: string;
+  title?: string;
+  description?: string;
+  infoHash?: string;
+  fileIdx?: number;
+  sources?: string[];
+  url?: string;
+}
+
+export interface TorrentioStreamsResponse {
+  streams?: TorrentioStreamEntry[];
+}
+
+export interface BitPlayFile {
+  name?: string;
+  path?: string;
+  size?: number;
+  length?: number;
+  index?: number;
+}
+
+function envFlag(name: string): boolean {
+  const raw = (process.env[name] ?? '').trim().toLowerCase();
+  return raw === '1' || raw === 'true' || raw === 'yes' || raw === 'on';
+}
+
+export function isTorrentioEnabled(): boolean {
+  return envFlag('TORRENTIO_ENABLED');
+}
+
+export function getBitPlayBaseUrl(): string | null {
+  const raw = (process.env.BITPLAY_URL ?? '').trim().replace(/\/+$/, '');
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.toString().replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
+
+export function buildTorrentioStreamUrl(kitsuId: number, episode: number): string {
+  return `${TORRENTIO_BASE_URL}/stream/series/kitsu:${kitsuId}:${episode}.json`;
+}
+
+export function buildMagnetUri(
+  infoHash: string,
+  options?: { displayName?: string; trackers?: string[] }
+): string {
+  const hash = infoHash.trim().toLowerCase();
+  let magnet = `magnet:?xt=urn:btih:${hash}`;
+  if (options?.displayName?.trim()) {
+    magnet += `&dn=${encodeURIComponent(options.displayName.trim())}`;
+  }
+  for (const tr of options?.trackers ?? []) {
+    const t = tr.trim();
+    if (t) magnet += `&tr=${encodeURIComponent(t)}`;
+  }
+  return magnet;
+}
+
+export function isValidTorrentioP2PEntry(entry?: TorrentioStreamEntry | null): boolean {
+  if (!entry || typeof entry !== 'object') return false;
+  const hash = typeof entry.infoHash === 'string' ? entry.infoHash.trim() : '';
+  const validHash =
+    /^[a-fA-F0-9]{40}$/.test(hash) || /^[a-zA-Z2-7]{32}$/.test(hash);
+  if (!validHash) return false;
+  return typeof entry.fileIdx === 'number' && Number.isFinite(entry.fileIdx) && entry.fileIdx >= 0;
+}
+
+function fileSize(f: BitPlayFile): number {
+  const n = Number(f.size ?? f.length ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function isVideoFile(name: string): boolean {
+  return /\.(mp4|mkv|webm|m4v|avi|mov|ts)$/i.test(name);
+}
+
+function sanitizeFileName(name: string): string {
+  const base = name.split(/[/\\]/).pop() || 'video.mp4';
+  return base.replace(/[^\w.\-()+ ]+/g, '_').slice(0, 180) || 'video.mp4';
+}
+
+/** Pick best video file from BitPlay file list; prefer Torrentio fileIdx when valid. */
+export function pickBitPlayVideoFile(
+  files: BitPlayFile[],
+  preferredIdx?: number
+): { index: number; name: string; size: number } | null {
+  if (!Array.isArray(files) || files.length === 0) return null;
+
+  const normalized = files.map((f, i) => {
+    const name = String(f.name || f.path || `file-${i}`).trim();
+    return {
+      index: typeof f.index === 'number' && f.index >= 0 ? f.index : i,
+      name,
+      size: fileSize(f),
+      isVideo: isVideoFile(name),
+    };
+  });
+
+  if (
+    typeof preferredIdx === 'number' &&
+    preferredIdx >= 0 &&
+    preferredIdx < normalized.length &&
+    normalized[preferredIdx].isVideo
+  ) {
+    const hit = normalized[preferredIdx];
+    return { index: hit.index, name: hit.name, size: hit.size };
+  }
+
+  const videos = normalized.filter((f) => f.isVideo);
+  const pool = videos.length > 0 ? videos : normalized;
+  pool.sort((a, b) => b.size - a.size);
+  const best = pool[0];
+  if (!best) return null;
+  return { index: best.index, name: best.name, size: best.size };
+}
+
+export function buildBitPlayStreamUrl(
+  bitplayBase: string,
+  sessionId: string,
+  fileIndex: number,
+  fileName: string
+): string {
+  const safeName = sanitizeFileName(fileName);
+  // Prefer filename-bearing path (matches common BitPlay frontend usage);
+  // official Go handler also accepts /stream/{fileIndex}.
+  return `${bitplayBase}/api/v1/torrent/${encodeURIComponent(sessionId)}/stream/${fileIndex}/${encodeURIComponent(safeName)}`;
+}
+
+async function bitplayAddMagnet(
+  bitplayBase: string,
+  magnet: string,
+  signal?: AbortSignal
+): Promise<string> {
+  const res = await fetch(`${bitplayBase}/api/v1/torrent/add`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
