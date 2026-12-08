@@ -146,8 +146,7 @@ test('resolveActiveSeasonMedia switches artwork and falls back to parent logo on
 
   assert.equal(s2Active.effectiveAnimeId, '4181');
   assert.equal(s2Active.title, 'Clannad: After Story');
-  assert.equal(s2Active.logoUrl, 'https://aio.example/clannad-logo.png');
-  assert.equal(s2Active.usingParentLogoFallback, true);
+  assert.equal(s2Active.logoUrl, '');
   assert.equal(s2Active.heroImageUrl, 'https://aio.example/after-story-bg.jpg');
   assert.equal(s2Active.posterUrl, 'https://aio.example/after-story-poster.jpg');
 });
@@ -251,7 +250,7 @@ test('mergeDetailSeasons and resolveActiveSeasonMedia ignore duplicate parent AI
   assert.equal(seasons[1].title, 'Clannad: After Story');
   assert.equal(seasons[1].heroImageUrl, 'https://anilist.example/after-story-banner.jpg');
   assert.equal(seasons[1].posterUrl, 'https://anilist.example/after-story-poster.jpg');
-  assert.equal(seasons[1].logoUrl, 'https://metahub.example/tt1118804-logo.png');
+  assert.equal(seasons[1].logoUrl, '');
   assert.equal(seasons[1].episodes[0].title, 'A Farewell to the End of Summer');
 
   const s2Active = resolveActiveSeasonMedia({
@@ -266,8 +265,7 @@ test('mergeDetailSeasons and resolveActiveSeasonMedia ignore duplicate parent AI
   assert.equal(s2Active.title, 'Clannad: After Story');
   assert.equal(s2Active.heroImageUrl, 'https://anilist.example/after-story-banner.jpg');
   assert.equal(s2Active.posterUrl, 'https://anilist.example/after-story-poster.jpg');
-  assert.equal(s2Active.logoUrl, 'https://metahub.example/tt1118804-logo.png');
-  assert.equal(s2Active.usingParentLogoFallback, true);
+  assert.equal(s2Active.logoUrl, '');
   assert.equal(s2Active.averageScore, 89);
   assert.equal(s2Active.cast[0].name, 'Nagisa Furukawa');
   assert.equal(s2Active.releaseYear, '2008');
@@ -332,7 +330,7 @@ test('Black Clover Season 2 updates artwork, synopsis, ratings, and cast while f
   assert.equal(seasons[1].animeId, '195604');
   assert.equal(seasons[1].heroImageUrl, 'https://anilist.example/bc2-spade-banner.jpg');
   assert.equal(seasons[1].posterUrl, 'https://anilist.example/bc2-poster.jpg');
-  assert.equal(seasons[1].logoUrl, 'https://metahub.example/tt7441658-logo.png');
+  assert.equal(seasons[1].logoUrl, '');
 
   const s2Active = resolveActiveSeasonMedia({
     baseAnime: blackCloverS1,
@@ -345,7 +343,7 @@ test('Black Clover Season 2 updates artwork, synopsis, ratings, and cast while f
   assert.equal(s2Active.effectiveAnimeId, '195604');
   assert.equal(s2Active.heroImageUrl, 'https://anilist.example/bc2-spade-banner.jpg');
   assert.equal(s2Active.posterUrl, 'https://anilist.example/bc2-poster.jpg');
-  assert.equal(s2Active.logoUrl, 'https://metahub.example/tt7441658-logo.png');
+  assert.equal(s2Active.logoUrl, '');
   assert.equal(s2Active.description, 'As tyranny engulfs the Clover Kingdom, the battle shifts to the Spade Kingdom.');
   assert.equal(s2Active.averageScore, 88);
   assert.equal(s2Active.releaseYear, '2026');
@@ -392,6 +390,6 @@ test('resolveActiveSeasonMedia falls back to parent backdrop and poster when seq
 
   assert.equal(s2Active.heroImageUrl, 'https://aio.example/parent-bg.jpg');
   assert.equal(s2Active.posterUrl, 'https://aio.example/parent-poster.jpg');
-  assert.equal(s2Active.logoUrl, 'https://aio.example/parent-logo.png');
+  assert.equal(s2Active.logoUrl, '');
 });
 

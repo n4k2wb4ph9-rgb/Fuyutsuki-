@@ -204,9 +204,12 @@ export function mergeDetailSeasons(params: {
         matchingAioSeason?.heroImageUrl ||
         baseBackdrop;
 
+      const seqLogo = entryAioMeta?.logo || entry.logoUrl;
       const logoUrl = isPrimary
         ? parentLogo
-        : entryAioMeta?.logo || entry.logoUrl || parentLogo;
+        : seqLogo && seqLogo !== parentLogo
+          ? seqLogo
+          : '';
 
       return {
         id: entry.id,
@@ -410,10 +413,11 @@ export function resolveActiveSeasonMedia(params: {
     currentSeason?.posterUrl || seasonAnime.posterUrl || parentPoster;
 
   const resolvedTitleForFallback = currentSeason?.title || seasonAnime.title;
-  const fallbackLogo =
-    currentSeason?.logoUrl !== undefined
-      ? currentSeason.logoUrl || parentLogo
-      : parentLogo;
+  const targetLogoCandidate = targetAioMeta?.logo || seasonAnime.logoUrl || (isBaseSeries ? parentLogo : '');
+  const hasUniqueSeasonLogo = Boolean(
+    targetLogoCandidate && (!isBaseSeries ? targetLogoCandidate !== parentLogo : true)
+  );
+  const fallbackLogo = isBaseSeries ? parentLogo : (hasUniqueSeasonLogo ? targetLogoCandidate : '');
 
   const resolved = resolveDetailHeroMedia({
     aioMeta: targetAioMeta,
@@ -426,12 +430,13 @@ export function resolveActiveSeasonMedia(params: {
     fallbackDescription: currentSeason?.synopsis || seasonAnime.synopsis,
   });
 
-  const hasUniqueSeasonLogo = Boolean(
-    !isBaseSeries && !logoFailed && (targetAioMeta?.logo || seasonAnime.logoUrl)
-  );
-  const usingParentLogoFallback = Boolean(
-    resolved.logoUrl && !isBaseSeries && !hasUniqueSeasonLogo
-  );
+  const finalLogoUrl = isBaseSeries
+    ? resolved.logoUrl
+    : hasUniqueSeasonLogo && resolved.logoUrl !== parentLogo
+      ? resolved.logoUrl
+      : '';
+
+  const usingParentLogoFallback = false;
 
   // If viewing a multi-season single-ID series on Season 2+, prefer season artwork when distinct
   const heroImageUrl =
@@ -482,7 +487,7 @@ export function resolveActiveSeasonMedia(params: {
     description: resolved.description,
     posterUrl,
     heroImageUrl,
-    logoUrl: resolved.logoUrl,
+    logoUrl: finalLogoUrl,
     releaseYear: seasonAnime.releaseYear || baseAnime.releaseYear,
     season: seasonAnime.season || baseAnime.season,
     status: seasonAnime.status || baseAnime.status,

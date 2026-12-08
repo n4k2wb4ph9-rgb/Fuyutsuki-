@@ -204,6 +204,18 @@ export function AppSidebar() {
     location.pathname.startsWith('/cast/') ||
     location.pathname.startsWith('/person/');
 
+  // Lock body scroll while sidebar menu is open
+  useEffect(() => {
+    if (isSidebarOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [isSidebarOpen]);
+
   return (
     <>
       {/* Floating Top-Left Menu Trigger (only visible when menu is closed and not on detail view) */}
@@ -229,13 +241,13 @@ export function AppSidebar() {
             role="dialog"
             aria-modal="true"
             aria-label="Full-screen Navigation Menu"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed inset-0 z-50 overflow-y-auto bg-black/92 text-white backdrop-blur-xl"
+            initial={{ opacity: 0, scale: 0.96, y: -8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: -8 }}
+            transition={{ type: 'spring', damping: 30, stiffness: 320, mass: 0.7 }}
+            className="fixed inset-0 z-50 h-screen w-screen overflow-y-auto bg-black/92 text-white"
           >
-            <div className="mx-auto flex min-h-full max-w-7xl flex-col pt-[max(env(safe-area-inset-top),0.85rem)] pr-[max(env(safe-area-inset-right),1.25rem)] pb-[max(env(safe-area-inset-bottom),2.5rem)] pl-[max(env(safe-area-inset-left),1.25rem)] sm:px-8 sm:pt-5 sm:pb-12">
+            <div className="mx-auto flex min-h-full max-w-7xl flex-col pt-[max(env(safe-area-inset-top),1rem)] pr-[max(env(safe-area-inset-right),1.5rem)] pb-[max(env(safe-area-inset-bottom),3rem)] pl-[max(env(safe-area-inset-left),1.5rem)] sm:px-10 sm:pt-6 sm:pb-16">
               {/* Top Bar: Large 'X' left, Search + Notification Bell & Profile Avatar right (Image 4 1-to-1) */}
               <div className="flex items-center justify-between gap-4 pb-5">
                 <button
@@ -385,8 +397,7 @@ export function AppSidebar() {
                       const active =
                         item.to === '/'
                           ? location.pathname === '/'
-                          : currentFull === item.to ||
-                            (item.to === '/browse' && location.pathname === '/browse' && !location.search);
+                          : currentFull === item.to || location.pathname.startsWith(item.to);
 
                       return (
                         <NavLink
@@ -476,65 +487,6 @@ export function AppSidebar() {
                     </button>
                   </div>
                 </motion.div>
-
-                {/* Horizontal Scrolling Genre Poster Rows underneath Main Categories (Prompt #1 Layout) */}
-                <div className="mt-10 space-y-8 lg:mt-2">
-                  {genreShelves.map((shelf) => (
-                    <section
-                      key={shelf.genre}
-                      aria-label={`${shelf.genre} posters`}
-                    >
-                      <Link
-                        to={`/browse?genre=${encodeURIComponent(shelf.genre)}`}
-                        onClick={handleClose}
-                        className="group mb-3 inline-flex min-h-[44px] items-center gap-1 text-lg font-bold tracking-tight text-white transition-colors hover:text-[#0A84FF]"
-                      >
-                        <span>{shelf.genre}</span>
-                        <ChevronRight
-                          className="h-5 w-5 text-white/60 transition-transform group-hover:translate-x-0.5 group-hover:text-[#0A84FF]"
-                          aria-hidden="true"
-                        />
-                      </Link>
-
-                      {shelf.items.length === 0 ? (
-                        <div className="flex gap-3.5 overflow-x-auto pb-2 scrollbar-hide">
-                          {Array.from({ length: 5 }, (_, idx) => (
-                            <div
-                              key={idx}
-                              className="aspect-[2/3] w-[124px] shrink-0 animate-pulse rounded-xl bg-white/10 sm:w-[144px]"
-                            />
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="scrollbar-hide -mx-1 flex gap-3.5 overflow-x-auto px-1 pb-2">
-                          {shelf.items.map((entry) => (
-                            <Link
-                              key={`${shelf.genre}-${entry.id}`}
-                              to={`/anime/${entry.id}`}
-                              state={{ anime: entry }}
-                              onClick={handleClose}
-                              className="group w-[124px] shrink-0 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[144px]"
-                            >
-                              <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] shadow-lg ring-1 ring-white/10 transition-transform duration-300 group-hover:scale-[1.03]">
-                                <ArtworkDisplay
-                                  imageUrl={entry.posterUrl}
-                                  alt={entry.title}
-                                  title={entry.posterUrl ? undefined : entry.title}
-                                  artTheme={entry.artTheme}
-                                  variant="poster"
-                                  className="h-full w-full object-cover"
-                                />
-                              </div>
-                              <p className="mt-1.5 truncate text-[13px] font-semibold tracking-tight text-white/90 group-hover:text-white">
-                                {entry.title}
-                              </p>
-                            </Link>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  ))}
-                </div>
               </div>
             </div>
           </motion.aside>

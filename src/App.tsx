@@ -57,11 +57,10 @@ function ToastBanner() {
 function PageTransition({ children }: { children: React.ReactNode }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="min-h-screen"
+      initial={{ opacity: 0, scale: 0.985, y: 14 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.985, y: -10 }}
+      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
     >
       {children}
     </motion.div>
@@ -72,7 +71,7 @@ function AnimatedRoutes() {
   const location = useLocation();
 
   React.useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [location.pathname]);
 
   return (
@@ -103,6 +102,14 @@ function AnimatedRoutes() {
           }
         />
         <Route
+          path="/random"
+          element={
+            <PageTransition>
+              <RandomPage />
+            </PageTransition>
+          }
+        />
+        <Route
           path="/schedule"
           element={
             <PageTransition>
@@ -110,6 +117,7 @@ function AnimatedRoutes() {
             </PageTransition>
           }
         />
+
         <Route
           path="/my"
           element={
@@ -119,10 +127,18 @@ function AnimatedRoutes() {
           }
         />
         <Route
-          path="/random"
+          path="/library"
           element={
             <PageTransition>
-              <RandomPage />
+              <MyLibraryPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/watch/:id"
+          element={
+            <PageTransition>
+              <WatchPage />
             </PageTransition>
           }
         />
@@ -131,14 +147,6 @@ function AnimatedRoutes() {
           element={
             <PageTransition>
               <DetailPage />
-            </PageTransition>
-          }
-        />
-        <Route
-          path="/anime/:id/watch"
-          element={
-            <PageTransition>
-              <WatchPage />
             </PageTransition>
           }
         />
