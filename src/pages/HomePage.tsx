@@ -216,7 +216,7 @@ export function HomePage() {
           id="heading-anime-comedies"
           title="Anime Comedies"
           categoryLabel="Comedy"
-          seeAllTo="/browse?genre=Comedy"
+          seeAllTo="/genre/comedy"
           items={collections.comedySpotlights}
         />
 
@@ -230,28 +230,28 @@ export function HomePage() {
         <HomePosterCarousel
           id="heading-anime"
           title="Anime"
-          to="/browse?genre=All"
+          to="/genre/free"
           items={collections.animeAll}
         />
 
         <HomePosterCarousel
           id="heading-fantasy"
           title="Fantasy"
-          to="/browse?genre=Fantasy"
+          to="/genre/fantasy"
           items={collections.fantasy}
         />
 
         <HomePosterCarousel
           id="heading-action"
           title="Action"
-          to="/browse?genre=Action"
+          to="/genre/action"
           items={collections.action}
         />
 
         <HomePosterCarousel
           id="heading-comedy"
           title="Comedy"
-          to="/browse?genre=Comedy"
+          to="/genre/comedy"
           items={collections.comedy}
         />
 
@@ -260,21 +260,21 @@ export function HomePage() {
           id="heading-action-spotlights"
           title="Action Spotlights"
           categoryLabel="Action"
-          seeAllTo="/browse?genre=Action"
+          seeAllTo="/genre/action"
           items={collections.action.slice(0, 8)}
         />
 
         <HomePosterCarousel
           id="heading-drama"
           title="Drama"
-          to="/browse?genre=Drama"
+          to="/genre/drama"
           items={collections.drama}
         />
 
         <HomePosterCarousel
           id="heading-sci-fi"
           title="Sci-Fi"
-          to="/browse?genre=Sci-Fi"
+          to="/genre/sci-fi"
           items={collections.sciFi}
         />
       </main>

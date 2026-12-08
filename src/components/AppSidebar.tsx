@@ -28,11 +28,11 @@ const MENU_PRIMARY_CATEGORIES = [
 ] as const;
 
 const MENU_GENRE_LINKS = [
-  { to: '/browse?genre=Action', label: 'Action' },
-  { to: '/browse?genre=Romance', label: 'Romance' },
-  { to: '/browse?genre=Isekai', label: 'Isekai' },
-  { to: '/browse?genre=Shounen', label: 'Shonen' },
-  { to: '/browse?genre=Fantasy', label: 'Fantasy' },
+  { to: '/genre/action', label: 'Action' },
+  { to: '/genre/romance', label: 'Romance' },
+  { to: '/genre/fantasy', label: 'Fantasy' },
+  { to: '/genre/shonen', label: 'Shonen' },
+  { to: '/genre/comedy', label: 'Comedy' },
 ] as const;
 
 const SHELF_GENRES = ['Action', 'Romance', 'Isekai', 'Shounen', 'Fantasy'] as const;
@@ -202,7 +202,8 @@ export function AppSidebar() {
     location.pathname.startsWith('/anime/') ||
     location.pathname.startsWith('/title/') ||
     location.pathname.startsWith('/cast/') ||
-    location.pathname.startsWith('/person/');
+    location.pathname.startsWith('/person/') ||
+    location.pathname.startsWith('/genre/');
 
   // Lock body scroll while sidebar menu is open
   useEffect(() => {
@@ -417,7 +418,7 @@ export function AppSidebar() {
                   {/* Categories Header & Divider (Image 4 1-to-1) */}
                   <div className="mt-7">
                     <Link
-                      to="/category"
+                      to="/browse"
                       onClick={handleClose}
                       className="inline-flex min-h-[44px] items-center text-[22px] font-bold tracking-tight text-white transition-colors hover:text-[#0A84FF]"
                     >

@@ -18,6 +18,7 @@ import { HomePage } from './pages/HomePage';
 import { DetailPage } from './pages/DetailPage';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { BrowsePage } from './pages/BrowsePage';
+import { GenrePage } from './pages/GenrePage';
 import { SchedulePage } from './pages/SchedulePage';
 import { MyLibraryPage } from './pages/MyLibraryPage';
 import { WatchPage } from './pages/WatchPage';
@@ -98,6 +99,22 @@ function AnimatedRoutes() {
           element={
             <PageTransition>
               <BrowsePage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/genre/:genre"
+          element={
+            <PageTransition>
+              <GenrePage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/browse/genre/:genre"
+          element={
+            <PageTransition>
+              <GenrePage />
             </PageTransition>
           }
         />
