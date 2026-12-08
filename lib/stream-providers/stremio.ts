@@ -752,10 +752,10 @@ export class StremioProvider implements StreamProvider {
 
         throw new StreamResolutionError({
           message:
-            'Stream providers are currently down. Please try again later or select a different episode.',
+            'PenguPlay returned no playable streams for this episode.',
           code: 'NO_HLS_STREAM',
           attemptedProviders: [this.name],
-          canRetrySkipFirst: !params.skipFirst && candidates.length > 1,
+          canRetrySkipFirst: true,
         });
       } catch (error) {
         if (error instanceof StreamResolutionError) {

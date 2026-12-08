@@ -182,31 +182,49 @@ export async function resolveStream(
   const details: Record<string, string> = {};
   let lastError: StreamResolutionError | null = null;
 
-  for (const provider of candidates) {
+  const ordered =
+    params.skipFirst && candidates.length > 1 ? candidates.slice(1) : candidates;
+
+  for (const provider of ordered) {
     attemptedProviders.push(provider.id);
     try {
-      return await provider.resolve(params);
+      console.log('[resolveStream] trying', provider.id, provider.name);
+      const result = await provider.resolve(params);
+      console.log('[resolveStream] success', provider.id, result.providerName);
+      return result;
     } catch (error) {
       if (error instanceof StreamResolutionError) {
         lastError = error;
         details[provider.id] = error.message;
+        console.warn('[resolveStream] failed', provider.id, error.code, error.message);
       } else {
         details[provider.id] =
           error instanceof Error ? error.message : 'Provider resolution failed';
+        console.warn('[resolveStream] failed', provider.id, details[provider.id]);
       }
     }
   }
 
   // 3. Final Failure: if both AcuAnime and PenguPlay fail, return clean error
   const allFailedNoStream = lastError?.code === 'NO_HLS_STREAM' || !lastError;
+  const tried = attemptedProviders.join(' → ') || 'none';
+  const detailBits = Object.entries(details)
+    .map(([id, msg]) => `${id}: ${msg}`)
+    .join(' | ');
   throw new StreamResolutionError({
     message: allFailedNoStream
-      ? 'Stream providers are currently down. Please try again later or select a different episode.'
+      ? `Stream providers are currently down (tried ${tried}). Try another episode or source.`
       : lastError?.message ||
-        'Stream providers are currently down. Please try again later or select a different episode.',
+        `Stream providers are currently down (tried ${tried}).`,
     code: lastError?.code ?? 'ALL_FAILED',
     attemptedProviders,
-    canRetrySkipFirst: lastError?.canRetrySkipFirst ?? false,
-    details,
+    canRetrySkipFirst:
+      lastError?.canRetrySkipFirst ??
+      (attemptedProviders.length > 0 && !params.skipFirst),
+    details: {
+      ...details,
+      chain: tried,
+      summary: detailBits.slice(0, 500),
+    },
   });
 }

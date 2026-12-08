@@ -78,13 +78,17 @@ export function hasValidStreamUrl(rawUrl?: string | null): boolean {
   if (trimmed.startsWith('/api/proxy') || trimmed.startsWith('/api/stream/')) {
     return true;
   }
+  if (!/^https?:\/\//i.test(trimmed)) return false;
   const lower = trimmed.toLowerCase();
   const cleanPath = lower.split('?')[0];
   return (
     lower.includes('.m3u8') ||
     lower.includes('/play/') ||
     lower.includes('/hls/') ||
-    cleanPath.endsWith('.mp4')
+    (lower.includes('/torrent/') && lower.includes('/stream/')) ||
+    cleanPath.endsWith('.mp4') ||
+    cleanPath.endsWith('.webm') ||
+    cleanPath.endsWith('.m4v')
   );
 }
 
@@ -126,7 +130,12 @@ export function isHlsStream(
   }
   const target = raw.toLowerCase();
   const cleanTarget = target.split('?')[0];
-  if (cleanTarget.endsWith('.mp4') || cleanTarget.endsWith('.webm')) {
+  if (
+    cleanTarget.endsWith('.mp4') ||
+    cleanTarget.endsWith('.webm') ||
+    cleanTarget.endsWith('.m4v') ||
+    (target.includes('/torrent/') && target.includes('/stream/'))
+  ) {
     return false;
   }
   return (

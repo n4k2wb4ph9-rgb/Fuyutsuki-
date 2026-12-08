@@ -58,12 +58,16 @@ export function parseAcuAnimeStreamsResponse(
   const validEntries = streams.filter((entry) => isValidAcuAnimeVideoUrl(entry?.url));
 
   if (validEntries.length === 0) {
+    console.warn('[AcuAnime] no playable streams', {
+      total: streams.length,
+      kitsuId: options?.kitsuId,
+      episode: options?.episode,
+    });
     throw new StreamResolutionError({
-      message:
-        'Stream providers are currently down. Please try again later or select a different episode.',
+      message: 'AcuAnime returned no playable video streams for this episode.',
       code: 'NO_HLS_STREAM',
       attemptedProviders: ['AcuAnime'],
-      canRetrySkipFirst: false,
+      canRetrySkipFirst: true,
     });
   }
 
@@ -130,7 +134,7 @@ export class AcuAnimeProvider implements StreamProvider {
     }
 
     const endpoint = buildAcuAnimeStreamUrl(kitsuId, params.episode);
-    const timeoutMs = Math.min(params.timeoutMs ?? 12_000, 12_000);
+    const timeoutMs = Math.min(params.timeoutMs ?? 20_000, 25_000);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -154,6 +158,7 @@ export class AcuAnimeProvider implements StreamProvider {
       }
 
       const json = (await response.json()) as AcuAnimeStreamsResponse;
+      console.log('[AcuAnime] ok', endpoint, 'streams', Array.isArray(json.streams) ? json.streams.length : 0);
       return parseAcuAnimeStreamsResponse(json, params.preferDub, {
         kitsuId,
         episode: params.episode,
