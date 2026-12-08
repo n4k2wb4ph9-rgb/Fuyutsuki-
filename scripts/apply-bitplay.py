@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 """Install Torrentio + BitPlay bridge."""
 from pathlib import Path
-import sys
+import shutil, sys
 
 ROOT = Path('.')
-parts = [ROOT / f'scripts/torrentio.part{i}' for i in range(3)]
-if not all(p.exists() for p in parts):
-    sys.exit('missing scripts/torrentio.part0-2')
-tor = ''.join(p.read_text() for p in parts)
-dest = ROOT / 'lib/stream-providers/torrentio.ts'
-dest.write_text(tor)
-print('wrote torrentio.ts', len(tor))
+src = ROOT / 'scripts' / 'torrentio.ts'
+if not src.exists():
+    sys.exit('missing scripts/torrentio.ts')
+shutil.copyfile(src, ROOT / 'lib/stream-providers/torrentio.ts')
+print('wrote torrentio.ts', src.stat().st_size)
 
 t = (ROOT / 'lib/stream-providers/types.ts').read_text()
 t = t.replace(
