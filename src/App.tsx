@@ -57,10 +57,11 @@ function ToastBanner() {
 function PageTransition({ children }: { children: React.ReactNode }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
+      initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -6 }}
-      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+      exit={{ opacity: 0, y: -8 }}
+      transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      className="min-h-screen"
     >
       {children}
     </motion.div>
@@ -71,7 +72,7 @@ function AnimatedRoutes() {
   const location = useLocation();
 
   React.useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [location.pathname]);
 
   return (
@@ -102,14 +103,6 @@ function AnimatedRoutes() {
           }
         />
         <Route
-          path="/random"
-          element={
-            <PageTransition>
-              <RandomPage />
-            </PageTransition>
-          }
-        />
-        <Route
           path="/schedule"
           element={
             <PageTransition>
@@ -117,7 +110,6 @@ function AnimatedRoutes() {
             </PageTransition>
           }
         />
-
         <Route
           path="/my"
           element={
@@ -127,18 +119,10 @@ function AnimatedRoutes() {
           }
         />
         <Route
-          path="/library"
+          path="/random"
           element={
             <PageTransition>
-              <MyLibraryPage />
-            </PageTransition>
-          }
-        />
-        <Route
-          path="/watch/:id"
-          element={
-            <PageTransition>
-              <WatchPage />
+              <RandomPage />
             </PageTransition>
           }
         />
@@ -147,6 +131,14 @@ function AnimatedRoutes() {
           element={
             <PageTransition>
               <DetailPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/anime/:id/watch"
+          element={
+            <PageTransition>
+              <WatchPage />
             </PageTransition>
           }
         />
