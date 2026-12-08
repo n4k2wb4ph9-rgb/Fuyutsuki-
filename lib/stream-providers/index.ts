@@ -18,6 +18,7 @@ export * from './types.ts';
 export * from './acuanime.ts';
 export * from './stremio.ts';
 export * from './torrentio.ts';
+export * from './webtor.ts';
 export { resolveNumericAniListId } from './aniListMap.ts';
 export { resolveKitsuId } from './kitsuMap.ts';
 
@@ -196,7 +197,6 @@ export async function resolveStream(
       if (error instanceof StreamResolutionError) {
         lastError = error;
         details[provider.id] = error.message;
-        console.warn('[resolveStream] failed', provider.id, error.code, error.message);
       } else {
         details[provider.id] =
           error instanceof Error ? error.message : 'Provider resolution failed';
