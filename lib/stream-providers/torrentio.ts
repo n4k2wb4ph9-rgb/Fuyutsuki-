@@ -77,37 +77,90 @@ export function pickLargestVideo(files: BPFile[], preferredIdx?: number | null) 
 }
 
 async function bitplayAdd(base: string, magnet: string, signal?: AbortSignal): Promise<string> {
-  const res = await fetch(`${base}/api/v1/torrent/add`, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ magnet }),
-    signal,
+  // Render free tier: first request after sleep can 404/502 — retry a few times
+  const maxAttempts = 4;
+  let lastMsg = '';
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (signal?.aborted) {
+      throw new StreamResolutionError({
+        message: 'Torrentio/BitPlay request timed out',
+        code: 'TIMEOUT',
+        attemptedProviders: ['Torrentio'],
+        canRetrySkipFirst: false,
+      });
+    }
+    try {
+      if (attempt === 1) {
+        try {
+          await fetch(base + '/', { method: 'GET', signal });
+        } catch {
+          /* ignore wake errors */
+        }
+      }
+      console.log(`[BitPlay] POST ${base}/api/v1/torrent/add (attempt ${attempt}/${maxAttempts})`);
+      const res = await fetch(`${base}/api/v1/torrent/add`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ magnet }),
+        signal,
+      });
+      const text = await res.text();
+      let json: { sessionId?: string; error?: string } = {};
+      try {
+        json = text ? JSON.parse(text) : {};
+      } catch {
+        lastMsg = `non-JSON HTTP ${res.status}: ${text.slice(0, 160)}`;
+        console.error('[BitPlay]', lastMsg);
+        if ((res.status === 404 || res.status === 502 || res.status === 503) && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 2000 * attempt));
+          continue;
+        }
+        throw new StreamResolutionError({
+          message: `BitPlay add non-JSON (HTTP ${res.status})`,
+          code: 'UPSTREAM_ERROR',
+          attemptedProviders: ['Torrentio'],
+          canRetrySkipFirst: false,
+          details: { status: String(res.status) },
+        });
+      }
+      if (!res.ok || json.error || !json.sessionId) {
+        lastMsg = json.error || text.slice(0, 200) || `HTTP ${res.status}`;
+        console.error('[BitPlay] could not add torrent:', lastMsg);
+        if ((res.status === 404 || res.status === 502 || res.status === 503) && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 2000 * attempt));
+          continue;
+        }
+        throw new StreamResolutionError({
+          message: `BitPlay could not add torrent: ${lastMsg}`,
+          code: 'UPSTREAM_ERROR',
+          attemptedProviders: ['Torrentio'],
+          canRetrySkipFirst: false,
+          details: { error: lastMsg, status: String(res.status) },
+        });
+      }
+      return json.sessionId;
+    } catch (e) {
+      if (e instanceof StreamResolutionError) throw e;
+      lastMsg = e instanceof Error ? e.message : String(e);
+      console.error('[BitPlay] add network error:', lastMsg);
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 2000 * attempt));
+        continue;
+      }
+      throw new StreamResolutionError({
+        message: `BitPlay could not add torrent: ${lastMsg}`,
+        code: 'UPSTREAM_ERROR',
+        attemptedProviders: ['Torrentio'],
+        canRetrySkipFirst: false,
+      });
+    }
+  }
+  throw new StreamResolutionError({
+    message: `BitPlay could not add torrent after retries: ${lastMsg}`,
+    code: 'UPSTREAM_ERROR',
+    attemptedProviders: ['Torrentio'],
+    canRetrySkipFirst: false,
   });
-  const text = await res.text();
-  let json: { sessionId?: string; error?: string } = {};
-  try {
-    json = text ? JSON.parse(text) : {};
-  } catch {
-    console.error('[BitPlay] non-JSON add response', res.status, text.slice(0, 200));
-    throw new StreamResolutionError({
-      message: `BitPlay add non-JSON (HTTP ${res.status})`,
-      code: 'UPSTREAM_ERROR',
-      attemptedProviders: ['Torrentio'],
-      canRetrySkipFirst: false,
-    });
-  }
-  if (!res.ok || json.error || !json.sessionId) {
-    const msg = json.error || text.slice(0, 200) || `HTTP ${res.status}`;
-    console.error('[BitPlay] could not add torrent:', msg);
-    throw new StreamResolutionError({
-      message: `BitPlay could not add torrent: ${msg}`,
-      code: 'UPSTREAM_ERROR',
-      attemptedProviders: ['Torrentio'],
-      canRetrySkipFirst: false,
-      details: { error: msg },
-    });
-  }
-  return json.sessionId;
 }
 
 async function bitplayFiles(base: string, sessionId: string, signal?: AbortSignal): Promise<BPFile[]> {
@@ -174,7 +227,17 @@ export class TorrentioProvider implements StreamProvider {
     return isTorrentioEnabled() && Boolean(getBitPlayBaseUrl());
   }
 
-  async warmup(): Promise<void> {}
+  async warmup(): Promise<void> {
+    const base = getBitPlayBaseUrl();
+    if (!base) return;
+    try {
+      // Wake Render free-tier sleep (can take 30–60s on first hit)
+      await fetch(base + '/', { method: 'GET', signal: AbortSignal.timeout(55_000) });
+      console.log('[BitPlay] warmup ping ok', base);
+    } catch (e) {
+      console.warn('[BitPlay] warmup ping failed (will retry on play)', e);
+    }
+  }
 
   async resolve(params: ResolveStreamParams): Promise<StreamResult> {
     if (!this.isConfigured()) {
@@ -198,7 +261,7 @@ export class TorrentioProvider implements StreamProvider {
 
     const episode = Math.max(1, Math.floor(params.episode || 1));
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 45_000);
+    const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 90_000);
 
     try {
       let magnet = params.pinnedUpstream?.trim() || '';
