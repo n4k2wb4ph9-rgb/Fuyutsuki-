@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ChevronDown,
   ChevronRight,
@@ -14,14 +14,15 @@ import {
   type CastMember,
   type EpisodeItem,
 } from '../data/mockData';
-import { fetchAnimeById } from '../api/anilist';
+import { fetchAnimeById, fetchSequelChain } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import { fetchTvdbSeriesEpisodes, loadAniListToTvdbMap } from '../api/tvdb';
 import { useAppState } from '../context/AppStateContext';
+import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
 import {
-  buildSeasonsFromAioVideos,
-  resolveDetailHeroMedia,
-} from '../utils/aioMetaMapper';
+  mergeDetailSeasons,
+  resolveActiveSeasonMedia,
+} from '../utils/seasonMedia';
 import {
   deriveContentAdvisories,
   extractExternalSiteLinks,
@@ -33,40 +34,22 @@ import {
   formatSeasonYear,
 } from '../utils/catalog';
 import {
+  buildAmbientBackdropGradient,
   deriveCommonSenseCardData,
   deriveRatingBoxLabel,
   deriveTomatometerCardData,
 } from '../utils/detailFormatters';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { DetailHeroSection } from '../components/DetailHeroSection';
+import { DetailStickyHeader } from '../components/DetailStickyHeader';
+import { PersonAvatar } from '../components/PersonAvatar';
+import { buildPersonProfilePath } from '../utils/castFilmography';
 import {
   AboutSheetModal,
   AgeCheckIcon,
   TomatoScoreIcon,
   type AboutSheetKind,
 } from '../components/AboutSheetModal';
-
-function CastAvatar({ member }: { member: CastMember }) {
-  const [imgError, setImgError] = useState(false);
-
-  if (member.imageUrl && !imgError) {
-    return (
-      <img
-        src={member.imageUrl}
-        alt={member.name}
-        onError={() => setImgError(true)}
-        referrerPolicy="no-referrer"
-        className="aspect-square h-20 w-20 rounded-full border border-white/10 bg-[#1C1C1E] object-cover sm:h-24 sm:w-24"
-      />
-    );
-  }
-
-  return (
-    <div className="flex aspect-square h-20 w-20 items-center justify-center rounded-full border border-white/10 bg-[#1C1C1E] text-lg font-bold tracking-tight text-white sm:h-24 sm:w-24 sm:text-xl">
-      {member.initials}
-    </div>
-  );
-}
 
 export function DetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -77,19 +60,30 @@ export function DetailPage() {
     getAnimeById,
     registerEntries,
     openPlayer,
+    isInLibrary,
+    toggleLibrary,
     isEpisodeWatched,
     toggleEpisodeWatched,
+    settings,
     showToast,
   } = useAppState();
 
   const routeAnime = (location.state as { anime?: AnimeEntry } | null)?.anime;
   const fallbackAnime = routeAnime ?? getAnimeById(id);
   const [anime, setAnime] = useState<AnimeEntry>(fallbackAnime);
+  const [sequelChain, setSequelChain] = useState<AnimeEntry[]>([]);
   const [aioMeta, setAioMeta] = useState<AioMetaData | null>(null);
+  const [seasonAioMetaMap, setSeasonAioMetaMap] = useState<
+    Record<string, AioMetaData | null>
+  >({});
   const [aioMetaResolved, setAioMetaResolved] = useState(false);
   const [backgroundFailed, setBackgroundFailed] = useState(false);
+  const [ambientImgFailed, setAmbientImgFailed] = useState(false);
   const [aioLogoFailed, setAioLogoFailed] = useState(false);
   const [tvdbEpisodes, setTvdbEpisodes] = useState<EpisodeItem[] | null>(null);
+  const [stickyHeaderVisible, setStickyHeaderVisible] = useState(false);
+  const heroContainerRef = useRef<HTMLDivElement>(null);
+  const seasonFetchAbortRef = useRef<AbortController | null>(null);
 
   const [selectedSeasonNum, setSelectedSeasonNum] = useState<number>(
     fallbackAnime.seasons[0]?.seasonNumber ?? 1
@@ -98,6 +92,23 @@ export function DetailPage() {
   const [openEpisodeMenu, setOpenEpisodeMenu] = useState<number | null>(null);
   const [openTrailerMenu, setOpenTrailerMenu] = useState<string | null>(null);
   const [activeAboutSheet, setActiveAboutSheet] = useState<AboutSheetKind | null>(null);
+
+  useEffect(() => {
+    const updateStickyHeader = () => {
+      const heroEl = heroContainerRef.current;
+      const heroHeight = heroEl?.offsetHeight ?? 680;
+      const threshold = Math.min(460, Math.max(300, Math.round(heroHeight * 0.58)));
+      setStickyHeaderVisible(window.scrollY > threshold);
+    };
+
+    updateStickyHeader();
+    window.addEventListener('scroll', updateStickyHeader, { passive: true });
+    window.addEventListener('resize', updateStickyHeader, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateStickyHeader);
+      window.removeEventListener('resize', updateStickyHeader);
+    };
+  }, [id]);
 
   useEffect(() => {
     const closeAllMenus = () => {
@@ -122,13 +133,24 @@ export function DetailPage() {
   }, []);
 
   useEffect(() => {
+    setBackgroundFailed(false);
+    setAmbientImgFailed(false);
+    setAioLogoFailed(false);
+  }, [selectedSeasonNum]);
+
+  useEffect(() => {
+    seasonFetchAbortRef.current?.abort();
     const base = routeAnime ?? getAnimeById(id);
     setAnime(base);
+    setSequelChain([]);
     setAioMeta(null);
+    setSeasonAioMetaMap({});
     setAioMetaResolved(false);
     setBackgroundFailed(false);
+    setAmbientImgFailed(false);
     setAioLogoFailed(false);
     setTvdbEpisodes(null);
+    setStickyHeaderVisible(false);
     setSelectedSeasonNum(base.seasons[0]?.seasonNumber ?? 1);
     setSeasonMenuOpen(false);
     setOpenEpisodeMenu(null);
@@ -155,6 +177,7 @@ export function DetailPage() {
         if (!mounted || !meta) return;
         setAioMeta(meta);
         setBackgroundFailed(false);
+        setAmbientImgFailed(false);
         setAioLogoFailed(false);
         const mappedSeasons = buildSeasonsFromAioVideos(
           meta.videos,
@@ -199,8 +222,27 @@ export function DetailPage() {
           .filter((item) => item.id !== detailed.id)
           .slice(0, 6)
           .map((item) => item.id);
+        const hasPregroupedSequels = base.seasons.some(
+          (s) => Boolean(s.animeId && s.animeId !== base.id)
+        );
         const enriched = {
           ...detailed,
+          seasons: hasPregroupedSequels
+            ? [
+                {
+                  ...(detailed.seasons[0] ?? base.seasons[0]),
+                  animeId: detailed.id,
+                  title: detailed.title,
+                  synopsis: detailed.synopsis,
+                  posterUrl: detailed.posterUrl,
+                  heroImageUrl:
+                    detailed.bannerImage ||
+                    detailed.heroUrl ||
+                    detailed.posterUrl,
+                },
+                ...base.seasons.slice(1),
+              ]
+            : detailed.seasons,
           relatedIds:
             detailed.relatedIds.length > 0
               ? detailed.relatedIds
@@ -208,6 +250,38 @@ export function DetailPage() {
         };
         setAnime(enriched);
         registerEntries([enriched]);
+
+        fetchSequelChain(enriched, controller.signal)
+          .then((chain) => {
+            if (!mounted || chain.length === 0) return;
+            setSequelChain(chain);
+            registerEntries(chain);
+
+            for (const sequelEntry of chain.slice(1)) {
+              fetchAioMeta(sequelEntry.id, {
+                title: sequelEntry.title,
+                type: sequelEntry.mediaFormat === 'MOVIE' ? 'movie' : 'series',
+                signal: controller.signal,
+              })
+                .then((seqMeta) => {
+                  if (!mounted) return;
+                  setSeasonAioMetaMap((prev) => ({
+                    ...prev,
+                    [sequelEntry.id]: seqMeta ?? null,
+                  }));
+                })
+                .catch(() => {
+                  if (!mounted) return;
+                  setSeasonAioMetaMap((prev) => ({
+                    ...prev,
+                    [sequelEntry.id]: prev[sequelEntry.id] ?? null,
+                  }));
+                });
+            }
+          })
+          .catch(() => {
+            // Keep base season if sequel chain fails
+          });
 
         if (detailed.mediaFormat !== 'MOVIE') {
           try {
@@ -237,20 +311,10 @@ export function DetailPage() {
     return () => {
       mounted = false;
       controller.abort();
+      seasonFetchAbortRef.current?.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-
-  const resolvedMedia = resolveDetailHeroMedia({
-    aioMeta,
-    backgroundFailed,
-    logoFailed: aioLogoFailed,
-    fallbackBackdrop: anime.bannerImage || anime.heroUrl,
-    fallbackPoster: anime.posterUrl,
-    fallbackLogo: '',
-    fallbackTitle: anime.title,
-    fallbackDescription: anime.synopsis,
-  });
 
   const aioSeasons =
     aioMeta && aioMeta.videos.length > 0
@@ -258,27 +322,78 @@ export function DetailPage() {
           aioMeta.videos,
           anime.artTheme,
           `${anime.episodeDurationMinutes || 24}m`,
-          resolvedMedia.heroImageUrl || resolvedMedia.posterUrl
+          aioMeta.background || aioMeta.poster || anime.bannerImage || anime.heroUrl || anime.posterUrl
         )
       : [];
 
-  const availableSeasons = aioSeasons.length > 0 ? aioSeasons : anime.seasons;
+  const availableSeasons = mergeDetailSeasons({
+    baseAnime: anime,
+    baseAioMeta: aioMeta,
+    aioSeasons,
+    sequelChain,
+    seasonAioMetaMap,
+  });
 
   const currentSeason =
     availableSeasons.find((s) => s.seasonNumber === selectedSeasonNum) ??
     availableSeasons[0];
 
+  useEffect(() => {
+    const targetId = currentSeason?.animeId;
+    if (!targetId || targetId === anime.id) return;
+    if (Object.prototype.hasOwnProperty.call(seasonAioMetaMap, targetId)) return;
+
+    const controller = new AbortController();
+    let mounted = true;
+    fetchAioMeta(targetId, {
+      title: currentSeason.title || anime.title,
+      type: 'series',
+      signal: controller.signal,
+    })
+      .then((meta) => {
+        if (!mounted) return;
+        setSeasonAioMetaMap((prev) => ({
+          ...prev,
+          [targetId]: meta ?? null,
+        }));
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setSeasonAioMetaMap((prev) => ({
+          ...prev,
+          [targetId]: null,
+        }));
+      });
+
+    return () => {
+      mounted = false;
+      controller.abort();
+    };
+  }, [currentSeason?.animeId, currentSeason?.title, anime.id, anime.title, seasonAioMetaMap]);
+
+  const activeSeasonMedia = resolveActiveSeasonMedia({
+    baseAnime: anime,
+    baseAioMeta: aioMeta,
+    currentSeason,
+    sequelChain,
+    seasonAioMetaMap,
+    backgroundFailed,
+    logoFailed: aioLogoFailed,
+  });
+
+  const activeSeasonNumber = currentSeason?.seasonNumber ?? 1;
+  const hasAioSeasonVideos = activeSeasonMedia.hasAioVideos;
+
   const baseEpisodes =
-    aioSeasons.length > 0
-      ? currentSeason?.episodes ?? []
-      : tvdbEpisodes &&
-          tvdbEpisodes.length > 0 &&
-          (currentSeason?.seasonNumber ?? 1) === 1
-        ? tvdbEpisodes
-        : currentSeason?.episodes ?? [];
+    activeSeasonNumber === 1 &&
+    aioSeasons.length === 0 &&
+    tvdbEpisodes &&
+    tvdbEpisodes.length > 0
+      ? tvdbEpisodes
+      : currentSeason?.episodes ?? [];
 
   const displayedEpisodes: EpisodeItem[] =
-    aioSeasons.length > 0 || anime.mediaFormat === 'MOVIE'
+    hasAioSeasonVideos || anime.mediaFormat === 'MOVIE'
       ? baseEpisodes
       : baseEpisodes.length >= 12
         ? baseEpisodes
@@ -289,11 +404,11 @@ export function DetailPage() {
               number: idx + 1,
               title: `Episode ${idx + 1}`,
               duration: template?.duration || '24m',
-              description: template?.description || resolvedMedia.description || '',
+              description: template?.description || activeSeasonMedia.description || '',
               imageUrl:
                 template?.imageUrl ||
-                resolvedMedia.heroImageUrl ||
-                resolvedMedia.posterUrl,
+                activeSeasonMedia.heroImageUrl ||
+                activeSeasonMedia.posterUrl,
               artTheme: anime.artTheme,
             };
           });
@@ -302,13 +417,13 @@ export function DetailPage() {
     anime.mediaFormat !== 'MOVIE' && displayedEpisodes.length > 0;
 
   const rawDuration =
-    anime.episodeDurationMinutes ||
+    activeSeasonMedia.episodeDurationMinutes ||
     currentSeason?.episodes[0]?.duration ||
     '24m';
   const runtimeLabel = formatRuntimeLabel(rawDuration);
   const episodeLengthLabel = formatAppleInformationRuntime(rawDuration);
 
-  const trailers = (anime.trailers ?? []).filter((t) => Boolean(t.url));
+  const trailers = (activeSeasonMedia.trailers ?? []).filter((t) => Boolean(t.url));
 
   const primaryRelated = anime.relatedItems ?? [];
   const seenRelatedIds = new Set<string>([anime.id, ...primaryRelated.map((r) => r.id)]);
@@ -324,21 +439,96 @@ export function DetailPage() {
     }));
   const relatedCards = [...primaryRelated, ...fallbackRelated];
 
-  const effectiveGenres =
-    aioMeta?.genres && aioMeta.genres.length > 0 ? aioMeta.genres : anime.genres;
+  const effectiveGenres = activeSeasonMedia.genres;
   const aboutGenres = effectiveGenres.map((g) => g.toUpperCase()).join(', ');
-  const activeDescription = resolvedMedia.description;
-  const externalSiteLinks = extractExternalSiteLinks(anime.externalLinks);
+  const activeDescription = activeSeasonMedia.description;
+  const externalSiteLinks = extractExternalSiteLinks(activeSeasonMedia.externalLinks);
 
   const commonSenseData = deriveCommonSenseCardData({
-    rating: anime.rating,
+    rating: activeSeasonMedia.rating,
     genres: effectiveGenres,
-    contentAdvisories: anime.contentAdvisories,
+    contentAdvisories: activeSeasonMedia.contentAdvisories,
   });
   const tomatometerData = deriveTomatometerCardData({
-    averageScore: anime.averageScore,
-    id: anime.id,
+    averageScore: activeSeasonMedia.averageScore,
+    id: activeSeasonMedia.effectiveAnimeId,
   });
+
+  const handleSelectSeason = (season: (typeof availableSeasons)[number]) => {
+    setSelectedSeasonNum(season.seasonNumber);
+    setSeasonMenuOpen(false);
+    setOpenEpisodeMenu(null);
+    setBackgroundFailed(false);
+    setAioLogoFailed(false);
+    setAmbientImgFailed(false);
+
+    const targetId = season.id || season.animeId || anime.id;
+    seasonFetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    seasonFetchAbortRef.current = controller;
+
+    // Trigger a fresh /api/meta/{new_season_id} call on every season switch
+    fetchAioMeta(targetId, {
+      title: season.title || anime.title,
+      type: anime.mediaFormat === 'MOVIE' ? 'movie' : 'series',
+      bypassCache: true,
+      signal: controller.signal,
+    })
+      .then((meta) => {
+        if (controller.signal.aborted) return;
+        if (targetId === anime.id) {
+          if (meta) setAioMeta(meta);
+        } else {
+          setSeasonAioMetaMap((prev) => ({
+            ...prev,
+            [targetId]: meta ?? null,
+          }));
+        }
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        if (targetId !== anime.id) {
+          setSeasonAioMetaMap((prev) => ({
+            ...prev,
+            [targetId]: prev[targetId] ?? null,
+          }));
+        }
+      });
+
+    // Also refresh AniList season entry so cast, ratings, synopsis, and artwork stay fresh
+    const numericTargetId = Number(targetId);
+    if (Number.isInteger(numericTargetId) && numericTargetId > 0) {
+      fetchAnimeById(numericTargetId, controller.signal, { bypassCache: true })
+        .then((seasonDetail) => {
+          if (controller.signal.aborted) return;
+          registerEntries([seasonDetail]);
+          if (targetId === anime.id) {
+            setAnime((prev) => ({
+              ...seasonDetail,
+              seasons: prev.seasons,
+              relatedIds:
+                seasonDetail.relatedIds.length > 0
+                  ? seasonDetail.relatedIds
+                  : prev.relatedIds,
+            }));
+          } else {
+            setSequelChain((prev) => {
+              const baseList = prev.length > 0 ? prev : [anime];
+              const idx = baseList.findIndex((item) => item.id === seasonDetail.id);
+              if (idx >= 0) {
+                const next = [...baseList];
+                next[idx] = seasonDetail;
+                return next;
+              }
+              return [...baseList, seasonDetail];
+            });
+          }
+        })
+        .catch(() => {
+          // Keep fallback metadata smoothly
+        });
+    }
+  };
 
   const handleShare = async () => {
     const shareUrl = window.location.href;
@@ -346,9 +536,9 @@ export function DetailPage() {
       if (navigator.clipboard) {
         await navigator.clipboard.writeText(shareUrl);
       }
-      showToast(`Copied link to ${resolvedMedia.title}`);
+      showToast(`Copied link to ${activeSeasonMedia.title}`);
     } catch {
-      showToast(`Ready to share ${resolvedMedia.title}`);
+      showToast(`Ready to share ${activeSeasonMedia.title}`);
     }
   };
 
@@ -372,34 +562,111 @@ export function DetailPage() {
     }
   };
 
+  const ambientImageUrl =
+    activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl;
+  const inLibrary = isInLibrary(anime.id);
+  const fullPageAmbient = settings.fullPageAmbientColors;
+  const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
+  const playerTargetSeasonNum =
+    playerTargetAnimeId !== anime.id ? 1 : activeSeasonNumber;
+
   return (
-    <div className="relative min-h-screen bg-black pb-16 text-white">
-      {/* 1. Apple TV iOS 26 In-Depth Atmospheric Hero */}
-      <DetailHeroSection
-        anime={anime}
-        resolvedTitle={resolvedMedia.title}
-        resolvedDescription={activeDescription}
-        heroImageUrl={resolvedMedia.heroImageUrl}
-        posterUrl={resolvedMedia.posterUrl}
-        logoUrl={resolvedMedia.logoUrl}
-        aioMetaResolved={aioMetaResolved}
-        runtimeLabel={runtimeLabel}
-        currentSeasonNumber={currentSeason?.seasonNumber ?? 1}
-        firstEpisodeNumber={displayedEpisodes[0]?.number ?? 1}
-        onBackgroundError={() => setBackgroundFailed(true)}
-        onLogoError={() => setAioLogoFailed(true)}
+    <div className="relative min-h-screen overflow-x-clip bg-black pb-16 text-white">
+      {/* Feature 1: Dynamic Ambient Background (top fade-to-black by default, or full-page via Setting) */}
+      <div
+        aria-hidden="true"
+        data-testid="detail-ambient-background"
+        data-full-page={fullPageAmbient ? 'true' : 'false'}
+        className={`pointer-events-none z-0 overflow-hidden ${
+          fullPageAmbient
+            ? 'fixed inset-0'
+            : 'absolute inset-x-0 top-0 h-[1350px] sm:h-[1450px]'
+        }`}
+      >
+        {/* Base dominant color atmosphere fallback from anime artTheme */}
+        <div
+          className={`absolute inset-0 bg-gradient-to-b opacity-55 ${anime.artTheme}`}
+        />
+
+        {/* Heavily blurred & darkened hero/poster image with smooth season crossfade */}
+        <AnimatePresence mode="sync" initial={false}>
+          {ambientImageUrl && !ambientImgFailed && (
+            <motion.img
+              key={`ambient-s${activeSeasonNumber}:${ambientImageUrl}`}
+              src={ambientImageUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={() => setAmbientImgFailed(true)}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+              className={`absolute inset-0 h-full w-full scale-125 object-cover blur-[90px] saturate-[1.45] ${
+                fullPageAmbient
+                  ? 'object-center brightness-[0.38]'
+                  : 'object-top brightness-[0.42]'
+              }`}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* Smooth vertical gradient overlay (fades to solid #000000 or maintains ambient color) */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background: buildAmbientBackdropGradient(fullPageAmbient),
+          }}
+        />
+      </div>
+
+      {/* Feature 2: Sticky Glassmorphism Header on Scroll */}
+      <DetailStickyHeader
+        visible={stickyHeaderVisible}
+        title={activeSeasonMedia.title}
+        logoUrl={activeSeasonMedia.logoUrl}
+        inList={inLibrary}
         onBack={handleBack}
-        onShare={handleShare}
-        onPlay={() =>
-          openPlayer(
-            anime.id,
-            currentSeason?.seasonNumber ?? 1,
-            displayedEpisodes[0]?.number ?? 1
-          )
-        }
+        onToggleList={() => toggleLibrary(anime.id, activeSeasonMedia.title)}
       />
 
-      {/* Pure Black Lower Content Stack */}
+      {/* 1. Apple TV iOS 26 In-Depth Atmospheric Hero */}
+      <div ref={heroContainerRef} className="relative z-10">
+        <DetailHeroSection
+          anime={anime}
+          resolvedId={activeSeasonMedia.effectiveAnimeId}
+          resolvedTitle={activeSeasonMedia.title}
+          resolvedSubtitle={activeSeasonMedia.subtitle}
+          resolvedDescription={activeDescription}
+          resolvedReleaseYear={activeSeasonMedia.releaseYear}
+          resolvedGenres={activeSeasonMedia.genres}
+          resolvedStatus={activeSeasonMedia.status}
+          resolvedRating={activeSeasonMedia.rating}
+          resolvedAverageScore={activeSeasonMedia.averageScore}
+          resolvedWriterCredit={activeSeasonMedia.writer || activeSeasonMedia.director}
+          heroImageUrl={activeSeasonMedia.heroImageUrl}
+          posterUrl={activeSeasonMedia.posterUrl}
+          logoUrl={activeSeasonMedia.logoUrl}
+          usingParentLogoFallback={activeSeasonMedia.usingParentLogoFallback}
+          aioMetaResolved={aioMetaResolved}
+          runtimeLabel={runtimeLabel}
+          currentSeasonNumber={activeSeasonNumber}
+          firstEpisodeNumber={displayedEpisodes[0]?.number ?? 1}
+          hideTopNav={stickyHeaderVisible}
+          onBackgroundError={() => setBackgroundFailed(true)}
+          onLogoError={() => setAioLogoFailed(true)}
+          onBack={handleBack}
+          onShare={handleShare}
+          onPlay={() =>
+            openPlayer(
+              playerTargetAnimeId,
+              playerTargetSeasonNum,
+              displayedEpisodes[0]?.number ?? 1
+            )
+          }
+        />
+      </div>
+
+      {/* Lower Content Stack fading into Solid Black */}
       <div className="relative z-10 mx-auto max-w-5xl px-5 pt-4 sm:px-8">
         {/* 2. EPISODE CAROUSEL (Series only, clean Apple TV cards) */}
         {showEpisodesSection && (
@@ -416,44 +683,75 @@ export function DetailPage() {
                 <ChevronDown className="h-5 w-5 text-white/60" aria-hidden="true" />
               </motion.button>
 
-              {seasonMenuOpen && (
-                <div className="liquid-glass-surface absolute top-10 left-0 z-20 w-44 overflow-hidden rounded-2xl py-1 shadow-2xl">
-                  {availableSeasons.map((season) => (
-                    <button
-                      key={season.seasonNumber}
-                      type="button"
-                      onClick={() => {
-                        setSelectedSeasonNum(season.seasonNumber);
-                        setSeasonMenuOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-semibold transition-colors hover:bg-white/10 ${
-                        season.seasonNumber === currentSeason?.seasonNumber
-                          ? 'text-[#0A84FF]'
-                          : 'text-white'
-                      }`}
-                    >
-                      <span>{season.label}</span>
-                      {season.seasonNumber === currentSeason?.seasonNumber && (
-                        <Check className="h-4 w-4" />
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <AnimatePresence>
+                {seasonMenuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                    role="menu"
+                    aria-label="Select season"
+                    className="liquid-glass-surface absolute top-10 left-0 z-20 w-64 max-w-[calc(100vw-2.5rem)] overflow-hidden rounded-2xl py-1.5 shadow-2xl"
+                  >
+                    {availableSeasons.map((season) => {
+                      const isSelected =
+                        season.seasonNumber === currentSeason?.seasonNumber;
+                      const showSubtitle =
+                        Boolean(season.title) && season.title !== anime.title;
+
+                      return (
+                        <button
+                          key={`${season.seasonNumber}-${season.id || season.animeId || season.label}`}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isSelected}
+                          onClick={() => handleSelectSeason(season)}
+                          className={`flex w-full items-center gap-3 px-3.5 py-2 text-left transition-colors hover:bg-white/10 ${
+                            isSelected ? 'text-[#0A84FF]' : 'text-white'
+                          }`}
+                        >
+                          {season.posterUrl && (
+                            <div className="aspect-[2/3] w-8 shrink-0 overflow-hidden rounded-md bg-white/10">
+                              <img
+                                src={season.posterUrl}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-semibold">
+                              {season.label}
+                            </span>
+                            {showSubtitle && (
+                              <span className="block truncate text-[11px] font-medium text-white/60">
+                                {season.title}
+                              </span>
+                            )}
+                          </div>
+                          {isSelected && <Check className="h-4 w-4 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             <div className="scrollbar-hide -mx-5 flex gap-3 overflow-x-auto px-5 pb-3 sm:-mx-8 sm:px-8">
               {displayedEpisodes.map((ep) => {
                 const watched = isEpisodeWatched(
                   anime.id,
-                  currentSeason?.seasonNumber ?? 1,
+                  activeSeasonNumber,
                   ep.number
                 );
                 const menuOpen = openEpisodeMenu === ep.number;
 
                 return (
                   <div
-                    key={ep.number}
+                    key={`${activeSeasonNumber}-${ep.number}`}
                     className="relative w-[260px] shrink-0 sm:w-[310px]"
                   >
                     <motion.div
@@ -464,8 +762,8 @@ export function DetailPage() {
                       <ArtworkDisplay
                         imageUrl={
                           ep.imageUrl ||
-                          resolvedMedia.heroImageUrl ||
-                          resolvedMedia.posterUrl
+                          activeSeasonMedia.heroImageUrl ||
+                          activeSeasonMedia.posterUrl
                         }
                         alt={`Episode ${ep.number}: ${ep.title}`}
                         artTheme={ep.artTheme}
@@ -477,8 +775,8 @@ export function DetailPage() {
                         type="button"
                         onClick={() =>
                           openPlayer(
-                            anime.id,
-                            currentSeason?.seasonNumber ?? 1,
+                            playerTargetAnimeId,
+                            playerTargetSeasonNum,
                             ep.number
                           )
                         }
@@ -536,7 +834,7 @@ export function DetailPage() {
                           onClick={() => {
                             toggleEpisodeWatched(
                               anime.id,
-                              currentSeason?.seasonNumber ?? 1,
+                              activeSeasonNumber,
                               ep.number
                             );
                             setOpenEpisodeMenu(null);
@@ -550,8 +848,8 @@ export function DetailPage() {
                           onClick={() => {
                             setOpenEpisodeMenu(null);
                             openPlayer(
-                              anime.id,
-                              currentSeason?.seasonNumber ?? 1,
+                              playerTargetAnimeId,
+                              playerTargetSeasonNum,
                               ep.number
                             );
                           }}
@@ -605,8 +903,8 @@ export function DetailPage() {
                         <ArtworkDisplay
                           imageUrl={
                             trailer.thumbnailUrl ||
-                            resolvedMedia.heroImageUrl ||
-                            resolvedMedia.posterUrl
+                            activeSeasonMedia.heroImageUrl ||
+                            activeSeasonMedia.posterUrl
                           }
                           alt={trailer.title}
                           artTheme={anime.artTheme}
@@ -725,30 +1023,52 @@ export function DetailPage() {
           </section>
         )}
 
-        {/* 5. CAST & CREW CAROUSEL */}
-        {anime.cast.length > 0 && (
+        {/* 5. CAST & CREW CAROUSEL (Image 4 1-to-1) */}
+        {activeSeasonMedia.cast.length > 0 && (
           <section aria-labelledby="heading-cast" className="mt-9 text-left">
-            <h2
-              id="heading-cast"
-              className="mb-3.5 flex items-center gap-1 text-xl font-bold tracking-tight text-white sm:text-2xl"
+            <Link
+              to={`/anime/${activeSeasonMedia.effectiveAnimeId}/cast`}
+              state={{
+                cast: activeSeasonMedia.cast,
+                title: activeSeasonMedia.title,
+                animeId: activeSeasonMedia.effectiveAnimeId,
+              }}
+              className="group mb-3.5 inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
             >
-              <span>Cast &amp; Crew</span>
-              <ChevronRight className="h-5 w-5 text-white/55" aria-hidden="true" />
-            </h2>
+              <h2
+                id="heading-cast"
+                className="text-xl font-bold tracking-tight text-white transition-colors group-hover:text-[#0A84FF] sm:text-2xl"
+              >
+                Cast &amp; Crew
+              </h2>
+              <ChevronRight
+                className="h-5 w-5 stroke-[2.6] text-white/55 transition-transform group-hover:translate-x-0.5 group-hover:text-[#0A84FF]"
+                aria-hidden="true"
+              />
+            </Link>
+
             <div className="scrollbar-hide -mx-5 flex gap-3.5 overflow-x-auto px-5 pb-2 sm:-mx-8 sm:px-8">
-              {anime.cast.map((member) => (
-                <div
-                  key={member.id}
-                  className="flex w-22 shrink-0 flex-col items-center text-center sm:w-26"
+              {activeSeasonMedia.cast.map((member) => (
+                <Link
+                  key={`${activeSeasonMedia.effectiveAnimeId}-${member.id}`}
+                  to={buildPersonProfilePath(member)}
+                  state={{
+                    member,
+                    fromAnimeId: activeSeasonMedia.effectiveAnimeId,
+                    fromTitle: activeSeasonMedia.title,
+                  }}
+                  className="group flex w-24 shrink-0 flex-col items-center text-center focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[104px]"
                 >
-                  <CastAvatar member={member} />
-                  <p className="mt-2 w-full truncate text-xs font-semibold text-white sm:text-sm">
+                  <div className="transition-transform duration-150 group-hover:scale-[1.03] group-active:scale-[0.97]">
+                    <PersonAvatar member={member} size="carousel" />
+                  </div>
+                  <p className="mt-2 line-clamp-2 w-full text-center text-[13px] leading-[1.2] font-bold text-white transition-colors group-hover:text-[#0A84FF] sm:text-[14px]">
                     {member.name}
                   </p>
-                  <p className="w-full truncate text-[11px] text-white/55 sm:text-xs">
+                  <p className="mt-0.5 line-clamp-2 w-full text-center text-[12px] leading-[1.2] font-medium text-[#8E8E93] sm:text-[13px]">
                     {member.character}
                   </p>
-                </div>
+                </Link>
               ))}
             </div>
           </section>
@@ -768,12 +1088,16 @@ export function DetailPage() {
             <button
               type="button"
               onClick={() => setActiveAboutSheet('synopsis')}
-              aria-label={`Read full synopsis for ${resolvedMedia.title}`}
-              className="flex min-h-[172px] w-[224px] shrink-0 flex-col justify-between rounded-2xl bg-[#1C1C1E] p-4 text-left transition-colors hover:bg-[#242428] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[260px]"
+              aria-label={`Read full synopsis for ${activeSeasonMedia.title}`}
+              className={`flex min-h-[172px] w-[224px] shrink-0 flex-col justify-between rounded-2xl p-4 text-left transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[260px] ${
+                fullPageAmbient
+                  ? 'border border-white/10 bg-[#1C1C1E]/75 backdrop-blur-md hover:bg-[#242428]/85'
+                  : 'bg-[#1C1C1E] hover:bg-[#242428]'
+              }`}
             >
               <div>
                 <h3 className="truncate text-[15px] font-bold tracking-tight text-white">
-                  {resolvedMedia.title}
+                  {activeSeasonMedia.title}
                 </h3>
                 <p className="mt-0.5 truncate text-[11px] font-bold tracking-wider text-white/50 uppercase">
                   {aboutGenres}
@@ -796,7 +1120,11 @@ export function DetailPage() {
               type="button"
               onClick={() => setActiveAboutSheet('common-sense')}
               aria-label={`Open Common Sense age rating ${commonSenseData.ageLabel} details`}
-              className="flex min-h-[172px] w-[176px] shrink-0 flex-col justify-between rounded-2xl bg-[#1C1C1E] p-4 text-left transition-colors hover:bg-[#242428] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[200px]"
+              className={`flex min-h-[172px] w-[176px] shrink-0 flex-col justify-between rounded-2xl p-4 text-left transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[200px] ${
+                fullPageAmbient
+                  ? 'border border-white/10 bg-[#1C1C1E]/75 backdrop-blur-md hover:bg-[#242428]/85'
+                  : 'bg-[#1C1C1E] hover:bg-[#242428]'
+              }`}
             >
               <div>
                 <div className="flex items-center gap-1.5">
@@ -826,7 +1154,11 @@ export function DetailPage() {
               type="button"
               onClick={() => setActiveAboutSheet('tomatometer')}
               aria-label={`Open Tomatometer ${tomatometerData.scorePercent}% review breakdown`}
-              className="flex min-h-[172px] w-[176px] shrink-0 flex-col justify-between rounded-2xl bg-[#1C1C1E] p-4 text-left transition-colors hover:bg-[#242428] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[200px]"
+              className={`flex min-h-[172px] w-[176px] shrink-0 flex-col justify-between rounded-2xl p-4 text-left transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[200px] ${
+                fullPageAmbient
+                  ? 'border border-white/10 bg-[#1C1C1E]/75 backdrop-blur-md hover:bg-[#242428]/85'
+                  : 'bg-[#1C1C1E] hover:bg-[#242428]'
+              }`}
             >
               <div>
                 <div className="flex items-center gap-1.5">
@@ -877,36 +1209,36 @@ export function DetailPage() {
                 Released
               </dt>
               <dd className="text-sm text-white/60">
-                {formatSeasonYear(anime.season, anime.releaseYear)}
+                {formatSeasonYear(activeSeasonMedia.season, activeSeasonMedia.releaseYear)}
               </dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Rated
               </dt>
-              <dd className="text-sm text-white/60">{anime.rating}</dd>
+              <dd className="text-sm text-white/60">{activeSeasonMedia.rating}</dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Content Advisories
               </dt>
               <dd className="text-sm text-white/60">
-                {anime.contentAdvisories?.join(', ') ||
-                  deriveContentAdvisories(anime.genres)}
+                {activeSeasonMedia.contentAdvisories?.join(', ') ||
+                  deriveContentAdvisories(effectiveGenres)}
               </dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Studio
               </dt>
-              <dd className="text-sm text-white/60">{anime.studio}</dd>
+              <dd className="text-sm text-white/60">{activeSeasonMedia.studio}</dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Based on
               </dt>
               <dd className="text-sm text-white/60">
-                {formatAniListSource(anime.source)}
+                {formatAniListSource(activeSeasonMedia.source)}
               </dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
@@ -964,7 +1296,7 @@ export function DetailPage() {
                 Format
               </dt>
               <dd className="text-sm text-white/60">
-                {formatAniListFormat(anime.rawFormat || anime.mediaFormat)}
+                {formatAniListFormat(activeSeasonMedia.rawFormat || anime.mediaFormat)}
               </dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
@@ -972,7 +1304,7 @@ export function DetailPage() {
                 Episodes
               </dt>
               <dd className="text-sm tabular-nums text-white/60">
-                {anime.totalEpisodes ?? displayedEpisodes.length}
+                {activeSeasonMedia.totalEpisodes ?? displayedEpisodes.length}
               </dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
@@ -986,7 +1318,7 @@ export function DetailPage() {
                 Status
               </dt>
               <dd className="text-sm text-white/60">
-                {formatAniListStatus(anime.status)}
+                {formatAniListStatus(activeSeasonMedia.status)}
               </dd>
             </div>
           </dl>
@@ -997,10 +1329,10 @@ export function DetailPage() {
       <AboutSheetModal
         activeSheet={activeAboutSheet}
         onClose={() => setActiveAboutSheet(null)}
-        title={resolvedMedia.title}
+        title={activeSeasonMedia.title}
         genresLabel={aboutGenres}
         description={activeDescription}
-        ratingLabel={deriveRatingBoxLabel(anime.rating)}
+        ratingLabel={deriveRatingBoxLabel(activeSeasonMedia.rating)}
         commonSense={commonSenseData}
         tomatometer={tomatometerData}
         officialUrl={externalSiteLinks.officialUrl}

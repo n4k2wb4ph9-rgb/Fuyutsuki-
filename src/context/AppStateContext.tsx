@@ -37,6 +37,7 @@ export type SettingsTab = 'account' | 'appearance' | 'playback' | 'preferences';
 export interface AppSettingsState {
   theme: 'dark' | 'light';
   compactCards: boolean;
+  fullPageAmbientColors: boolean;
   defaultAudio: 'SUB' | 'DUB';
   autoplayNext: boolean;
   autoSkipIntro: boolean;
@@ -153,6 +154,7 @@ function writeStorage<T>(key: string, value: T) {
 const DEFAULT_SETTINGS: AppSettingsState = {
   theme: 'dark',
   compactCards: false,
+  fullPageAmbientColors: false,
   defaultAudio: 'SUB',
   autoplayNext: true,
   autoSkipIntro: true,

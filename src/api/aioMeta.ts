@@ -44,6 +44,7 @@ export async function fetchAioMeta(
     title?: string;
     type?: 'series' | 'movie';
     kitsuId?: number;
+    bypassCache?: boolean;
     signal?: AbortSignal;
   } = {}
 ): Promise<AioMetaData | null> {
@@ -51,7 +52,7 @@ export async function fetchAioMeta(
   if (!cleanId) return null;
 
   const cacheKey = `${cleanId}|${options.kitsuId ?? ''}|${options.title ?? ''}|${options.type ?? ''}`;
-  if (aioMetaCache.has(cacheKey)) {
+  if (!options.bypassCache && aioMetaCache.has(cacheKey)) {
     return aioMetaCache.get(cacheKey) ?? null;
   }
 

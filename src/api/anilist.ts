@@ -1,5 +1,14 @@
-import type { AnimeEntry, ArtTheme, EpisodeItem } from '../data/mockData';
+import type { AnimeEntry, ArtTheme, CastMember, EpisodeItem } from '../data/mockData';
 import { filterHeroBannerItems, stripHtmlTags } from '../utils/catalog';
+import {
+  computePersonInitials,
+  deriveWorkSubtitle,
+  isAniListPlaceholderImage,
+  mergeDetailCastAndCrew,
+  normalizeStaffRoleLabel,
+  type ActorFilmographyItem,
+  type StaffProfileData,
+} from '../utils/castFilmography';
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
 
@@ -51,6 +60,7 @@ export interface AniListMedia {
         image?: { large?: string | null } | null;
       };
       voiceActors: Array<{
+        id?: number | null;
         name: { full: string | null };
         image?: { large?: string | null } | null;
       }>;
@@ -59,7 +69,11 @@ export interface AniListMedia {
   staff?: {
     edges: Array<{
       role: string | null;
-      node: { name: { full: string | null } };
+      node: {
+        id?: number | null;
+        name: { full: string | null };
+        image?: { large?: string | null } | null;
+      };
     }>;
   } | null;
   relations?: {
@@ -68,6 +82,7 @@ export interface AniListMedia {
       node: {
         id: number;
         type?: string | null;
+        format?: string | null;
         title?: {
           romaji?: string | null;
           english?: string | null;
@@ -77,7 +92,11 @@ export interface AniListMedia {
           extraLarge?: string | null;
           large?: string | null;
         } | null;
+        bannerImage?: string | null;
         genres?: string[] | null;
+        episodes?: number | null;
+        duration?: number | null;
+        seasonYear?: number | null;
       } | null;
     }>;
   } | null;
@@ -108,22 +127,27 @@ const DETAIL_QUERY = `
       streamingEpisodes { title thumbnail url site }
       externalLinks { site url }
       studios(isMain: true) { nodes { name } }
-      characters(sort: ROLE, perPage: 10) {
+      characters(sort: ROLE, perPage: 18) {
         edges {
           node {
             name { full }
             image { large }
           }
           voiceActors(language: JAPANESE, sort: RELEVANCE) {
+            id
             name { full }
             image { large }
           }
         }
       }
-      staff(sort: RELEVANCE, perPage: 8) {
+      staff(sort: RELEVANCE, perPage: 10) {
         edges {
           role
-          node { name { full } }
+          node {
+            id
+            name { full }
+            image { large }
+          }
         }
       }
       relations {
@@ -132,9 +156,14 @@ const DETAIL_QUERY = `
           node {
             id
             type
+            format
             title { romaji english native }
             coverImage { extraLarge large }
+            bannerImage
             genres
+            episodes
+            duration
+            seasonYear
           }
         }
       }
@@ -180,13 +209,6 @@ const THEME_PALETTES: ArtTheme[] = [
   { from: '#1A0A14', via: '#4A1530', to: '#000000', accent: '#FF375F', motif: 'titan' },
 ];
 
-function computeInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '??';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
 export function mapAniListMediaToAnimeEntry(
   media: AniListMedia,
   index: number = 0
@@ -225,23 +247,46 @@ export function mapAniListMediaToAnimeEntry(
     };
   });
 
-  const castFromApi =
+  const voiceCastFromApi: CastMember[] =
     media.characters?.edges
       ?.filter((edge) => edge.node?.name?.full)
-      .slice(0, 10)
+      .slice(0, 18)
       .map((edge, idx) => {
-        const actorName = edge.voiceActors?.[0]?.name?.full || 'Japanese Cast';
-        const actorImage =
-          edge.voiceActors?.[0]?.image?.large || edge.node?.image?.large || undefined;
+        const primaryActor = edge.voiceActors?.[0];
+        const actorName = primaryActor?.name?.full || 'Japanese Cast';
+        const rawImage = primaryActor?.image?.large || edge.node?.image?.large || undefined;
+        const actorImage = isAniListPlaceholderImage(rawImage) ? undefined : rawImage;
         const characterName = edge.node.name.full || 'Main Cast';
         return {
           id: `anilist-cast-${media.id}-${idx}`,
-          initials: computeInitials(actorName),
+          staffId: primaryActor?.id ?? undefined,
+          initials: computePersonInitials(actorName),
           name: actorName,
           character: characterName,
+          roleType: 'CAST',
           imageUrl: actorImage,
         };
       }) ?? [];
+
+  const crewFromApi: CastMember[] =
+    media.staff?.edges
+      ?.filter((edge) => edge.node?.name?.full)
+      .slice(0, 8)
+      .map((edge, idx) => {
+        const personName = edge.node.name.full || 'Staff';
+        const rawImage = edge.node.image?.large || undefined;
+        return {
+          id: `anilist-crew-${media.id}-${idx}`,
+          staffId: edge.node.id ?? undefined,
+          initials: computePersonInitials(personName),
+          name: personName,
+          character: normalizeStaffRoleLabel(edge.role),
+          roleType: 'CREW',
+          imageUrl: isAniListPlaceholderImage(rawImage) ? undefined : rawImage,
+        };
+      }) ?? [];
+
+  const castFromApi = mergeDetailCastAndCrew(voiceCastFromApi, crewFromApi);
 
   const staffEdges = media.staff?.edges ?? [];
   const directorEdge = staffEdges.find((e) =>
@@ -265,24 +310,34 @@ export function mapAniListMediaToAnimeEntry(
         ]
       : [];
 
-  const relatedItems =
-    media.relations?.edges
-      ?.filter((edge) => edge.node?.type === 'ANIME' && edge.node?.id)
-      .slice(0, 8)
-      .map((edge) => ({
-        id: String(edge.node!.id),
-        title:
-          edge.node!.title?.english ||
-          edge.node!.title?.romaji ||
-          `Anime #${edge.node!.id}`,
-        nativeTitle: edge.node!.title?.native || undefined,
-        posterUrl:
-          edge.node!.coverImage?.extraLarge ||
-          edge.node!.coverImage?.large ||
-          undefined,
-        genre: edge.node!.genres?.[0] || primaryGenre,
-        relationType: edge.relationType || undefined,
-      })) ?? [];
+  const animeEdges =
+    media.relations?.edges?.filter((edge) => edge.node?.type === 'ANIME' && edge.node?.id) ?? [];
+
+  const sortedAnimeEdges = [...animeEdges].sort((a, b) => {
+    const rank = (rel?: string | null) =>
+      rel === 'SEQUEL' ? 0 : rel === 'PREQUEL' ? 1 : 2;
+    return rank(a.relationType) - rank(b.relationType);
+  });
+
+  const relatedItems = sortedAnimeEdges.slice(0, 12).map((edge) => ({
+    id: String(edge.node!.id),
+    title:
+      edge.node!.title?.english ||
+      edge.node!.title?.romaji ||
+      `Anime #${edge.node!.id}`,
+    nativeTitle: edge.node!.title?.native || undefined,
+    posterUrl:
+      edge.node!.coverImage?.extraLarge ||
+      edge.node!.coverImage?.large ||
+      undefined,
+    bannerImage: edge.node!.bannerImage || undefined,
+    genre: edge.node!.genres?.[0] || primaryGenre,
+    relationType: edge.relationType || undefined,
+    format: edge.node!.format || undefined,
+    releaseYear: edge.node!.seasonYear ? String(edge.node!.seasonYear) : undefined,
+    totalEpisodes: edge.node!.episodes ?? undefined,
+    episodeDurationMinutes: edge.node!.duration ?? undefined,
+  }));
 
   const externalLinks =
     media.externalLinks
@@ -338,16 +393,79 @@ export function mapAniListMediaToAnimeEntry(
   };
 }
 
+const animeDetailCache = new Map<number, AnimeEntry>();
+
 export async function fetchAnimeById(
   id: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { bypassCache?: boolean }
 ): Promise<AnimeEntry> {
+  const cached = !options?.bypassCache ? animeDetailCache.get(id) : undefined;
+  if (cached) {
+    return cached;
+  }
   const data = await runAniListQuery<{ Media: AniListMedia }>(
     DETAIL_QUERY,
     { id },
     signal
   );
-  return mapAniListMediaToAnimeEntry(data.Media, 0);
+  const mapped = mapAniListMediaToAnimeEntry(data.Media, 0);
+  animeDetailCache.set(id, mapped);
+  return mapped;
+}
+
+const SEQUEL_FORMATS = new Set(['TV', 'TV_SHORT', 'ONA']);
+
+export async function fetchSequelChain(
+  startAnime: AnimeEntry,
+  signal?: AbortSignal,
+  maxHops: number = 4
+): Promise<AnimeEntry[]> {
+  const chain: AnimeEntry[] = [startAnime];
+  const visited = new Set<string>([startAnime.id]);
+  let current: AnimeEntry = startAnime;
+
+  for (let hop = 0; hop < maxHops; hop += 1) {
+    const nextSequelRel = (current.relatedItems ?? []).find(
+      (rel) =>
+        rel.relationType === 'SEQUEL' &&
+        !visited.has(rel.id) &&
+        (!rel.format || SEQUEL_FORMATS.has(rel.format.toUpperCase()))
+    );
+    if (!nextSequelRel) break;
+    visited.add(nextSequelRel.id);
+
+    const sequelNumId = Number(nextSequelRel.id);
+    if (!Number.isInteger(sequelNumId) || sequelNumId <= 0) break;
+
+    try {
+      const nextAnime = await fetchAnimeById(sequelNumId, signal);
+      chain.push(nextAnime);
+      current = nextAnime;
+    } catch {
+      // Fallback gracefully with the relation node metadata already present
+      chain.push({
+        ...startAnime,
+        id: nextSequelRel.id,
+        title: nextSequelRel.title,
+        nativeTitle: nextSequelRel.nativeTitle ?? startAnime.nativeTitle,
+        posterUrl: nextSequelRel.posterUrl ?? startAnime.posterUrl,
+        bannerImage: nextSequelRel.bannerImage ?? startAnime.bannerImage,
+        heroUrl:
+          nextSequelRel.bannerImage ||
+          nextSequelRel.posterUrl ||
+          startAnime.heroUrl,
+        releaseYear: nextSequelRel.releaseYear ?? startAnime.releaseYear,
+        totalEpisodes: nextSequelRel.totalEpisodes ?? startAnime.totalEpisodes,
+        episodeDurationMinutes:
+          nextSequelRel.episodeDurationMinutes ?? startAnime.episodeDurationMinutes,
+        relatedItems: [],
+      });
+      break;
+    }
+  }
+
+  return chain;
 }
 
 // Lightweight stubs for catalog endpoints — full queries remain available via AniList detail.
@@ -368,6 +486,23 @@ const LIST_QUERY = `
         duration
         seasonYear
         studios(isMain: true) { nodes { name } }
+        relations {
+          edges {
+            relationType
+            node {
+              id
+              type
+              format
+              title { romaji english native }
+              coverImage { extraLarge large }
+              bannerImage
+              genres
+              episodes
+              duration
+              seasonYear
+            }
+          }
+        }
       }
     }
   }
@@ -485,3 +620,249 @@ export async function browseAniListAnime(
   if (params.status && params.status !== 'ALL') variables.status = params.status;
   return fetchList(variables, signal);
 }
+
+interface RawAniListStaffMediaEdge {
+  characterRole?: string | null;
+  staffRole?: string | null;
+  characters?: Array<{ name?: { full?: string | null } | null }> | null;
+  node?: {
+    id: number;
+    type?: string | null;
+    format?: string | null;
+    genres?: string[] | null;
+    seasonYear?: number | null;
+    averageScore?: number | null;
+    isAdult?: boolean | null;
+    title?: {
+      english?: string | null;
+      romaji?: string | null;
+      native?: string | null;
+    } | null;
+    coverImage?: {
+      extraLarge?: string | null;
+      large?: string | null;
+    } | null;
+    bannerImage?: string | null;
+  } | null;
+}
+
+interface RawAniListStaffResponse {
+  Staff: {
+    id: number;
+    name?: { full?: string | null; native?: string | null } | null;
+    image?: { large?: string | null } | null;
+    primaryOccupations?: string[] | null;
+    description?: string | null;
+    characterMedia?: {
+      edges?: RawAniListStaffMediaEdge[] | null;
+    } | null;
+    staffMedia?: {
+      edges?: RawAniListStaffMediaEdge[] | null;
+    } | null;
+  } | null;
+}
+
+const STAFF_PROFILE_FIELDS = `
+  id
+  name { full native }
+  image { large }
+  primaryOccupations
+  description(asHtml: false)
+  characterMedia(sort: POPULARITY_DESC, page: 1, perPage: 36) {
+    edges {
+      characterRole
+      characters { name { full } }
+      node {
+        id
+        type
+        format
+        genres
+        seasonYear
+        averageScore
+        isAdult
+        title { english romaji native }
+        coverImage { extraLarge large }
+        bannerImage
+      }
+    }
+  }
+  staffMedia(sort: POPULARITY_DESC, page: 1, perPage: 30) {
+    edges {
+      staffRole
+      node {
+        id
+        type
+        format
+        genres
+        seasonYear
+        averageScore
+        isAdult
+        title { english romaji native }
+        coverImage { extraLarge large }
+        bannerImage
+      }
+    }
+  }
+`;
+
+const STAFF_BY_ID_QUERY = `
+  query ($id: Int) {
+    Staff(id: $id) {
+      ${STAFF_PROFILE_FIELDS}
+    }
+  }
+`;
+
+const STAFF_BY_NAME_QUERY = `
+  query ($search: String) {
+    Staff(search: $search) {
+      ${STAFF_PROFILE_FIELDS}
+    }
+  }
+`;
+
+const staffProfileCache = new Map<string, StaffProfileData>();
+
+function mapStaffEdgesToWorks(
+  edges: RawAniListStaffMediaEdge[] | null | undefined,
+  kind: 'character' | 'staff'
+): ActorFilmographyItem[] {
+  if (!Array.isArray(edges)) return [];
+  const items: ActorFilmographyItem[] = [];
+
+  for (const edge of edges) {
+    const node = edge?.node;
+    if (!node || !node.id || node.isAdult) continue;
+    if (node.type && node.type !== 'ANIME') continue;
+    const title =
+      node.title?.english || node.title?.romaji || node.title?.native || `Anime #${node.id}`;
+    const genres = (node.genres ?? []).filter(Boolean);
+    const characterName =
+      kind === 'character' ? edge.characters?.[0]?.name?.full ?? undefined : undefined;
+    const staffRole =
+      kind === 'staff' ? normalizeStaffRoleLabel(edge.staffRole) : undefined;
+
+    const draft: ActorFilmographyItem = {
+      id: String(node.id),
+      title,
+      subtitle: '',
+      format: node.format || 'TV',
+      genres: genres.length > 0 ? genres : ['Anime'],
+      posterUrl: node.coverImage?.extraLarge || node.coverImage?.large || undefined,
+      bannerImage: node.bannerImage || undefined,
+      releaseYear: node.seasonYear ? String(node.seasonYear) : undefined,
+      averageScore: node.averageScore ?? undefined,
+      isAdult: Boolean(node.isAdult),
+      characterName,
+      staffRole,
+    };
+    draft.subtitle = deriveWorkSubtitle(draft);
+    items.push(draft);
+  }
+
+  return items;
+}
+
+export async function fetchStaffProfile(
+  params: { staffId?: number; name?: string },
+  signal?: AbortSignal
+): Promise<StaffProfileData | null> {
+  const hasId =
+    typeof params.staffId === 'number' &&
+    Number.isInteger(params.staffId) &&
+    params.staffId > 0;
+  const cleanName = params.name?.trim() || '';
+  if (!hasId && !cleanName) return null;
+
+  const cacheKey = hasId ? `id:${params.staffId}` : `name:${cleanName.toLowerCase()}`;
+  const cached = staffProfileCache.get(cacheKey);
+  if (cached) return cached;
+
+  let staff: RawAniListStaffResponse['Staff'] | null = null;
+  if (hasId) {
+    try {
+      const data = await runAniListQuery<RawAniListStaffResponse>(
+        STAFF_BY_ID_QUERY,
+        { id: params.staffId },
+        signal
+      );
+      staff = data.Staff;
+    } catch {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    }
+  }
+
+  if (!staff && cleanName) {
+    const data = await runAniListQuery<RawAniListStaffResponse>(
+      STAFF_BY_NAME_QUERY,
+      { search: cleanName },
+      signal
+    );
+    staff = data.Staff;
+  }
+
+  if (!staff) return null;
+
+  const charWorks = mapStaffEdgesToWorks(staff.characterMedia?.edges, 'character');
+  const staffWorks = mapStaffEdgesToWorks(staff.staffMedia?.edges, 'staff');
+  const rawImg = staff.image?.large;
+
+  const profile: StaffProfileData = {
+    staffId: staff.id,
+    name: staff.name?.full?.trim() || cleanName || 'Unknown Artist',
+    nativeName: staff.name?.native?.trim() || undefined,
+    imageUrl: isAniListPlaceholderImage(rawImg) ? undefined : rawImg || undefined,
+    occupations: (staff.primaryOccupations ?? []).filter(Boolean),
+    description: staff.description ? stripHtmlTags(staff.description) : undefined,
+    works: [...charWorks, ...staffWorks],
+  };
+
+  staffProfileCache.set(`id:${staff.id}`, profile);
+  if (cleanName) {
+    staffProfileCache.set(`name:${cleanName.toLowerCase()}`, profile);
+  }
+  return profile;
+}
+
+const POSTERS_BY_IDS_QUERY = `
+  query ($ids: [Int]) {
+    Page(perPage: 20) {
+      media(id_in: $ids, type: ANIME) {
+        id
+        coverImage {
+          extraLarge
+          large
+        }
+      }
+    }
+  }
+`;
+
+export async function fetchAnimePostersByIds(
+  ids: number[],
+  signal?: AbortSignal
+): Promise<Record<string, string>> {
+  const validIds = Array.from(new Set(ids.filter((n) => Number.isInteger(n) && n > 0)));
+  if (validIds.length === 0) return {};
+  try {
+    const data = await runAniListQuery<{
+      Page: {
+        media: Array<{
+          id: number;
+          coverImage?: { extraLarge?: string | null; large?: string | null } | null;
+        }>;
+      };
+    }>(POSTERS_BY_IDS_QUERY, { ids: validIds }, signal);
+    const out: Record<string, string> = {};
+    for (const item of data?.Page?.media ?? []) {
+      const poster = item.coverImage?.extraLarge || item.coverImage?.large;
+      if (item.id && poster) {
+        out[String(item.id)] = poster;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+

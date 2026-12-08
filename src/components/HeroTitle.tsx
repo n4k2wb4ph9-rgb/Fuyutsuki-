@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface HeroTitleProps {
   title: string;
@@ -22,9 +22,12 @@ export function HeroTitle({
   onLogoError,
 }: HeroTitleProps) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
     setFailed(false);
+    setLoaded(Boolean(imgRef.current?.complete && imgRef.current.naturalWidth > 0));
   }, [logoUrl, title]);
 
   const showLogo = Boolean(logoUrl && !failed);
@@ -35,10 +38,12 @@ export function HeroTitle({
     return (
       <div className={`flex w-full ${alignClasses}`}>
         <img
+          ref={imgRef}
           src={logoUrl}
           alt={title}
           referrerPolicy="no-referrer"
           decoding="async"
+          onLoad={() => setLoaded(true)}
           onError={() => {
             setFailed(true);
             onLogoError?.();
@@ -48,9 +53,9 @@ export function HeroTitle({
               ? { aspectRatio: String(logoAspectRatio) }
               : undefined
           }
-          className={`${maxHeightClassName} w-auto max-w-[82%] border-0 bg-transparent object-contain transition-opacity duration-200 ${
-            align === 'center' ? 'mx-auto' : 'mr-auto'
-          }`}
+          className={`${maxHeightClassName} w-auto max-w-[82%] border-0 bg-transparent object-contain transition-opacity duration-500 ease-out ${
+            loaded ? 'opacity-100' : 'opacity-0'
+          } ${align === 'center' ? 'mx-auto' : 'mr-auto'}`}
         />
       </div>
     );

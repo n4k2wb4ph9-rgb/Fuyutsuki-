@@ -10,6 +10,7 @@ import {
   filterAndSortBrowseAnime,
   type BrowseSortOption,
 } from '../utils/catalog';
+import { groupSequelsForSearch } from '../utils/searchGrouping';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 
 export function BrowsePage() {
@@ -94,14 +95,16 @@ export function BrowsePage() {
 
   const displayedResults = useMemo(() => {
     const base = apiResults ?? trendingAnime;
-    const mapped = base
-      .filter((item) =>
-        settings.matureFilter ? !item.genres.includes('Ecchi') : true
-      )
-      .map((entry) => ({
-        ...entry,
-        castNames: entry.cast.map((c) => c.name),
-      }));
+    const filteredBase = base.filter((item) =>
+      settings.matureFilter ? !item.genres.includes('Ecchi') : true
+    );
+    const groupedBase = query.trim()
+      ? groupSequelsForSearch(filteredBase)
+      : filteredBase;
+    const mapped = groupedBase.map((entry) => ({
+      ...entry,
+      castNames: entry.cast.map((c) => c.name),
+    }));
 
     if (apiResults) {
       return mapped;

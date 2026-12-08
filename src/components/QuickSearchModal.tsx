@@ -5,6 +5,7 @@ import { Search, X, ArrowRight } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { searchAnime } from '../api/anilist';
 import type { AnimeEntry } from '../data/mockData';
+import { groupSequelsForSearch } from '../utils/searchGrouping';
 import { ArtworkDisplay } from './ArtworkDisplay';
 
 export function QuickSearchModal() {
@@ -36,7 +37,7 @@ export function QuickSearchModal() {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const res = await searchAnime(trimmed, 8, controller.signal);
+        const res = await searchAnime(trimmed, 16, controller.signal);
         registerEntries(res);
         setLiveResults(res);
       } catch {
@@ -51,17 +52,16 @@ export function QuickSearchModal() {
   }, [query, registerEntries]);
 
   const animeMatches = useMemo(() => {
-    if (liveResults) return liveResults.slice(0, 6);
+    if (liveResults) return groupSequelsForSearch(liveResults).slice(0, 6);
     const q = query.trim().toLowerCase();
-    if (!q) return trendingAnime.slice(0, 6);
-    return trendingAnime
-      .filter(
-        (item) =>
-          item.title.toLowerCase().includes(q) ||
-          item.genre.toLowerCase().includes(q) ||
-          item.studio.toLowerCase().includes(q)
-      )
-      .slice(0, 6);
+    if (!q) return groupSequelsForSearch(trendingAnime).slice(0, 6);
+    const localMatches = trendingAnime.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.genre.toLowerCase().includes(q) ||
+        item.studio.toLowerCase().includes(q)
+    );
+    return groupSequelsForSearch(localMatches).slice(0, 6);
   }, [liveResults, query, trendingAnime]);
 
   return (

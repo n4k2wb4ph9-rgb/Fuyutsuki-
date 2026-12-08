@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react';
 import type { ArtTheme } from '../data/mockData';
 
+const DEFAULT_ART_THEME: ArtTheme = {
+  from: '#0f172a',
+  via: '#1e1b4b',
+  to: '#09090b',
+  accent: '#0A84FF',
+  motif: 'aurora',
+};
+
 interface ArtworkDisplayProps {
   imageUrl?: string;
   alt: string;
   title?: string;
-  artTheme: ArtTheme;
+  artTheme?: ArtTheme;
   className?: string;
   variant?: 'poster' | 'landscape' | 'hero';
   onError?: () => void;
@@ -15,11 +23,12 @@ export function ArtworkDisplay({
   imageUrl,
   alt,
   title,
-  artTheme,
+  artTheme = DEFAULT_ART_THEME,
   className = '',
   variant = 'poster',
   onError,
 }: ArtworkDisplayProps) {
+  const safeTheme = artTheme ?? DEFAULT_ART_THEME;
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
@@ -45,7 +54,7 @@ export function ArtworkDisplay({
     <div
       className={`relative h-full w-full overflow-hidden select-none ${className}`}
       style={{
-        background: `radial-gradient(circle at 65% 24%, ${artTheme.accent}44 0%, transparent 55%), linear-gradient(160deg, ${artTheme.from} 0%, ${artTheme.via} 52%, ${artTheme.to} 100%)`,
+        background: `radial-gradient(circle at 65% 24%, ${safeTheme.accent}44 0%, transparent 55%), linear-gradient(160deg, ${safeTheme.from} 0%, ${safeTheme.via} 52%, ${safeTheme.to} 100%)`,
       }}
       aria-label={alt}
     >
@@ -57,47 +66,47 @@ export function ArtworkDisplay({
         aria-hidden="true"
       >
         <defs>
-          <radialGradient id={`glow-${artTheme.motif}-${artTheme.accent.replace('#', '')}`} cx="50%" cy="40%" r="55%">
-            <stop offset="0%" stopColor={artTheme.accent} stopOpacity="0.6" />
-            <stop offset="100%" stopColor={artTheme.accent} stopOpacity="0" />
+          <radialGradient id={`glow-${safeTheme.motif}-${safeTheme.accent.replace('#', '')}`} cx="50%" cy="40%" r="55%">
+            <stop offset="0%" stopColor={safeTheme.accent} stopOpacity="0.6" />
+            <stop offset="100%" stopColor={safeTheme.accent} stopOpacity="0" />
           </radialGradient>
         </defs>
         <rect
           width="100%"
           height="100%"
-          fill={`url(#glow-${artTheme.motif}-${artTheme.accent.replace('#', '')})`}
+          fill={`url(#glow-${safeTheme.motif}-${safeTheme.accent.replace('#', '')})`}
         />
-        {artTheme.motif === 'blades' && (
-          <g stroke={artTheme.accent} strokeWidth="1.5" fill="none" opacity="0.65">
-            <path d="M40 360 L220 60 L235 72 L75 370 Z" fill={`${artTheme.accent}18`} />
+        {safeTheme.motif === 'blades' && (
+          <g stroke={safeTheme.accent} strokeWidth="1.5" fill="none" opacity="0.65">
+            <path d="M40 360 L220 60 L235 72 L75 370 Z" fill={`${safeTheme.accent}18`} />
             <path d="M120 400 L270 110" strokeOpacity="0.4" />
             <circle cx="150" cy="180" r="78" strokeOpacity="0.25" />
           </g>
         )}
-        {artTheme.motif === 'eclipse' && (
-          <g fill="none" stroke={artTheme.accent}>
+        {safeTheme.motif === 'eclipse' && (
+          <g fill="none" stroke={safeTheme.accent}>
             <circle cx="150" cy="165" r="76" strokeWidth="2.5" strokeOpacity="0.7" />
             <circle cx="150" cy="165" r="54" strokeWidth="1" strokeDasharray="6 6" strokeOpacity="0.45" />
             <circle cx="150" cy="165" r="36" fill="#000000" stroke="none" />
           </g>
         )}
-        {artTheme.motif === 'cyber' && (
-          <g stroke={artTheme.accent} strokeWidth="1.2" fill="none" opacity="0.55">
+        {safeTheme.motif === 'cyber' && (
+          <g stroke={safeTheme.accent} strokeWidth="1.2" fill="none" opacity="0.55">
             <path d="M20 90 H280 M20 180 H280 M75 20 V420 M225 20 V420" strokeOpacity="0.2" />
-            <polygon points="150,75 225,185 150,295 75,185" fill={`${artTheme.accent}16`} />
+            <polygon points="150,75 225,185 150,295 75,185" fill={`${safeTheme.accent}16`} />
           </g>
         )}
-        {artTheme.motif === 'prism' && (
-          <g stroke={artTheme.accent} strokeWidth="1.4" fill="none" opacity="0.6">
-            <polygon points="150,65 245,250 55,250" fill={`${artTheme.accent}14`} />
+        {safeTheme.motif === 'prism' && (
+          <g stroke={safeTheme.accent} strokeWidth="1.4" fill="none" opacity="0.6">
+            <polygon points="150,65 245,250 55,250" fill={`${safeTheme.accent}14`} />
             <polygon points="150,105 215,230 85,230" strokeOpacity="0.45" />
           </g>
         )}
-        {(artTheme.motif === 'portal' ||
-          artTheme.motif === 'titan' ||
-          artTheme.motif === 'crown' ||
-          artTheme.motif === 'aurora') && (
-          <g stroke={artTheme.accent} strokeWidth="1.5" fill="none" opacity="0.55">
+        {(safeTheme.motif === 'portal' ||
+          safeTheme.motif === 'titan' ||
+          safeTheme.motif === 'crown' ||
+          safeTheme.motif === 'aurora') && (
+          <g stroke={safeTheme.accent} strokeWidth="1.5" fill="none" opacity="0.55">
             <circle cx="150" cy="170" r="82" strokeOpacity="0.4" />
             <circle cx="150" cy="170" r="58" strokeOpacity="0.65" />
             <path d="M150 60 V280 M40 170 H260" strokeOpacity="0.22" />

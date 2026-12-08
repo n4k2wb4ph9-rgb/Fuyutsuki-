@@ -245,6 +245,20 @@ export function SettingsModal() {
                     checked={settings.compactCards}
                     onChange={(compactCards) => updateSettings({ compactCards })}
                   />
+
+                  <ToggleRow
+                    label="Full-Page Ambient Colors"
+                    description="Extend the blurred anime artwork colors across the entire anime detail page instead of fading to black."
+                    checked={settings.fullPageAmbientColors}
+                    onChange={(fullPageAmbientColors) => {
+                      updateSettings({ fullPageAmbientColors });
+                      showToast(
+                        fullPageAmbientColors
+                          ? 'Full-page ambient colors enabled'
+                          : 'Full-page ambient colors disabled'
+                      );
+                    }}
+                  />
                 </div>
               )}
 

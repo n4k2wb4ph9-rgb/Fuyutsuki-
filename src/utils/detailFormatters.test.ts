@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   deriveAgeRatingLabel,
   deriveCommonSenseCardData,
+  deriveExternalRatingMetrics,
   deriveProviderInfo,
   deriveRatingBoxLabel,
   deriveTomatometerCardData,
@@ -113,4 +114,28 @@ test('deriveProviderInfo identifies Crunchyroll, Netflix, and falls back gracefu
   const fallback = deriveProviderInfo([], 'Kyoto Animation');
   assert.equal(fallback.brandKey, 'crunchyroll');
   assert.equal(fallback.name, 'Kyoto Animation');
+});
+
+test('deriveExternalRatingMetrics returns deterministic IMDb, TMDB, Rotten Tomatoes, MAL, and Popcornmeter scores', () => {
+  const first = deriveExternalRatingMetrics({ averageScore: 86, id: '154587' });
+  const second = deriveExternalRatingMetrics({ averageScore: 86, id: '154587' });
+  assert.deepEqual(first, second);
+  assert.match(first.imdb, /^\d\.\d$/);
+  assert.match(first.mal, /^\d\.\d$/);
+  assert.ok(first.tmdb >= 52 && first.tmdb <= 98);
+  assert.ok(first.rottenTomatoes >= 50 && first.rottenTomatoes <= 100);
+  assert.ok(first.popcornmeter >= 55 && first.popcornmeter <= 99);
+
+  const fallback = deriveExternalRatingMetrics({ averageScore: null, id: undefined });
+  assert.match(fallback.imdb, /^\d\.\d$/);
+  assert.ok(fallback.tmdb >= 52);
+});
+
+test('buildAmbientBackdropGradient fades to solid black by default and keeps ambient tint when fullPage is enabled', async () => {
+  const { buildAmbientBackdropGradient } = await import('./detailFormatters');
+  const defaultGrad = buildAmbientBackdropGradient(false);
+  const fullPageGrad = buildAmbientBackdropGradient(true);
+  assert.ok(defaultGrad.includes('#000000 100%'));
+  assert.ok(!fullPageGrad.includes('#000000 100%'));
+  assert.ok(fullPageGrad.includes('rgba(0, 0, 0, 0.54) 100%'));
 });

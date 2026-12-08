@@ -89,9 +89,7 @@ export function resolveDetailHeroMedia(params: {
     undefined;
 
   const logoUrl = !params.logoFailed
-    ? params.aioMeta
-      ? params.aioMeta.logo || ''
-      : params.fallbackLogo || ''
+    ? params.aioMeta?.logo || params.fallbackLogo || ''
     : '';
 
   return {

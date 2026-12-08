@@ -16,16 +16,25 @@ export interface EpisodeItem {
 }
 
 export interface SeasonData {
+  id?: string;
   seasonNumber: number;
   label: string;
   episodes: EpisodeItem[];
+  animeId?: string;
+  title?: string;
+  synopsis?: string;
+  posterUrl?: string;
+  heroImageUrl?: string;
+  logoUrl?: string;
 }
 
 export interface CastMember {
   id: string;
+  staffId?: number;
   initials: string;
   name: string;
   character: string;
+  roleType?: 'CAST' | 'CREW';
   imageUrl?: string;
   accentColor?: string;
 }
@@ -43,8 +52,13 @@ export interface RelatedAnimePreview {
   title: string;
   nativeTitle?: string;
   posterUrl?: string;
+  bannerImage?: string;
   genre?: string;
   relationType?: string;
+  format?: string;
+  releaseYear?: string;
+  totalEpisodes?: number;
+  episodeDurationMinutes?: number;
 }
 
 export interface ExternalLinkItem {

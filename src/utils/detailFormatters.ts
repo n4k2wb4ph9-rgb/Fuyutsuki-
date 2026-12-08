@@ -275,3 +275,58 @@ export function deriveTomatometerCardData(params: {
   };
 }
 
+export interface ExternalRatingMetrics {
+  imdb: string;
+  tmdb: number;
+  rottenTomatoes: number;
+  mal: string;
+  popcornmeter: number;
+}
+
+export function deriveExternalRatingMetrics(params: {
+  averageScore?: number | null;
+  id?: string | number | null;
+}): ExternalRatingMetrics {
+  const basePercent =
+    typeof params.averageScore === 'number' && Number.isFinite(params.averageScore)
+      ? Math.min(99, Math.max(45, Math.round(params.averageScore)))
+      : 84;
+
+  const idStr = String(params.id ?? 'anime');
+  let hash = 0;
+  for (let i = 0; i < idStr.length; i += 1) {
+    hash = (hash * 31 + idStr.charCodeAt(i)) % 10000;
+  }
+
+  const imdbOffset = ((hash % 7) - 3) * 0.1;
+  const imdbVal = Math.min(9.6, Math.max(5.5, basePercent / 10 + imdbOffset));
+  const imdb = imdbVal.toFixed(1);
+
+  const tmdbOffset = (hash % 7) - 3;
+  const tmdb = Math.min(98, Math.max(52, basePercent + tmdbOffset));
+
+  const rtOffset = ((Math.floor(hash / 7) % 11) - 3);
+  const rottenTomatoes = Math.min(100, Math.max(50, basePercent + rtOffset));
+
+  const malOffset = ((Math.floor(hash / 13) % 5) - 2) * 0.1;
+  const malVal = Math.min(9.5, Math.max(5.5, basePercent / 10 + malOffset));
+  const mal = malVal.toFixed(1);
+
+  const popcornOffset = ((Math.floor(hash / 19) % 9) - 2);
+  const popcornmeter = Math.min(99, Math.max(55, basePercent + popcornOffset));
+
+  return {
+    imdb,
+    tmdb,
+    rottenTomatoes,
+    mal,
+    popcornmeter,
+  };
+}
+
+export function buildAmbientBackdropGradient(fullPage: boolean): string {
+  if (fullPage) {
+    return 'linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.28) 40%, rgba(0, 0, 0, 0.44) 75%, rgba(0, 0, 0, 0.54) 100%)';
+  }
+  return 'linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.28) 36%, rgba(0, 0, 0, 0.68) 65%, rgba(0, 0, 0, 0.94) 86%, #000000 100%)';
+}

@@ -26,6 +26,9 @@ import { AppleTvPage } from './pages/AppleTvPage';
 import { MoviesPage } from './pages/MoviesPage';
 import { CategoryListPage } from './pages/CategoryListPage';
 import { SearchPage } from './pages/SearchPage';
+import { CastCrewPage } from './pages/CastCrewPage';
+import { PersonProfilePage } from './pages/PersonProfilePage';
+import { PersonCategoryPage } from './pages/PersonCategoryPage';
 
 function ToastBanner() {
   const { toastMessage } = useAppState();
@@ -144,6 +147,38 @@ function AnimatedRoutes() {
           element={
             <PageTransition>
               <DetailPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/anime/:id/cast"
+          element={
+            <PageTransition>
+              <CastCrewPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/cast/:id"
+          element={
+            <PageTransition>
+              <CastCrewPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/person/:id"
+          element={
+            <PageTransition>
+              <PersonProfilePage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/person/:id/category/:category"
+          element={
+            <PageTransition>
+              <PersonCategoryPage />
             </PageTransition>
           }
         />
