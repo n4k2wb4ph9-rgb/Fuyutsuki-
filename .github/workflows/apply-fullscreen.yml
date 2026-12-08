@@ -1,0 +1,20 @@
+name: Apply Fullscreen Fix
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore player + CSS fullscreen
+        run: |
+          set -e
+          python3 scripts/restore-player-fs.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status
+          git commit -m "fix(player): real fullscreen + iOS webkit + CSS fallback" || echo no-op
+          git push
