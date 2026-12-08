@@ -8,13 +8,13 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Restore nav UI
+      - name: Apply anime menu + motion polish
         run: |
           set -e
-          python3 scripts/restore-nav.py
+          python3 scripts/apply-nav.py
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git status
-          git commit -m "feat(nav): anime categories + staggered menu animations" || echo no-op
+          git commit -m "feat(nav): remove Channels/Sports, anime genres, smoother taps" || echo no-op
           git push
