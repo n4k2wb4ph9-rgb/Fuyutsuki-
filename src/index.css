@@ -227,3 +227,11 @@ body.player-fs-lock {
   overflow: hidden !important;
   touch-action: none;
 }
+
+
+/* Premium press feedback for interactive surfaces */
+button:not(:disabled),
+a,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}

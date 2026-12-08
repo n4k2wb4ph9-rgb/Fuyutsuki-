@@ -23,26 +23,19 @@ const MENU_PRIMARY_CATEGORIES = [
   { to: '/', label: 'Home' },
   { to: '/tv', label: 'Series' },
   { to: '/movies', label: 'Movies' },
-  { to: '/browse', label: 'Channels' },
-  { to: '/browse?genre=Sports', label: 'Sports' },
   { to: '/my', label: 'My Library' },
   { to: '/random', label: 'Random', isRandom: true },
 ] as const;
 
 const MENU_GENRE_LINKS = [
-  { to: '/browse?genre=Drama', label: 'Drama' },
-  { to: '/browse?genre=Comedy', label: 'Comedy' },
-  { to: '/browse?genre=Sci-Fi', label: 'Fantasy & Sci-Fi' },
   { to: '/browse?genre=Action', label: 'Action' },
-  { to: '/browse?genre=Adventure', label: 'Adventure' },
   { to: '/browse?genre=Romance', label: 'Romance' },
-  { to: '/browse?genre=Slice%20of%20Life', label: 'Slice of Life' },
-  { to: '/browse?genre=Horror', label: 'Horror' },
-  { to: '/schedule', label: 'Schedule' },
-  { to: '/discover', label: 'Discover' },
+  { to: '/browse?genre=Isekai', label: 'Isekai' },
+  { to: '/browse?genre=Shounen', label: 'Shonen' },
+  { to: '/browse?genre=Fantasy', label: 'Fantasy' },
 ] as const;
 
-const SHELF_GENRES = ['Sports', 'Drama', 'Comedy'] as const;
+const SHELF_GENRES = ['Action', 'Romance', 'Isekai', 'Shounen', 'Fantasy'] as const;
 
 export function AppSidebar() {
   const location = useLocation();
@@ -239,8 +232,8 @@ export function AppSidebar() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed inset-0 z-50 overflow-y-auto bg-black/90 text-white backdrop-blur-lg"
+            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed inset-0 z-50 overflow-y-auto bg-black/92 text-white backdrop-blur-xl"
           >
             <div className="mx-auto flex min-h-full max-w-7xl flex-col pt-[max(env(safe-area-inset-top),0.85rem)] pr-[max(env(safe-area-inset-right),1.25rem)] pb-[max(env(safe-area-inset-bottom),2.5rem)] pl-[max(env(safe-area-inset-left),1.25rem)] sm:px-8 sm:pt-5 sm:pb-12">
               {/* Top Bar: Large 'X' left, Search + Notification Bell & Profile Avatar right (Image 4 1-to-1) */}
@@ -380,7 +373,7 @@ export function AppSidebar() {
                             key={item.to}
                             type="button"
                             onClick={handleRandomClick}
-                            className="flex min-h-[44px] w-full items-center gap-2.5 text-left text-[26px] font-extrabold tracking-tight text-white/95 transition-colors hover:text-[#0A84FF] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:text-[30px]"
+                            className="flex min-h-[44px] w-full items-center gap-2.5 text-left text-[26px] font-extrabold tracking-tight text-white/95 transition-transform hover:text-[#0A84FF] active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:text-[30px]"
                           >
                             <span>{item.label}</span>
                             <Dices className="h-5 w-5 text-white/50" aria-hidden="true" />
@@ -400,7 +393,7 @@ export function AppSidebar() {
                           key={item.to}
                           to={item.to}
                           onClick={handleClose}
-                          className={`flex min-h-[44px] items-center text-[26px] font-extrabold tracking-tight transition-colors focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:text-[30px] ${
+                          className={`flex min-h-[44px] items-center text-[26px] font-extrabold tracking-tight transition-transform focus-visible:outline-2 focus-visible:outline-[#0A84FF] active:scale-95 sm:text-[30px] ${
                             active ? 'text-[#0A84FF]' : 'text-white hover:text-[#0A84FF]'
                           }`}
                         >
@@ -429,7 +422,7 @@ export function AppSidebar() {
                         key={item.to}
                         to={item.to}
                         onClick={handleClose}
-                        className="flex min-h-[44px] items-center text-[18px] font-medium tracking-tight text-white/85 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                        className="flex min-h-[44px] items-center text-[18px] font-medium tracking-tight text-white/85 transition-transform hover:text-white active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                       >
                         {item.label}
                       </Link>
@@ -444,7 +437,7 @@ export function AppSidebar() {
                         handleClose();
                         setQuickSearchOpen(true);
                       }}
-                      className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                      className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold text-white transition-transform hover:bg-white/20 active:scale-95"
                     >
                       <Search className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Quick Find (⌘K)</span>
@@ -457,7 +450,7 @@ export function AppSidebar() {
                         openSettings('account');
                       }}
                       aria-label="Open settings"
-                      className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                      className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold text-white transition-transform hover:bg-white/20 active:scale-95"
                     >
                       <Settings className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Settings</span>
@@ -467,7 +460,7 @@ export function AppSidebar() {
                       type="button"
                       onClick={toggleTheme}
                       aria-label={isLight ? 'Switch to dark theme' : 'Switch to light theme'}
-                      className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                      className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold text-white transition-transform hover:bg-white/20 active:scale-95"
                     >
                       {isLight ? (
                         <>
