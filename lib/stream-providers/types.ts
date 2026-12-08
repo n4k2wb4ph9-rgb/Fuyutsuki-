@@ -1,4 +1,4 @@
-export type StreamProviderId = 'auto' | 'acuanime' | 'stremio' | 'fallback';
+export type StreamProviderId = 'auto' | 'acuanime' | 'stremio' | 'torrentio' | 'fallback';
 
 export interface StreamSubtitle {
   id?: string;
@@ -22,6 +22,10 @@ export interface StreamResult {
   alreadyProxied?: boolean;
   isHls?: boolean;
   intro?: { start: number; end: number };
+  isP2P?: boolean;
+  magnetUrl?: string;
+  infoHash?: string;
+  fileIdx?: number;
 }
 
 export interface ResolveStreamParams {

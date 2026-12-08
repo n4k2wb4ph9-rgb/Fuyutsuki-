@@ -151,6 +151,7 @@ export function AppleTVPlayer({
   const [providerStatuses, setProviderStatuses] = useState<ProviderStatusItem[]>([]);
   const [skipFirstAttempt, setSkipFirstAttempt] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
+  const bitplayRefreshRef = useRef(0);
 
   // AniSkip OP / ED / recap intervals
   const [skipIntervals, setSkipIntervals] = useState<AniSkipInterval[]>([]);
@@ -264,6 +265,7 @@ export function AppleTVPlayer({
     trackRefs.current = [];
     lastReportedTimeRef.current = -1;
     hasAppliedInitialSeekRef.current = false;
+    bitplayRefreshRef.current = 0;
 
     resolveStreamClient(
       {
@@ -931,6 +933,60 @@ export function AppleTVPlayer({
               vid.removeAttribute('crossorigin');
             }
             setNativeVideoUrl(fallbackUrl);
+            return;
+          }
+          // BitPlay sessions expire (~20m). Re-bridge the same magnet once.
+          if (
+            stream?.providerId === 'torrentio' &&
+            stream.magnetUrl &&
+            bitplayRefreshRef.current < 2
+          ) {
+            bitplayRefreshRef.current += 1;
+            setIsLoadingStream(true);
+            setResolutionError(null);
+            resolveStreamClient(
+              {
+                kitsuId,
+                anilistId,
+                tmdbId,
+                title,
+                episode: episodeNumber,
+                preferDub: audioMode === 'DUB',
+                provider: 'torrentio',
+                pinnedUpstream: stream.magnetUrl,
+              }
+            )
+              .then((response) => {
+                if (
+                  response.ok &&
+                  (hasValidStreamUrl(response.stream.m3u8Url) ||
+                    hasValidStreamUrl(response.stream.videoUrl))
+                ) {
+                  setStream(response.stream);
+                } else {
+                  setResolutionError({
+                    name: 'StreamResolutionError',
+                    code: 'UPSTREAM_ERROR',
+                    message:
+                      'BitPlay session expired and could not be refreshed — try another source.',
+                    attemptedProviders: ['torrentio'],
+                    canRetrySkipFirst: false,
+                    details: {},
+                  });
+                }
+              })
+              .catch(() => {
+                setResolutionError({
+                  name: 'StreamResolutionError',
+                  code: 'UPSTREAM_ERROR',
+                  message:
+                    'BitPlay session expired and could not be refreshed — try another source.',
+                  attemptedProviders: ['torrentio'],
+                  canRetrySkipFirst: false,
+                  details: {},
+                });
+              })
+              .finally(() => setIsLoadingStream(false));
             return;
           }
           if (stream && !resolutionError) {

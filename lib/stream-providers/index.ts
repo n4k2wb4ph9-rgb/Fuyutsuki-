@@ -5,6 +5,7 @@ import {
   StremioProvider,
   getStremioBaseUrl,
 } from './stremio.ts';
+import { TorrentioProvider, isTorrentioEnabled } from './torrentio.ts';
 import {
   StreamResolutionError,
   type ResolveStreamParams,
@@ -16,6 +17,7 @@ import {
 export * from './types.ts';
 export * from './acuanime.ts';
 export * from './stremio.ts';
+export * from './torrentio.ts';
 export { resolveNumericAniListId } from './aniListMap.ts';
 export { resolveKitsuId } from './kitsuMap.ts';
 
@@ -49,9 +51,11 @@ export function getFallbackStream(): StreamResult {
 export function getProviderStatuses() {
   const acuanime = new AcuAnimeProvider();
   const stremio = new StremioProvider();
+  const torrentio = new TorrentioProvider();
   return [
     { id: acuanime.id, name: acuanime.name, configured: acuanime.isConfigured() },
     { id: stremio.id, name: stremio.name, configured: stremio.isConfigured() },
+    { id: torrentio.id, name: torrentio.name, configured: torrentio.isConfigured() },
     { id: 'fallback' as const, name: 'Fallback HLS', configured: true },
   ];
 }
@@ -59,7 +63,8 @@ export function getProviderStatuses() {
 export async function warmupProviders(): Promise<void> {
   const acuanime = new AcuAnimeProvider();
   const stremio = new StremioProvider();
-  await Promise.allSettled([acuanime.warmup(), stremio.warmup()]);
+  const torrentio = new TorrentioProvider();
+  await Promise.allSettled([acuanime.warmup(), stremio.warmup(), torrentio.warmup()]);
 }
 
 export async function runProviderDiagnostics() {
@@ -143,6 +148,7 @@ export async function resolveStream(
   const defaultProviders: StreamProvider[] = [
     new AcuAnimeProvider(),
     new StremioProvider(),
+    ...(isTorrentioEnabled() ? [new TorrentioProvider()] : []),
   ];
   const allProviders = options.providersOverride ?? defaultProviders;
 

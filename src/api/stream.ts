@@ -1,4 +1,4 @@
-export type StreamProviderId = 'auto' | 'acuanime' | 'stremio' | 'fallback';
+export type StreamProviderId = 'auto' | 'acuanime' | 'stremio' | 'torrentio' | 'fallback';
 
 export interface ProviderStatusItem {
   id: Exclude<StreamProviderId, 'auto'>;
@@ -29,6 +29,10 @@ export interface ClientStreamResult {
   useLocalProxy?: boolean;
   isHls?: boolean;
   intro?: { start: number; end: number };
+  isP2P?: boolean;
+  magnetUrl?: string;
+  infoHash?: string;
+  fileIdx?: number;
   providers?: ProviderStatusItem[];
 }
 
@@ -56,9 +60,10 @@ export const STREAM_PROVIDER_OPTIONS: Array<{
   id: StreamProviderId;
   label: string;
 }> = [
-  { id: 'auto', label: 'Auto (AcuAnime → PenguPlay)' },
+  { id: 'auto', label: 'Auto (AcuAnime → PenguPlay → Torrentio/BitPlay)' },
   { id: 'acuanime', label: 'AcuAnime (Primary)' },
   { id: 'stremio', label: 'PenguPlay (Fallback)' },
+  { id: 'torrentio', label: 'Torrentio + BitPlay' },
   { id: 'fallback', label: 'Fallback HLS' },
 ];
 
@@ -69,6 +74,7 @@ export function hasValidStreamUrl(rawUrl?: string | null): boolean {
   if (typeof rawUrl !== 'string') return false;
   const trimmed = rawUrl.trim();
   if (!trimmed || /no-streams/i.test(trimmed)) return false;
+  if (trimmed.startsWith('magnet:?')) return true;
   if (trimmed.startsWith('/api/proxy') || trimmed.startsWith('/api/stream/')) {
     return true;
   }

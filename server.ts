@@ -196,12 +196,13 @@ async function createServer() {
     const provider: StreamProviderId =
       rawProvider === 'acuanime' ||
       rawProvider === 'stremio' ||
+      rawProvider === 'torrentio' ||
       rawProvider === 'fallback'
         ? rawProvider
         : 'auto';
     const skipFirst =
       req.query.skipFirst === 'true' || req.query.skipFirst === '1';
-    const pinnedUpstream = parseBoundedText(req.query.pinned, 60);
+    const pinnedUpstream = parseBoundedText(req.query.pinned, 2000);
 
     if (!kitsuId && !anilistIdParam && !tmdbId && !title) {
       res
