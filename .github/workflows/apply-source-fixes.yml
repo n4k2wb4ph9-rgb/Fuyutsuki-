@@ -1,0 +1,20 @@
+name: Apply Source Fixes
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply player source fixes
+        run: |
+          set -e
+          python3 scripts/apply-source-fixes.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status
+          git commit -m "fix(stream): BitPlay URL validation + provider chain improvements" || echo no-op
+          git push
