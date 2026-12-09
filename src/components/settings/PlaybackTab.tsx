@@ -16,6 +16,7 @@ import {
 
 const SERVER_OPTIONS: Array<{ value: StreamServerPreference; label: string }> = [
   { value: 'auto', label: 'Auto' },
+  { value: 'anikoto', label: 'Anikoto' },
   { value: 'animee', label: 'Animee' },
   { value: 'acuanime', label: 'AcuAnime' },
   { value: 'stremio', label: 'PenguPlay' },
