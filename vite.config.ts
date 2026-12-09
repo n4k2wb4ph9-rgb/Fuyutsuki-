@@ -40,6 +40,8 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          // Never serve the SPA shell for API routes (OAuth redirects, auth, etc.)
+          navigateFallbackDenylist: [/^\/api\//],
         },
         devOptions: {
           enabled: true,

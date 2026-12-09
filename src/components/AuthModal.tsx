@@ -81,7 +81,7 @@ export function AuthModal() {
     if (provider === 'anilist') {
       setBusy(true);
       setError(null);
-      window.location.href = '/api/auth/anilist';
+      window.location.assign(`${window.location.origin}/api/auth/anilist`);
       return;
     }
     setBusy(true);
