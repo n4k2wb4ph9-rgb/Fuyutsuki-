@@ -22,7 +22,17 @@ import {
   loginUser,
   getUserFromToken,
   logoutToken,
+  upsertOAuthUser,
+  getFullUserRecordFromToken,
 } from './lib/auth.ts';
+import {
+  buildAniListAuthorizeUrl,
+  exchangeAniListCode,
+  fetchAniListViewer,
+  fetchAniListMediaList,
+  getAniListConfig,
+  newOAuthState,
+} from './lib/anilistOAuth.ts';
 import {
   CORS_HEADERS,
   buildSubtitleProxyUrl,
@@ -107,6 +117,155 @@ async function createServer() {
     logoutToken(token);
     res.json({ ok: true });
   });
+
+  // --- AniList OAuth ---
+  const anilistStates = new Map<string, number>();
+  const STATE_TTL_MS = 10 * 60 * 1000;
+  function pruneAniListStates() {
+    const now = Date.now();
+    for (const [k, ts] of anilistStates) {
+      if (now - ts > STATE_TTL_MS) anilistStates.delete(k);
+    }
+  }
+
+  app.get('/api/auth/anilist', (_req: Request, res: Response) => {
+    const { configured } = getAniListConfig();
+    if (!configured) {
+      res.status(503).json({
+        ok: false,
+        error: 'AniList OAuth is not configured. Set ANILIST_CLIENT_ID and ANILIST_CLIENT_SECRET.',
+      });
+      return;
+    }
+    pruneAniListStates();
+    const state = newOAuthState();
+    anilistStates.set(state, Date.now());
+    const url = buildAniListAuthorizeUrl(state);
+    if (!url) {
+      res.status(503).json({ ok: false, error: 'Could not build AniList authorize URL.' });
+      return;
+    }
+    res.redirect(302, url);
+  });
+
+  app.get('/api/auth/anilist/callback', async (req: Request, res: Response) => {
+    const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+    const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
+    const errorParam = typeof req.query.error === 'string' ? req.query.error : '';
+
+    const frontendOrigin =
+      process.env.PUBLIC_APP_URL?.trim() ||
+      process.env.RENDER_EXTERNAL_URL?.trim() ||
+      'https://fuyu-6anq.onrender.com';
+
+    const fail = (msg: string) => {
+      const dest = new URL('/', frontendOrigin);
+      dest.searchParams.set('auth_error', msg);
+      res.redirect(302, dest.toString());
+    };
+
+    if (errorParam) {
+      fail('AniList authorization was denied.');
+      return;
+    }
+    if (!code) {
+      fail('Missing authorization code from AniList.');
+      return;
+    }
+    pruneAniListStates();
+    if (!state || !anilistStates.has(state)) {
+      fail('Invalid or expired OAuth state. Try again.');
+      return;
+    }
+    anilistStates.delete(state);
+
+    const tokenResult = await exchangeAniListCode(code);
+    if (!tokenResult.ok) {
+      fail(tokenResult.error);
+      return;
+    }
+
+    const viewerResult = await fetchAniListViewer(tokenResult.accessToken);
+    if (!viewerResult.ok) {
+      fail(viewerResult.error);
+      return;
+    }
+
+    const session = upsertOAuthUser({
+      provider: 'anilist',
+      externalId: String(viewerResult.viewer.id),
+      name: viewerResult.viewer.name || `AniList ${viewerResult.viewer.id}`,
+      accessToken: tokenResult.accessToken,
+    });
+    if (!session.ok) {
+      fail(session.error);
+      return;
+    }
+
+    const dest = new URL('/', frontendOrigin);
+    dest.searchParams.set('auth_token', session.token);
+    dest.searchParams.set('provider', 'anilist');
+    dest.searchParams.set('import_lists', '1');
+    res.redirect(302, dest.toString());
+  });
+
+  app.get('/api/auth/anilist/lists', async (req: Request, res: Response) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const full = getFullUserRecordFromToken(token);
+    if (!full) {
+      res.status(401).json({ ok: false, error: 'Not signed in.' });
+      return;
+    }
+    if (!full.oauthAccessToken || full.oauthProvider !== 'anilist') {
+      res.status(400).json({
+        ok: false,
+        error: 'This account is not linked to AniList with a stored access token.',
+      });
+      return;
+    }
+    const externalId = full.externalId ? Number(full.externalId) : NaN;
+    if (!Number.isFinite(externalId)) {
+      res.status(400).json({ ok: false, error: 'Missing AniList user id.' });
+      return;
+    }
+    const listResult = await fetchAniListMediaList(full.oauthAccessToken, externalId);
+    if (!listResult.ok) {
+      res.status(502).json(listResult);
+      return;
+    }
+
+    const statusMap: Record<string, string> = {
+      CURRENT: 'watching',
+      REPEATING: 'watching',
+      PLANNING: 'planToWatch',
+      COMPLETED: 'completed',
+      DROPPED: 'dropped',
+      PAUSED: 'paused',
+    };
+
+    const entries = listResult.entries.map((e) => ({
+      animeId: String(e.mediaId),
+      status: statusMap[e.status] || 'planToWatch',
+      progress: e.progress,
+      score: e.score,
+      title: e.title,
+      coverImage: e.coverImage,
+    }));
+
+    res.json({
+      ok: true,
+      count: entries.length,
+      entries,
+      user: {
+        id: full.id,
+        name: full.name,
+        provider: 'anilist',
+        externalId: full.externalId,
+      },
+    });
+  });
+
 
 
   app.get('/api/meta/:id', async (req: Request, res: Response) => {

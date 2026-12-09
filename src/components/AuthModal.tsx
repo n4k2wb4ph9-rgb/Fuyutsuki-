@@ -78,10 +78,19 @@ export function AuthModal() {
 
   const handleProvider = async (provider: AuthProviderId) => {
     if (busy) return;
+    if (provider === 'anilist') {
+      setBusy(true);
+      setError(null);
+      window.location.href = '/api/auth/anilist';
+      return;
+    }
     setBusy(true);
+    setError(null);
     try {
       await signInWithProvider(provider);
       setAuthOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sign-in failed.');
     } finally {
       setBusy(false);
     }
