@@ -10,22 +10,41 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Apply auth state patch
-        run: python3 scripts/apply-auth-state.py
-      - name: Ensure App imports AuthModal
+      - name: Fix missing updateSettings
         run: |
-          python3 -c "
+          set -e
+          python3 << 'PY'
           from pathlib import Path
-          p = Path('src/App.tsx')
+          p = Path('src/context/AppStateContext.tsx')
           t = p.read_text()
-          if 'AuthModal' not in t:
-              t = t.replace(\"import { ProfileSheet } from './components/ProfileSheet';\", \"import { ProfileSheet } from './components/ProfileSheet';\\nimport { AuthModal } from './components/AuthModal';\")
-              t = t.replace('      <ProfileSheet />\\n', '      <ProfileSheet />\\n      <AuthModal />\\n')
-              p.write_text(t)
-              print('App.tsx patched')
+          if 'const updateSettings = useCallback' in t:
+              print('already fixed')
           else:
-              print('App.tsx already has AuthModal')
-          "
+              old = """  const toggleTheme = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      theme: prev.theme === 'dark' ? 'light' : 'dark',
+    }));
+  }, []);
+"""
+              new = """  const updateSettings = useCallback((partial: Partial<AppSettingsState>) => {
+    setSettings((prev) => ({ ...prev, ...partial }));
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      theme: prev.theme === 'dark' ? 'light' : 'dark',
+    }));
+  }, []);
+"""
+              if old not in t:
+                  raise SystemExit('anchor not found — check AppStateContext')
+              p.write_text(t.replace(old, new, 1))
+              print('updateSettings added')
+          assert 'const updateSettings = useCallback' in p.read_text()
+          print('OK')
+          PY
       - name: Commit and push
         run: |
           set -e
@@ -33,5 +52,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git status
-          git commit -m "feat(auth): AppState sign-in + AuthModal wiring" || echo no-op
+          git commit -m "fix: define missing updateSettings (app crash on load)" || echo no-op
           git push
