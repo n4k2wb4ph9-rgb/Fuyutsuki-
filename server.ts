@@ -46,6 +46,28 @@ import {
   mapMalStatus,
 } from './lib/malOAuth.ts';
 import {
+  getGoogleConfig,
+  signGoogleState,
+  verifyGoogleState,
+  buildGoogleAuthorizeUrl,
+  exchangeGoogleCode,
+  fetchGoogleUser,
+} from './lib/googleOAuth.ts';
+import {
+  loginKitsuPassword,
+  fetchKitsuUser,
+  fetchKitsuLibrary,
+  mapKitsuStatus,
+} from './lib/kitsuOAuth.ts';
+import {
+  getAppleConfig,
+  signAppleState,
+  verifyAppleState,
+  buildAppleAuthorizeUrl,
+  exchangeAppleCode,
+  parseAppleIdToken,
+} from './lib/appleOAuth.ts';
+import {
   CORS_HEADERS,
   buildSubtitleProxyUrl,
   buildUnifiedProxyUrl,
@@ -286,6 +308,199 @@ async function createServer() {
     dest.searchParams.set('auth_token', session.token);
     dest.searchParams.set('provider', 'mal');
     dest.searchParams.set('import_lists', '1');
+    res.redirect(302, dest.toString());
+  });
+
+
+  // --- Google OAuth ---
+  app.get('/api/auth/google', (_req: Request, res: Response) => {
+    const { configured } = getGoogleConfig();
+    if (!configured) {
+      res.status(503).json({
+        ok: false,
+        error: 'Google OAuth is not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.',
+      });
+      return;
+    }
+    const state = signGoogleState();
+    const url = buildGoogleAuthorizeUrl(state);
+    if (!url) {
+      res.status(503).json({ ok: false, error: 'Could not build Google authorize URL.' });
+      return;
+    }
+    res.redirect(302, url);
+  });
+
+  app.get('/api/auth/google/callback', async (req: Request, res: Response) => {
+    const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+    const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
+    const errorParam = typeof req.query.error === 'string' ? req.query.error : '';
+    const frontendOrigin =
+      process.env.PUBLIC_APP_URL?.trim() ||
+      process.env.RENDER_EXTERNAL_URL?.trim() ||
+      'https://fuyu-6anq.onrender.com';
+    const fail = (msg: string) => {
+      const dest = new URL('/', frontendOrigin);
+      dest.searchParams.set('auth_error', msg);
+      res.redirect(302, dest.toString());
+    };
+    if (errorParam) {
+      fail('Google authorization was denied.');
+      return;
+    }
+    if (!code) {
+      fail('Missing authorization code from Google.');
+      return;
+    }
+    if (!verifyGoogleState(state)) {
+      fail('Invalid or expired OAuth state. Try again.');
+      return;
+    }
+    const tokenResult = await exchangeGoogleCode(code);
+    if (!tokenResult.ok) {
+      fail(tokenResult.error);
+      return;
+    }
+    const userResult = await fetchGoogleUser(tokenResult.accessToken);
+    if (!userResult.ok) {
+      fail(userResult.error);
+      return;
+    }
+    const session = upsertOAuthUser({
+      provider: 'google',
+      externalId: userResult.user.id,
+      name: userResult.user.name,
+      accessToken: tokenResult.accessToken,
+    });
+    if (!session.ok) {
+      fail(session.error);
+      return;
+    }
+    const dest = new URL('/', frontendOrigin);
+    dest.searchParams.set('auth_token', session.token);
+    dest.searchParams.set('provider', 'google');
+    res.redirect(302, dest.toString());
+  });
+
+  // --- Kitsu (password grant) ---
+  app.post('/api/auth/kitsu', async (req: Request, res: Response) => {
+    const username = typeof req.body?.username === 'string' ? req.body.username : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const tokenResult = await loginKitsuPassword(username, password);
+    if (!tokenResult.ok) {
+      res.status(401).json({ ok: false, error: tokenResult.error });
+      return;
+    }
+    const userResult = await fetchKitsuUser(tokenResult.accessToken);
+    if (!userResult.ok) {
+      res.status(502).json({ ok: false, error: userResult.error });
+      return;
+    }
+    const session = upsertOAuthUser({
+      provider: 'kitsu',
+      externalId: userResult.user.id,
+      name: userResult.user.name,
+      accessToken: tokenResult.accessToken,
+    });
+    if (!session.ok) {
+      res.status(500).json({ ok: false, error: session.error });
+      return;
+    }
+    res.json({ ok: true, token: session.token, user: session.user, importLists: true });
+  });
+
+  app.get('/api/auth/kitsu/lists', async (req: Request, res: Response) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const full = getFullUserRecordFromToken(token);
+    if (!full) {
+      res.status(401).json({ ok: false, error: 'Not signed in.' });
+      return;
+    }
+    if (!full.oauthAccessToken || full.oauthProvider !== 'kitsu' || !full.externalId) {
+      res.status(400).json({ ok: false, error: 'Not linked to Kitsu.' });
+      return;
+    }
+    const listResult = await fetchKitsuLibrary(full.oauthAccessToken, full.externalId);
+    if (!listResult.ok) {
+      res.status(502).json({ ok: false, error: listResult.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      count: listResult.entries.length,
+      entries: listResult.entries.map((e) => ({ ...e, mappedStatus: mapKitsuStatus(e.status) })),
+    });
+  });
+
+  // --- Apple Sign In ---
+  app.get('/api/auth/apple', (_req: Request, res: Response) => {
+    const { configured } = getAppleConfig();
+    if (!configured) {
+      res.status(503).json({
+        ok: false,
+        error:
+          'Apple Sign In is not configured. Set APPLE_CLIENT_ID, APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY.',
+      });
+      return;
+    }
+    const state = signAppleState();
+    const url = buildAppleAuthorizeUrl(state);
+    if (!url) {
+      res.status(503).json({ ok: false, error: 'Could not build Apple authorize URL.' });
+      return;
+    }
+    res.redirect(302, url);
+  });
+
+  app.get('/api/auth/apple/callback', async (req: Request, res: Response) => {
+    const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+    const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
+    const errorParam = typeof req.query.error === 'string' ? req.query.error : '';
+    const frontendOrigin =
+      process.env.PUBLIC_APP_URL?.trim() ||
+      process.env.RENDER_EXTERNAL_URL?.trim() ||
+      'https://fuyu-6anq.onrender.com';
+    const fail = (msg: string) => {
+      const dest = new URL('/', frontendOrigin);
+      dest.searchParams.set('auth_error', msg);
+      res.redirect(302, dest.toString());
+    };
+    if (errorParam) {
+      fail('Apple authorization was denied.');
+      return;
+    }
+    if (!code) {
+      fail('Missing authorization code from Apple.');
+      return;
+    }
+    if (!verifyAppleState(state)) {
+      fail('Invalid or expired OAuth state. Try again.');
+      return;
+    }
+    const tokenResult = await exchangeAppleCode(code);
+    if (!tokenResult.ok) {
+      fail(tokenResult.error);
+      return;
+    }
+    const appleUser = parseAppleIdToken(tokenResult.idToken);
+    if (!appleUser) {
+      fail('Could not read Apple user identity.');
+      return;
+    }
+    const session = upsertOAuthUser({
+      provider: 'apple',
+      externalId: appleUser.id,
+      name: appleUser.name,
+      accessToken: tokenResult.accessToken,
+    });
+    if (!session.ok) {
+      fail(session.error);
+      return;
+    }
+    const dest = new URL('/', frontendOrigin);
+    dest.searchParams.set('auth_token', session.token);
+    dest.searchParams.set('provider', 'apple');
     res.redirect(302, dest.toString());
   });
 

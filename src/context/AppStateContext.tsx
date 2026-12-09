@@ -59,8 +59,10 @@ export type AuthProviderId =
   | 'telegram'
   | 'x'
   | 'apple'
+  | 'google'
   | 'anilist'
   | 'mal'
+  | 'kitsu'
   | 'email'
   | 'guest';
 
@@ -659,8 +661,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         telegram: 'Telegram',
         x: 'X',
         apple: 'Apple',
+        google: 'Google',
         anilist: 'AniList',
         mal: 'MyAnimeList',
+        kitsu: 'Kitsu',
         email: 'Email',
         guest: 'Guest',
       };

@@ -55,7 +55,7 @@ export function AuthModal() {
     userProfile,
   } = useAppState();
 
-  const [mode, setMode] = useState<'signin' | 'signup' | 'email-signin' | 'email-signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'email-signin' | 'email-signup' | 'kitsu'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -90,13 +90,28 @@ export function AuthModal() {
       window.location.assign(`${window.location.origin}/api/auth/mal`);
       return;
     }
-    if (provider === 'telegram' || provider === 'x' || provider === 'apple') {
+    if (provider === 'google') {
+      setBusy(true);
+      setError(null);
+      window.location.assign(`${window.location.origin}/api/auth/google`);
+      return;
+    }
+    if (provider === 'apple') {
+      setBusy(true);
+      setError(null);
+      window.location.assign(`${window.location.origin}/api/auth/apple`);
+      return;
+    }
+    if (provider === 'kitsu') {
+      setMode('kitsu');
+      setError(null);
+      return;
+    }
+    if (provider === 'telegram' || provider === 'x') {
       setError(
         provider === 'telegram'
           ? 'Telegram login needs a bot token (BotFather) + domain setup. Not configured yet.'
-          : provider === 'x'
-            ? 'X login needs a Twitter Developer app (OAuth 2.0). Not configured yet.'
-            : 'Apple Sign In needs an Apple Developer account + Service ID. Not configured yet.'
+          : 'X login needs a Twitter Developer app (OAuth 2.0). Not configured yet.'
       );
       return;
     }
@@ -196,7 +211,74 @@ export function AuthModal() {
               </p>
             )}
 
-            {isEmailMode ? (
+            {mode === 'kitsu' ? (
+              <form
+                className="mt-6 space-y-3"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (busy) return;
+                  setBusy(true);
+                  setError(null);
+                  try {
+                    const res = await fetch('/api/auth/kitsu', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ username: email.trim(), password }),
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.ok) throw new Error(data.error || 'Kitsu sign-in failed');
+                    // Reuse email session path via token in URL-style handler
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('auth_token', data.token);
+                    url.searchParams.set('provider', 'kitsu');
+                    url.searchParams.set('import_lists', '1');
+                    window.location.replace(url.toString());
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Kitsu sign-in failed');
+                    setBusy(false);
+                  }
+                }}
+              >
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-white/55">Kitsu email or username</span>
+                  <input
+                    type="text"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full rounded-xl border border-white/12 bg-white/6 px-4 py-3 text-sm text-white outline-none ring-[#FD755C] placeholder:text-white/35 focus:ring-2"
+                    placeholder="you@example.com"
+                    autoComplete="username"
+                  />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-white/55">Password</span>
+                  <input
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full rounded-xl border border-white/12 bg-white/6 px-4 py-3 text-sm text-white outline-none ring-[#FD755C] placeholder:text-white/35 focus:ring-2"
+                    placeholder="Kitsu password"
+                    autoComplete="current-password"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[#FD755C] text-[15px] font-semibold text-white transition-transform active:scale-[0.98] disabled:opacity-60"
+                >
+                  {busy ? 'Signing in…' : 'Sign in with Kitsu'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMode('signin'); setError(null); }}
+                  className="w-full py-2 text-center text-sm font-medium text-white/55 transition-colors hover:text-white"
+                >
+                  Back to all options
+                </button>
+              </form>
+            ) : isEmailMode ? (
               <form onSubmit={handleEmailSubmit} className="mt-6 space-y-3">
                 {mode === 'email-signup' && (
                   <label className="block">
@@ -278,6 +360,14 @@ export function AuthModal() {
                   <button type="button" disabled={busy} onClick={() => handleProvider('mal')} className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#2E51A2] text-[14px] font-semibold text-white transition-transform active:scale-[0.98] disabled:opacity-60">
                     <MalIcon className="text-[13px]" />
                     MyAnimeList
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button type="button" disabled={busy} onClick={() => handleProvider('google')} className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-white text-[14px] font-semibold text-black transition-transform active:scale-[0.98] disabled:opacity-60">
+                    Google
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => handleProvider('kitsu')} className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#FD755C] text-[14px] font-semibold text-white transition-transform active:scale-[0.98] disabled:opacity-60">
+                    Kitsu
                   </button>
                 </div>
                 <button type="button" disabled={busy} onClick={() => { setMode(isSignup ? 'email-signup' : 'email-signin'); setError(null); }} className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl bg-white/10 text-[15px] font-semibold text-white transition-transform hover:bg-white/14 active:scale-[0.98] disabled:opacity-60">
