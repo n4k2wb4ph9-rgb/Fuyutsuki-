@@ -5,6 +5,12 @@
   :root {
     color-scheme: dark;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', system-ui, sans-serif;
+    --anikura-accent: #F472B6;
+    --anikura-palette-tint: rgba(255, 255, 255, 0.08);
+    --anikura-sub-color: #ffffff;
+    --anikura-sub-bg: rgba(0, 0, 0, 0.72);
+    --anikura-sub-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    --anikura-sub-font: inherit;
   }
 
   html,
@@ -15,10 +21,47 @@
   }
 
   video::cue {
-    color: #ffffff;
-    background-color: rgba(0, 0, 0, 0.72);
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    color: var(--anikura-sub-color, #ffffff);
+    background-color: var(--anikura-sub-bg, rgba(0, 0, 0, 0.72));
+    text-shadow: var(--anikura-sub-shadow, 0 1px 3px rgba(0, 0, 0, 0.9));
+    font-family: var(--anikura-sub-font, inherit);
   }
+}
+
+.anikura-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 9999px;
+  outline: none;
+  cursor: pointer;
+}
+
+.anikura-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.anikura-range::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+.anikura-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  cursor: pointer;
 }
 
 .scrollbar-hide {

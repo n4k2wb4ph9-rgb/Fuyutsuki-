@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -21,6 +21,8 @@ export function GenrePage() {
   const { genre: rawGenre } = useParams<{ genre: string }>();
   const navigate = useNavigate();
   const { trendingAnime, catalogMap, registerEntries, openPlayer } = useAppState();
+  const catalogMapRef = useRef(catalogMap);
+  catalogMapRef.current = catalogMap;
 
   const genreCategory = useMemo(() => {
     return findGenreCategory(rawGenre);
@@ -101,7 +103,7 @@ export function GenrePage() {
         setMoviesAnime(
           movieList.length > 0
             ? movieList
-            : Object.values(catalogMap).filter((a) => a.mediaFormat === 'MOVIE').slice(0, 10)
+            : Object.values(catalogMapRef.current).filter((a) => a.mediaFormat === 'MOVIE').slice(0, 10)
         );
       } catch {
         if (!controller.signal.aborted) {
@@ -120,7 +122,7 @@ export function GenrePage() {
     return () => {
       controller.abort();
     };
-  }, [genreCategory, trendingAnime, catalogMap, registerEntries]);
+  }, [genreCategory, trendingAnime, registerEntries]);
 
   // Featured title is the #1 anime in that category (Image 2 1-to-1)
   const featuredAnime = useMemo(() => {
@@ -133,9 +135,11 @@ export function GenrePage() {
       <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-white/10 bg-black/85 px-4 backdrop-blur-2xl sm:px-8">
         <button
           type="button"
-          onClick={() => navigate(-1)}
+          onClick={() =>
+            window.history.length > 1 ? navigate(-1) : navigate('/browse')
+          }
           aria-label="Go Back"
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white shadow-md transition-transform hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white shadow-md transition-transform hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
         >
           <ChevronLeft className="h-6 w-6 stroke-[2.4]" aria-hidden="true" />
         </button>
@@ -286,7 +290,7 @@ export function GenrePage() {
           </div>
 
           {isLoading && popularAnime.length === 0 ? (
-            <div className="flex gap-3 overflow-x-auto pb-4 no-scrollbar sm:gap-4">
+            <div className="flex gap-3 overflow-x-auto pb-4 scrollbar-hide sm:gap-4">
               {Array.from({ length: 6 }).map((_, i) => (
                 <div
                   key={`skeleton-pop-${i}`}
@@ -295,7 +299,7 @@ export function GenrePage() {
               ))}
             </div>
           ) : (
-            <div className="flex gap-3.5 overflow-x-auto pb-4 no-scrollbar sm:gap-4">
+            <div className="flex gap-3.5 overflow-x-auto pb-4 scrollbar-hide sm:gap-4">
               {popularAnime.map((item) => (
                 <motion.div
                   key={`pop-${item.id}`}
@@ -352,7 +356,7 @@ export function GenrePage() {
           </div>
 
           {isLoading && topRatedAnime.length === 0 ? (
-            <div className="flex gap-3 overflow-x-auto pb-4 no-scrollbar sm:gap-4">
+            <div className="flex gap-3 overflow-x-auto pb-4 scrollbar-hide sm:gap-4">
               {Array.from({ length: 6 }).map((_, i) => (
                 <div
                   key={`skeleton-top-${i}`}
@@ -361,7 +365,7 @@ export function GenrePage() {
               ))}
             </div>
           ) : (
-            <div className="flex gap-3.5 overflow-x-auto pb-4 no-scrollbar sm:gap-4">
+            <div className="flex gap-3.5 overflow-x-auto pb-4 scrollbar-hide sm:gap-4">
               {topRatedAnime.map((item) => (
                 <motion.div
                   key={`top-${item.id}`}
@@ -414,7 +418,7 @@ export function GenrePage() {
               </h3>
             </div>
 
-            <div className="flex gap-3.5 overflow-x-auto pb-4 no-scrollbar sm:gap-4">
+            <div className="flex gap-3.5 overflow-x-auto pb-4 scrollbar-hide sm:gap-4">
               {moviesAnime.map((item) => (
                 <motion.div
                   key={`mov-${item.id}`}

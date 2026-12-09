@@ -51,7 +51,11 @@ export function WatchPage() {
   const [aioMeta, setAioMeta] = useState<AioMetaData | null>(null);
 
   const [audioMode, setAudioMode] = useState<'SUB' | 'DUB'>(settings.defaultAudio);
-  const [provider, setProvider] = useState<StreamProviderId>('auto');
+  const [provider, setProvider] = useState<StreamProviderId>(() =>
+    settings.defaultAudio === 'DUB'
+      ? settings.preferredServerDub
+      : settings.preferredServerSub
+  );
   const [theaterMode, setTheaterMode] = useState(false);
   const [episodesOpen, setEpisodesOpen] = useState(false);
 
@@ -189,6 +193,7 @@ export function WatchPage() {
             autoSkipIntro={settings.autoSkipIntro}
             autoplayNext={settings.autoplayNext}
             subtitlesEnabled={settings.subtitlesEnabled}
+            seekStepSeconds={settings.seekStepSeconds}
             nextEpisodeLabel={
               nextEpisode ? `Next: EP ${nextEpisode.number}` : undefined
             }

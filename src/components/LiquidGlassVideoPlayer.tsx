@@ -21,7 +21,11 @@ export function LiquidGlassVideoPlayer() {
   } = useAppState();
 
   const [audioMode, setAudioMode] = useState<'SUB' | 'DUB'>(settings.defaultAudio);
-  const [provider, setProvider] = useState<StreamProviderId>('auto');
+  const [provider, setProvider] = useState<StreamProviderId>(() =>
+    settings.defaultAudio === 'DUB'
+      ? settings.preferredServerDub
+      : settings.preferredServerSub
+  );
 
   const anime = activePlayer ? getAnimeById(activePlayer.animeId) : undefined;
   const seasonData =
@@ -86,6 +90,7 @@ export function LiquidGlassVideoPlayer() {
           autoSkipIntro={settings.autoSkipIntro}
           autoplayNext={settings.autoplayNext}
           subtitlesEnabled={settings.subtitlesEnabled}
+          seekStepSeconds={settings.seekStepSeconds}
           nextEpisodeLabel={
             nextEpisode ? `Next: EP ${nextEpisode.number}` : undefined
           }

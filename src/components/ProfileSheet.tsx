@@ -101,16 +101,26 @@ export function ProfileSheet() {
               </div>
             </div>
 
-            <div className="mt-5 flex gap-2.5">
+            <div className="mt-5 flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileOpen(false);
+                  navigate('/profile');
+                }}
+                className="flex-1 min-h-[44px] rounded-2xl bg-gray-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200"
+              >
+                View Profile
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   setProfileOpen(false);
                   navigate('/my');
                 }}
-                className="flex-1 rounded-2xl bg-gray-900 py-2.5 text-xs font-bold text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200"
+                className="min-h-[44px] rounded-2xl border border-black/15 bg-black/[0.06] px-4 py-2.5 text-xs font-semibold hover:bg-black/10 dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/15"
               >
-                Open My Library
+                My Library
               </button>
               <button
                 type="button"
@@ -118,10 +128,10 @@ export function ProfileSheet() {
                   setProfileOpen(false);
                   openSettings('account');
                 }}
-                className="flex items-center justify-center gap-1.5 rounded-2xl border border-black/15 bg-black/[0.06] px-4 py-2.5 text-xs font-semibold hover:bg-black/10 dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/15"
+                aria-label="Open settings"
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-black/15 bg-black/[0.06] px-3.5 py-2.5 text-xs font-semibold hover:bg-black/10 dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/15"
               >
-                <Settings className="h-3.5 w-3.5" />
-                <span>Settings</span>
+                <Settings className="h-4 w-4" />
               </button>
             </div>
 

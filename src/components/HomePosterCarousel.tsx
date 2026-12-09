@@ -160,7 +160,7 @@ export function HomeContinueWatchingCarousel() {
     <section aria-labelledby="heading-continue-watching" ref={menuContainerRef}>
       <div className="px-5 sm:px-8">
         <Link
-          to="/library"
+          to="/continue-watching"
           className="group mb-3.5 inline-flex items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
         >
           <h2

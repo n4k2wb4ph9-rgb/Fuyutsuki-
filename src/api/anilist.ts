@@ -25,6 +25,7 @@ export interface AniListMedia {
   coverImage: {
     extraLarge: string | null;
     large?: string | null;
+    color?: string | null;
   } | null;
   bannerImage: string | null;
   description: string | null;
@@ -113,7 +114,7 @@ const DETAIL_QUERY = `
       format
       averageScore
       title { romaji english native }
-      coverImage { extraLarge large }
+      coverImage { extraLarge large color }
       bannerImage
       description
       genres
@@ -377,6 +378,10 @@ export function mapAniListMediaToAnimeEntry(
     posterUrl: media.coverImage?.extraLarge || media.coverImage?.large || undefined,
     bannerImage: media.bannerImage || undefined,
     heroUrl: backdropUrl,
+    coverColor:
+      media.coverImage?.color && /^#[0-9a-fA-F]{6}$/.test(media.coverImage.color)
+        ? media.coverImage.color
+        : undefined,
     artTheme: theme,
     seasons: [
       {
@@ -478,7 +483,7 @@ const LIST_QUERY = `
         format
         averageScore
         title { romaji english native }
-        coverImage { extraLarge large }
+        coverImage { extraLarge large color }
         bannerImage
         description
         genres

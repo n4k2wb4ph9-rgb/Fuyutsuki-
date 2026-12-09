@@ -22,6 +22,11 @@ import { BrowsePage } from './pages/BrowsePage';
 import { GenrePage } from './pages/GenrePage';
 import { SchedulePage } from './pages/SchedulePage';
 import { MyLibraryPage } from './pages/MyLibraryPage';
+import { LibraryListsPage } from './pages/LibraryListsPage';
+import { LibraryStudiosPage } from './pages/LibraryStudiosPage';
+import { LibrarySeriesPage } from './pages/LibrarySeriesPage';
+import { LibraryEpisodesPage } from './pages/LibraryEpisodesPage';
+import { LibraryDownloadedPage } from './pages/LibraryDownloadedPage';
 import { WatchPage } from './pages/WatchPage';
 import { RandomPage } from './pages/RandomPage';
 import { AppleTvPage } from './pages/AppleTvPage';
@@ -31,6 +36,11 @@ import { SearchPage } from './pages/SearchPage';
 import { CastCrewPage } from './pages/CastCrewPage';
 import { PersonProfilePage } from './pages/PersonProfilePage';
 import { PersonCategoryPage } from './pages/PersonCategoryPage';
+import { Profile } from './pages/Profile';
+import { TopAnimePage } from './pages/TopAnimePage';
+import { PlaylistDetailPage } from './pages/PlaylistDetailPage';
+import { ContinueWatchingPage } from './pages/ContinueWatchingPage';
+import { SettingsPage } from './pages/SettingsPage';
 
 function ToastBanner() {
   const { toastMessage } = useAppState();
@@ -45,7 +55,7 @@ function ToastBanner() {
           transition={{ duration: 0.18 }}
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed inset-x-0 top-5 z-50 flex justify-center px-4"
+          className="pointer-events-none fixed inset-x-0 top-5 z-[80] flex justify-center px-4"
         >
           <div className="liquid-glass-surface rounded-full px-5 py-2.5 text-xs font-semibold tracking-tight shadow-2xl">
             {toastMessage}
@@ -149,6 +159,102 @@ function AnimatedRoutes() {
           element={
             <PageTransition>
               <MyLibraryPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/library/lists"
+          element={
+            <PageTransition>
+              <LibraryListsPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/library/playlists"
+          element={<Navigate to="/library/lists" replace />}
+        />
+        <Route
+          path="/library/studios"
+          element={
+            <PageTransition>
+              <LibraryStudiosPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/library/artists"
+          element={<Navigate to="/library/studios" replace />}
+        />
+        <Route
+          path="/library/series"
+          element={
+            <PageTransition>
+              <LibrarySeriesPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/library/albums"
+          element={<Navigate to="/library/series" replace />}
+        />
+        <Route
+          path="/library/episodes"
+          element={
+            <PageTransition>
+              <LibraryEpisodesPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/library/songs"
+          element={<Navigate to="/library/episodes" replace />}
+        />
+        <Route
+          path="/library/downloaded"
+          element={
+            <PageTransition>
+              <LibraryDownloadedPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/profile"
+          element={
+            <PageTransition>
+              <Profile />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/profile/top-anime"
+          element={
+            <PageTransition>
+              <TopAnimePage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/profile/playlist/:id"
+          element={
+            <PageTransition>
+              <PlaylistDetailPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/continue-watching"
+          element={
+            <PageTransition>
+              <ContinueWatchingPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            <PageTransition>
+              <SettingsPage />
             </PageTransition>
           }
         />

@@ -1,0 +1,820 @@
+import type { AnimeEntry } from '../data/mockData';
+import type { WatchHistoryRecord, WatchStatus } from './catalog';
+import { deriveProfilePaletteFromHex } from './profileColor';
+
+export type TrackerProvider = 'google' | 'anilist' | 'mal' | 'kitsu';
+
+export interface LinkedAccountConfig {
+  provider: TrackerProvider;
+  username?: string;
+  token?: string;
+  connectedAt?: number;
+}
+
+export interface ExternalProfileStats {
+  completedCount: number;
+  watchingCount: number;
+  planToWatchCount: number;
+  episodesWatched: number;
+  minutesWatched: number;
+  meanScore?: number;
+  favoriteGenres?: Array<{ genre: string; count: number }>;
+}
+
+export interface ExternalUserProfile {
+  provider: TrackerProvider;
+  username: string;
+  avatarUrl?: string;
+  bannerUrl?: string;
+  about?: string;
+  stats: ExternalProfileStats;
+  entries?: AnimeEntry[];
+  statusMap?: Record<string, WatchStatus>;
+}
+
+export interface ProfileStatsSummary {
+  completedCount: number;
+  watchingCount: number;
+  planToWatchCount: number;
+  episodesWatched: number;
+  totalMinutesWatched: number;
+  totalDaysWatched: string;
+  meanScore: number;
+  favoritesCount: number;
+}
+
+export interface ContinueWatchingBlockItem {
+  animeId: string;
+  title: string;
+  season: number;
+  episodeNumber: number;
+  episodeTitle: string;
+  currentTime: number;
+  duration: number;
+  progressPercent: number;
+  minutesLeftLabel: string;
+  posterUrl?: string;
+}
+
+export interface FranchiseCollectionItem {
+  id: string;
+  name: string;
+  year: string;
+  entryCount: number;
+  coverUrl?: string;
+  primaryAnime: AnimeEntry;
+}
+
+export interface TrailerCardItem {
+  id: string;
+  animeId: string;
+  title: string;
+  year: string;
+  thumbnailUrl?: string;
+  url?: string;
+  anime: AnimeEntry;
+}
+
+export interface ProfilePlaylistCard {
+  id: string;
+  kicker: string;
+  title: string;
+  subtitle: string;
+  headerBgClass: string;
+  headerTextClass: string;
+  coverUrl?: string;
+  items: AnimeEntry[];
+  targetRoute: string;
+}
+
+export interface FavoriteGenreCard {
+  genre: string;
+  slug: string;
+  count: number;
+  coverUrl?: string;
+  artTheme?: AnimeEntry['artTheme'];
+}
+
+export interface VideoEssayItem {
+  id: string;
+  episodeBadge: string;
+  showName: string;
+  title: string;
+  description: string;
+  coverUrl?: string;
+  duration: string;
+  relatedAnimeId?: string;
+}
+
+export interface SimilarTasteItem {
+  id: string;
+  name: string;
+  subtitle: string;
+  avatarUrl?: string;
+  animeId: string;
+}
+
+export interface ProfileDynamicPalette {
+  topGlow: string;
+  midGlow: string;
+  bottomBg: string;
+  deepBg?: string;
+  accentHex: string;
+}
+
+export const LINKED_ACCOUNTS_STORAGE_KEY = 'anikura_linked_accounts_v1';
+
+export function readLinkedAccounts(): Record<TrackerProvider, LinkedAccountConfig | null> {
+  const empty: Record<TrackerProvider, LinkedAccountConfig | null> = {
+    google: null,
+    anilist: null,
+    mal: null,
+    kitsu: null,
+  };
+  try {
+    const raw = localStorage.getItem(LINKED_ACCOUNTS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Record<TrackerProvider, LinkedAccountConfig | null>>;
+      return {
+        google: parsed.google ?? null,
+        anilist: parsed.anilist ?? null,
+        mal: parsed.mal ?? null,
+        kitsu: parsed.kitsu ?? null,
+      };
+    }
+    // Check common standalone auth token keys in localStorage if another auth flow stored them
+    const anilistToken = localStorage.getItem('anilist_token') || localStorage.getItem('anilist_access_token');
+    const malToken = localStorage.getItem('mal_token') || localStorage.getItem('mal_access_token');
+    const kitsuToken = localStorage.getItem('kitsu_token') || localStorage.getItem('kitsu_access_token');
+    const googleUser = localStorage.getItem('google_user_name');
+    if (anilistToken) {
+      empty.anilist = { provider: 'anilist', token: anilistToken };
+    }
+    if (malToken) {
+      empty.mal = { provider: 'mal', token: malToken };
+    }
+    if (kitsuToken) {
+      empty.kitsu = { provider: 'kitsu', token: kitsuToken };
+    }
+    if (googleUser) {
+      empty.google = { provider: 'google', username: googleUser };
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return empty;
+}
+
+export function writeLinkedAccounts(
+  accounts: Record<TrackerProvider, LinkedAccountConfig | null>
+): void {
+  try {
+    localStorage.setItem(LINKED_ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+export function computeProfileStats(params: {
+  watchStatusMap: Record<string, WatchStatus>;
+  watchedEpisodes: Record<string, boolean>;
+  watchHistory: WatchHistoryRecord[];
+  favoriteIds: string[];
+  catalogMap: Record<string, AnimeEntry>;
+  externalStats?: ExternalProfileStats | null;
+}): ProfileStatsSummary {
+  const {
+    watchStatusMap,
+    watchedEpisodes,
+    watchHistory,
+    favoriteIds,
+    catalogMap,
+    externalStats,
+  } = params;
+
+  const statuses = Object.values(watchStatusMap);
+  const localCompleted = statuses.filter((s) => s === 'completed').length;
+  const localWatching = statuses.filter((s) => s === 'watching').length;
+  const localPlanToWatch = statuses.filter((s) => s === 'planToWatch').length;
+
+  const checkedEpCount = Object.values(watchedEpisodes).filter(Boolean).length;
+  const completedCatalogEps = Object.entries(watchStatusMap)
+    .filter(([, status]) => status === 'completed')
+    .reduce((sum, [id]) => sum + Math.max(catalogMap[id]?.totalEpisodes ?? 12, 1), 0);
+
+  const localEpisodes = Math.max(checkedEpCount + watchHistory.length, completedCatalogEps);
+  const localMinutes =
+    localEpisodes * 24 +
+    watchHistory.reduce((acc, item) => acc + Math.round((item.currentTime || 0) / 60), 0);
+
+  const completedCount = externalStats?.completedCount ?? localCompleted;
+  const watchingCount = externalStats?.watchingCount ?? localWatching;
+  const planToWatchCount = externalStats?.planToWatchCount ?? localPlanToWatch;
+  const episodesWatched = externalStats?.episodesWatched ?? localEpisodes;
+  const totalMinutesWatched = externalStats?.minutesWatched ?? localMinutes;
+  const totalDaysWatched = (totalMinutesWatched / (60 * 24)).toFixed(1);
+
+  const scoredItems = Object.keys(watchStatusMap)
+    .map((id) => catalogMap[id]?.averageScore)
+    .filter((score): score is number => typeof score === 'number' && score > 0);
+  const localMeanScore =
+    scoredItems.length > 0
+      ? Math.round(scoredItems.reduce((a, b) => a + b, 0) / scoredItems.length)
+      : 86;
+
+  return {
+    completedCount,
+    watchingCount,
+    planToWatchCount,
+    episodesWatched,
+    totalMinutesWatched,
+    totalDaysWatched,
+    meanScore: externalStats?.meanScore ?? localMeanScore,
+    favoritesCount: favoriteIds.length,
+  };
+}
+
+export function deriveDynamicProfilePalette(
+  accentHex?: string
+): ProfileDynamicPalette {
+  const normalized = (accentHex || '').trim().toLowerCase();
+  const presets: Record<string, ProfileDynamicPalette> = {
+    '#0a84ff': {
+      topGlow: '#0F4C75',
+      midGlow: '#082E49',
+      bottomBg: '#041421',
+      deepBg: '#030B12',
+      accentHex: '#0A84FF',
+    },
+    '#64d2ff': {
+      topGlow: '#0E4D64',
+      midGlow: '#083142',
+      bottomBg: '#041720',
+      deepBg: '#030D12',
+      accentHex: '#64D2FF',
+    },
+    '#ff453a': {
+      topGlow: '#5C1B24',
+      midGlow: '#2F1019',
+      bottomBg: '#12070C',
+      deepBg: '#090406',
+      accentHex: '#FF453A',
+    },
+    '#ff375f': {
+      topGlow: '#581B38',
+      midGlow: '#2D0F22',
+      bottomBg: '#110710',
+      deepBg: '#090408',
+      accentHex: '#FF375F',
+    },
+    '#bf5af2': {
+      topGlow: '#3A1E5A',
+      midGlow: '#1F1033',
+      bottomBg: '#0B0615',
+      deepBg: '#06030C',
+      accentHex: '#BF5AF2',
+    },
+    '#30d158': {
+      topGlow: '#114A35',
+      midGlow: '#0A2C21',
+      bottomBg: '#04140F',
+      deepBg: '#020B08',
+      accentHex: '#30D158',
+    },
+    '#ff9f0a': {
+      topGlow: '#543511',
+      midGlow: '#2C1B09',
+      bottomBg: '#120B04',
+      deepBg: '#0A0602',
+      accentHex: '#FF9F0A',
+    },
+  };
+
+  if (presets[normalized]) {
+    return presets[normalized];
+  }
+
+  if (normalized) {
+    const derived = deriveProfilePaletteFromHex(accentHex);
+    return {
+      topGlow: derived.topGlow,
+      midGlow: derived.midGlow,
+      bottomBg: derived.bottomBg,
+      deepBg: derived.deepBg,
+      accentHex: derived.accentHex,
+    };
+  }
+
+  // Default deep oceanic Apple Music gradient inspired by IMG_5606 - IMG_5611
+  return {
+    topGlow: '#104966',
+    midGlow: '#0A3145',
+    bottomBg: '#061D29',
+    deepBg: '#030E15',
+    accentHex: '#38BDF8',
+  };
+}
+
+export function buildContinueWatchingBlocks(
+  watchHistory: WatchHistoryRecord[],
+  catalogMap: Record<string, AnimeEntry>,
+  fallbackPool: AnimeEntry[]
+): ContinueWatchingBlockItem[] {
+  const realBlocks: ContinueWatchingBlockItem[] = watchHistory.slice(0, 4).map((item) => {
+    const entry = catalogMap[item.animeId];
+    const currentTime = item.currentTime ?? 0;
+    const duration = item.duration && item.duration > 60 ? item.duration : 24 * 60;
+    const progressPercent = Math.min(
+      96,
+      Math.max(8, Math.round((currentTime / duration) * 100))
+    );
+    const remainingMin = Math.max(1, Math.round((duration - currentTime) / 60));
+
+    return {
+      animeId: item.animeId,
+      title: entry?.title || item.title || `Anime #${item.animeId}`,
+      season: item.season || 1,
+      episodeNumber: item.episodeNumber || 1,
+      episodeTitle: item.episodeTitle || `Episode ${item.episodeNumber || 1}`,
+      currentTime,
+      duration,
+      progressPercent,
+      minutesLeftLabel: `${remainingMin}m left`,
+      posterUrl: entry?.posterUrl || item.posterUrl || item.heroUrl,
+    };
+  });
+
+  if (realBlocks.length > 0) {
+    return realBlocks;
+  }
+
+  // Synthesize crisp resume previews from trending series when watch history is empty
+  return fallbackPool
+    .filter((a) => a.mediaFormat !== 'MOVIE')
+    .slice(0, 3)
+    .map((anime, idx) => {
+      const ep = [12, 4, 8][idx] ?? 1;
+      const pct = [62, 35, 84][idx] ?? 50;
+      const minsLeft = [9, 16, 4][idx] ?? 12;
+      return {
+        animeId: anime.id,
+        title: anime.title,
+        season: 1,
+        episodeNumber: ep,
+        episodeTitle: `Episode ${ep}`,
+        currentTime: Math.round((24 * 60 * pct) / 100),
+        duration: 24 * 60,
+        progressPercent: pct,
+        minutesLeftLabel: `${minsLeft}m left`,
+        posterUrl: anime.posterUrl,
+      };
+    });
+}
+
+function normalizeFranchiseKey(title: string): string {
+  return title
+    .replace(/:\s.*$/, '')
+    .replace(/\s+(Season|Part|Cour|2nd|3rd|Final|Movie|\d+).*$/i, '')
+    .trim();
+}
+
+export function buildFranchiseCollections(
+  pool: AnimeEntry[],
+  limit: number = 8
+): FranchiseCollectionItem[] {
+  const grouped = new Map<string, AnimeEntry[]>();
+  for (const anime of pool) {
+    const key = normalizeFranchiseKey(anime.title) || anime.title;
+    const list = grouped.get(key) ?? [];
+    list.push(anime);
+    grouped.set(key, list);
+  }
+
+  const out: FranchiseCollectionItem[] = [];
+  for (const [name, entries] of grouped.entries()) {
+    const primary = entries[0];
+    if (!primary) continue;
+    const relatedCount = Math.max(entries.length, (primary.relatedItems?.length ?? 0) + 1);
+    out.push({
+      id: `franchise-${primary.id}`,
+      name,
+      year: primary.releaseYear || '2025',
+      entryCount: relatedCount,
+      coverUrl: primary.posterUrl || primary.bannerImage || primary.heroUrl,
+      primaryAnime: primary,
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export function buildProfileTrailers(
+  pool: AnimeEntry[],
+  limit: number = 8
+): TrailerCardItem[] {
+  const seen = new Set<string>();
+  const items: TrailerCardItem[] = [];
+
+  const prioritized = [...pool].sort((a, b) => {
+    const aHasTrailer = a.trailers?.[0]?.thumbnailUrl ? 1 : 0;
+    const bHasTrailer = b.trailers?.[0]?.thumbnailUrl ? 1 : 0;
+    if (aHasTrailer !== bHasTrailer) return bHasTrailer - aHasTrailer;
+    return (b.averageScore ?? 0) - (a.averageScore ?? 0);
+  });
+
+  for (const anime of prioritized) {
+    if (seen.has(anime.id)) continue;
+    seen.add(anime.id);
+    const firstTrailer = anime.trailers?.[0];
+    const thumb =
+      firstTrailer?.thumbnailUrl ||
+      anime.bannerImage ||
+      anime.heroUrl ||
+      anime.posterUrl;
+    if (!thumb) continue;
+
+    items.push({
+      id: firstTrailer?.id || `pv-${anime.id}`,
+      animeId: anime.id,
+      title: firstTrailer?.title || `${anime.title} Opening PV`,
+      year: anime.releaseYear || '2025',
+      thumbnailUrl: thumb,
+      url: firstTrailer?.url,
+      anime,
+    });
+    if (items.length >= limit) break;
+  }
+
+  return items;
+}
+
+export function buildProfilePlaylists(params: {
+  favoriteEntries: AnimeEntry[];
+  watchingEntries: AnimeEntry[];
+  planEntries: AnimeEntry[];
+  fallbackPool: AnimeEntry[];
+}): ProfilePlaylistCard[] {
+  const { favoriteEntries, watchingEntries, planEntries, fallbackPool } = params;
+
+  const essentialsPool =
+    favoriteEntries.length > 0 ? favoriteEntries : fallbackPool.slice(0, 8);
+  const watchlistPool =
+    watchingEntries.length > 0 ? watchingEntries : fallbackPool.slice(3, 11);
+  const planPool =
+    planEntries.length > 0 ? planEntries : fallbackPool.slice(6, 14);
+
+  return [
+    {
+      id: 'playlist-essentials',
+      kicker: 'Essentials',
+      title: 'Top Essentials',
+      subtitle: `${essentialsPool.length} Anime · Curated`,
+      headerBgClass: 'bg-[#7DD3FC]',
+      headerTextClass: 'text-[#082F49]',
+      coverUrl: essentialsPool[0]?.posterUrl || essentialsPool[0]?.heroUrl,
+      items: essentialsPool,
+      targetRoute: '/profile/playlist/essentials',
+    },
+    {
+      id: 'playlist-watchlist',
+      kicker: 'Watchlist',
+      title: 'Currently Watching',
+      subtitle: `${watchlistPool.length} Active Series`,
+      headerBgClass: 'bg-[#93C5FD]',
+      headerTextClass: 'text-[#0F172A]',
+      coverUrl: watchlistPool[0]?.posterUrl || watchlistPool[0]?.heroUrl,
+      items: watchlistPool,
+      targetRoute: '/profile/playlist/watchlist',
+    },
+    {
+      id: 'playlist-plan',
+      kicker: 'Up Next',
+      title: 'Plan to Watch',
+      subtitle: `${planPool.length} Saved Titles`,
+      headerBgClass: 'bg-[#C4B5FD]',
+      headerTextClass: 'text-[#1E1B4B]',
+      coverUrl: planPool[0]?.posterUrl || planPool[0]?.heroUrl,
+      items: planPool,
+      targetRoute: '/profile/playlist/plan-to-watch',
+    },
+  ];
+}
+
+export function buildFavoriteGenres(
+  trackedEntries: AnimeEntry[],
+  fallbackPool: AnimeEntry[],
+  externalGenres?: Array<{ genre: string; count: number }>
+): FavoriteGenreCard[] {
+  const sourcePool = trackedEntries.length >= 3 ? trackedEntries : fallbackPool;
+  const counts = new Map<string, { count: number; sample?: AnimeEntry }>();
+
+  if (externalGenres && externalGenres.length > 0) {
+    for (const item of externalGenres) {
+      const sample = fallbackPool.find(
+        (a) =>
+          a.genre?.toLowerCase() === item.genre.toLowerCase() ||
+          a.genres?.some((g) => g.toLowerCase() === item.genre.toLowerCase())
+      );
+      counts.set(item.genre, { count: item.count, sample });
+    }
+  } else {
+    for (const anime of sourcePool) {
+      const genres = anime.genres?.length ? anime.genres : [anime.genre];
+      for (const genre of genres) {
+        if (!genre || genre === 'Anime') continue;
+        const current = counts.get(genre);
+        counts.set(genre, {
+          count: (current?.count ?? 0) + 1,
+          sample: current?.sample ?? anime,
+        });
+      }
+    }
+  }
+
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1].count - a[1].count)
+    .slice(0, 6)
+    .map(([genre, info]) => ({
+      genre,
+      slug: genre.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      count: info.count,
+      coverUrl: info.sample?.posterUrl || info.sample?.heroUrl,
+      artTheme: info.sample?.artTheme,
+    }));
+}
+
+export function buildVideoEssays(pool: AnimeEntry[]): VideoEssayItem[] {
+  const spotlight = pool.slice(0, 4);
+  const templates = [
+    {
+      episodeBadge: 'EP.6',
+      showName: 'Sakuga Lab Podcast',
+      title: 'Frame-by-Frame Choreography & Lighting',
+      description:
+        'Breaking down kinetic camera work, smear frames, and tonal color scripting in modern seasonal hits.',
+      duration: '42m',
+    },
+    {
+      episodeBadge: 'EP.169',
+      showName: 'AniSound Radio',
+      title: 'Why Iconic Opening Themes Define an Era',
+      description:
+        'Directors and composers discuss leitmotif callbacks, BPM pacing, and title sequence visual storytelling.',
+      duration: '36m',
+    },
+    {
+      episodeBadge: 'EP.152',
+      showName: 'Studio Roundtable',
+      title: 'Inside High-Contrast Dark Fantasy Worlds',
+      description:
+        'Lead art directors unpack matte painting pipelines and atmospheric fog compositing across feature arcs.',
+      duration: '51m',
+    },
+    {
+      episodeBadge: 'EP.58',
+      showName: 'Director Commentary',
+      title: 'Adapting Emotion Without Filler Pacing',
+      description:
+        'How series composition writers balance silent character beats against high-stakes climax episodes.',
+      duration: '29m',
+    },
+  ];
+
+  return templates.map((tpl, idx) => ({
+    id: `essay-${idx + 1}`,
+    ...tpl,
+    coverUrl: spotlight[idx]?.posterUrl || spotlight[idx]?.heroUrl,
+    relatedAnimeId: spotlight[idx]?.id,
+  }));
+}
+
+export function buildSimilarTasteItems(pool: AnimeEntry[]): SimilarTasteItem[] {
+  const seen = new Set<string>();
+  const items: SimilarTasteItem[] = [];
+
+  for (const anime of pool) {
+    if (seen.has(anime.id)) continue;
+    seen.add(anime.id);
+    items.push({
+      id: `similar-${anime.id}`,
+      name: anime.studio !== 'Japanese Animation Studio' ? anime.studio : anime.title,
+      subtitle: anime.title,
+      avatarUrl: anime.posterUrl || anime.heroUrl,
+      animeId: anime.id,
+    });
+    if (items.length >= 8) break;
+  }
+
+  return items;
+}
+
+const ANILIST_USER_PROFILE_QUERY = `
+  query ($name: String) {
+    User(name: $name) {
+      id
+      name
+      about(asHtml: false)
+      avatar { large medium }
+      bannerImage
+      statistics {
+        anime {
+          count
+          meanScore
+          minutesWatched
+          episodesWatched
+          genres(limit: 6, sort: COUNT_DESC) {
+            genre
+            count
+          }
+          statuses {
+            status
+            count
+          }
+        }
+      }
+    }
+  }
+`;
+
+export async function fetchAniListPublicProfile(
+  username: string,
+  token?: string,
+  signal?: AbortSignal
+): Promise<ExternalUserProfile | null> {
+  const cleanName = username.trim();
+  if (!cleanName && !token) return null;
+
+  const query = token && !cleanName
+    ? ANILIST_USER_PROFILE_QUERY.replace('query ($name: String)', 'query').replace('User(name: $name)', 'Viewer')
+    : ANILIST_USER_PROFILE_QUERY;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch('https://graphql.anilist.co', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      query,
+      variables: cleanName ? { name: cleanName } : {},
+    }),
+    signal,
+  });
+
+  if (!res.ok) return null;
+  const json = (await res.json()) as {
+    data?: {
+      User?: AniListUserPayload;
+      Viewer?: AniListUserPayload;
+    };
+  };
+
+  const user = json.data?.User ?? json.data?.Viewer;
+  if (!user) return null;
+
+  const statuses = user.statistics?.anime?.statuses ?? [];
+  const countFor = (key: string) =>
+    statuses.find((s) => s.status === key)?.count ?? 0;
+
+  return {
+    provider: 'anilist',
+    username: user.name,
+    avatarUrl: user.avatar?.large || user.avatar?.medium || undefined,
+    bannerUrl: user.bannerImage || undefined,
+    about: user.about || undefined,
+    stats: {
+      completedCount: countFor('COMPLETED') || user.statistics?.anime?.count || 0,
+      watchingCount: countFor('CURRENT'),
+      planToWatchCount: countFor('PLANNING'),
+      episodesWatched: user.statistics?.anime?.episodesWatched ?? 0,
+      minutesWatched: user.statistics?.anime?.minutesWatched ?? 0,
+      meanScore: user.statistics?.anime?.meanScore
+        ? Math.round(user.statistics.anime.meanScore)
+        : undefined,
+      favoriteGenres: user.statistics?.anime?.genres ?? [],
+    },
+  };
+}
+
+interface AniListUserPayload {
+  id: number;
+  name: string;
+  about?: string | null;
+  avatar?: { large?: string | null; medium?: string | null } | null;
+  bannerImage?: string | null;
+  statistics?: {
+    anime?: {
+      count?: number;
+      meanScore?: number;
+      minutesWatched?: number;
+      episodesWatched?: number;
+      genres?: Array<{ genre: string; count: number }>;
+      statuses?: Array<{ status: string; count: number }>;
+    } | null;
+  } | null;
+}
+
+export async function fetchKitsuPublicProfile(
+  username: string,
+  signal?: AbortSignal
+): Promise<ExternalUserProfile | null> {
+  const cleanName = username.trim();
+  if (!cleanName) return null;
+  const res = await fetch(
+    `https://kitsu.io/api/edge/users?filter[name]=${encodeURIComponent(cleanName)}`,
+    {
+      headers: { Accept: 'application/vnd.api+json' },
+      signal,
+    }
+  );
+  if (!res.ok) return null;
+  const json = (await res.json()) as {
+    data?: Array<{
+      id: string;
+      attributes?: {
+        name?: string;
+        about?: string | null;
+        avatar?: { large?: string; original?: string } | null;
+        coverImage?: { large?: string; original?: string } | null;
+      };
+    }>;
+  };
+  const user = json.data?.[0];
+  if (!user?.attributes) return null;
+
+  return {
+    provider: 'kitsu',
+    username: user.attributes.name || cleanName,
+    avatarUrl:
+      user.attributes.avatar?.original ||
+      user.attributes.avatar?.large ||
+      undefined,
+    bannerUrl:
+      user.attributes.coverImage?.original ||
+      user.attributes.coverImage?.large ||
+      undefined,
+    about: user.attributes.about || undefined,
+    stats: {
+      completedCount: 0,
+      watchingCount: 0,
+      planToWatchCount: 0,
+      episodesWatched: 0,
+      minutesWatched: 0,
+    },
+  };
+}
+
+export async function fetchMalPublicProfile(
+  username: string,
+  signal?: AbortSignal
+): Promise<ExternalUserProfile | null> {
+  const cleanName = username.trim();
+  if (!cleanName) return null;
+  const res = await fetch(
+    `https://api.jikan.moe/v4/users/${encodeURIComponent(cleanName)}/full`,
+    { signal }
+  );
+  if (!res.ok) return null;
+  const json = (await res.json()) as {
+    data?: {
+      username?: string;
+      about?: string | null;
+      images?: { jpg?: { image_url?: string }; webp?: { image_url?: string } };
+      statistics?: {
+        anime?: {
+          days_watched?: number;
+          mean_score?: number;
+          watching?: number;
+          completed?: number;
+          plan_to_watch?: number;
+          episodes_watched?: number;
+        };
+      };
+    };
+  };
+  const user = json.data;
+  if (!user) return null;
+  const animeStats = user.statistics?.anime;
+  return {
+    provider: 'mal',
+    username: user.username || cleanName,
+    avatarUrl:
+      user.images?.webp?.image_url || user.images?.jpg?.image_url || undefined,
+    about: user.about || undefined,
+    stats: {
+      completedCount: animeStats?.completed ?? 0,
+      watchingCount: animeStats?.watching ?? 0,
+      planToWatchCount: animeStats?.plan_to_watch ?? 0,
+      episodesWatched: animeStats?.episodes_watched ?? 0,
+      minutesWatched: Math.round((animeStats?.days_watched ?? 0) * 24 * 60),
+      meanScore: animeStats?.mean_score
+        ? Math.round(animeStats.mean_score * 10)
+        : undefined,
+    },
+  };
+}

@@ -77,6 +77,7 @@ export interface AppleTVPlayerProps {
   autoSkipIntro?: boolean;
   autoplayNext?: boolean;
   subtitlesEnabled?: boolean;
+  seekStepSeconds?: number;
   nextEpisodeLabel?: string;
   onNextEpisode?: () => void;
   onBack?: () => void;
@@ -123,6 +124,7 @@ export function AppleTVPlayer({
   autoSkipIntro = true,
   autoplayNext = true,
   subtitlesEnabled = true,
+  seekStepSeconds = 10,
   nextEpisodeLabel,
   onNextEpisode,
   onBack,
@@ -763,10 +765,10 @@ export function AppleTVPlayer({
         togglePlay();
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        seekRelative(10);
+        seekRelative(seekStepSeconds);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        seekRelative(-10);
+        seekRelative(-seekStepSeconds);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setIsMuted(false);
@@ -796,7 +798,7 @@ export function AppleTVPlayer({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [togglePlay, seekRelative, toggleFullscreen, openMenu, variant, onBack]);
+  }, [togglePlay, seekRelative, seekStepSeconds, toggleFullscreen, openMenu, variant, onBack]);
 
   const computePercentFromPointer = (clientX: number): number => {
     const bar = scrubberRef.current;
@@ -1515,8 +1517,8 @@ export function AppleTVPlayer({
         >
           <button
             type="button"
-            onClick={() => seekRelative(-10)}
-            aria-label="Rewind 10 seconds"
+            onClick={() => seekRelative(-seekStepSeconds)}
+            aria-label={`Rewind ${seekStepSeconds} seconds`}
             className="liquid-glass pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full text-white transition-transform hover:scale-105 active:scale-95"
           >
             <RotateCcw className="h-5 w-5" />
@@ -1537,8 +1539,8 @@ export function AppleTVPlayer({
 
           <button
             type="button"
-            onClick={() => seekRelative(10)}
-            aria-label="Forward 10 seconds"
+            onClick={() => seekRelative(seekStepSeconds)}
+            aria-label={`Forward ${seekStepSeconds} seconds`}
             className="liquid-glass pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full text-white transition-transform hover:scale-105 active:scale-95"
           >
             <RotateCw className="h-5 w-5" />
