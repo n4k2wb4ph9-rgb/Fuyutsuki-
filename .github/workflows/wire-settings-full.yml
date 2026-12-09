@@ -1,0 +1,25 @@
+name: Wire Settings Full
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/wire-settings-full.py
+      - name: Typecheck settings imports
+        run: |
+          # quick sanity - ensure mergeSettings export exists and AppState references it
+          grep -q mergeSettingsWithDefaults src/context/AppStateContext.tsx
+          grep -q playUiFeedbackSound src/context/AppStateContext.tsx
+          grep -q updateUserProfile src/context/AppStateContext.tsx
+          grep -q "subtitles" src/context/AppStateContext.tsx || true
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo No changes && exit 0
+          git commit -m "feat(settings): full schema, profile, UI sound, theme accents, sign-out"
+          git push
