@@ -429,7 +429,14 @@ async function createServer() {
     res.json({
       ok: true,
       count: listResult.entries.length,
-      entries: listResult.entries.map((e) => ({ ...e, mappedStatus: mapKitsuStatus(e.status) })),
+      entries: listResult.entries.map((e) => ({
+        animeId: String(e.mediaId),
+        status: mapKitsuStatus(e.status),
+        progress: e.progress,
+        score: e.score,
+        title: e.title,
+        coverImage: e.coverImage,
+      })),
     });
   });
 
@@ -528,8 +535,12 @@ async function createServer() {
       ok: true,
       count: listResult.entries.length,
       entries: listResult.entries.map((e) => ({
-        ...e,
-        mappedStatus: mapMalStatus(e.status),
+        animeId: String(e.mediaId),
+        status: mapMalStatus(e.status),
+        progress: e.progress,
+        score: e.score,
+        title: e.title,
+        coverImage: e.coverImage,
       })),
     });
   });

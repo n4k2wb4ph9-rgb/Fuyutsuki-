@@ -33,6 +33,7 @@ import {
   getStoredAuthToken,
   setStoredAuthToken,
   fetchAniListLists,
+  fetchProviderLists,
   type AuthUser,
 } from '../api/authClient';
 
@@ -387,13 +388,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       if (
         pr === 'anilist' ||
         pr === 'mal' ||
+        pr === 'google' ||
+        pr === 'kitsu' ||
         pr === 'email' ||
         pr === 'telegram' ||
         pr === 'x' ||
         pr === 'apple' ||
         pr === 'guest'
       ) {
-        return pr;
+        return pr as AuthProviderId;
       }
       return 'email';
     }
@@ -414,8 +417,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setUserProfile(next);
       writeStorage(STORAGE_KEYS.profile, next);
 
-      if (opts?.importLists && next.provider === 'anilist') {
-        const listResult = await fetchAniListLists(token);
+      if (
+        opts?.importLists &&
+        (next.provider === 'anilist' || next.provider === 'mal' || next.provider === 'kitsu')
+      ) {
+        const listProvider = next.provider as 'anilist' | 'mal' | 'kitsu';
+        const label =
+          listProvider === 'anilist'
+            ? 'AniList'
+            : listProvider === 'mal'
+              ? 'MyAnimeList'
+              : 'Kitsu';
+        const listResult =
+          listProvider === 'anilist'
+            ? await fetchAniListLists(token)
+            : await fetchProviderLists(listProvider, token);
         if (cancelled) return;
         if (listResult.ok && listResult.entries.length) {
           setWatchStatusMap((prev) => {
@@ -439,12 +455,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             for (const entry of listResult.entries) set.add(entry.animeId);
             return Array.from(set);
           });
-          showToast(`Imported ${listResult.count} titles from AniList`);
+          showToast(`Imported ${listResult.count} titles from ${label}`);
         } else if (!listResult.ok) {
-          showToast('Signed in with AniList (list import skipped)');
+          showToast(`Signed in with ${label} (list import skipped)`);
         } else {
-          showToast('Signed in with AniList');
+          showToast(`Signed in with ${label}`);
         }
+      } else if (opts?.importLists) {
+        showToast('Signed in');
       }
     }
 
@@ -472,7 +490,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             await applyUserSession(user, oauthToken, { importLists });
             return;
           }
-          showToast('AniList sign-in failed. Try again.');
+          showToast('Sign-in failed. Try again.');
         }
       } catch {
         // ignore

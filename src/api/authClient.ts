@@ -156,3 +156,55 @@ export async function fetchAniListLists(
     return { ok: false, error: 'Could not reach the server for list import.' };
   }
 }
+
+
+export async function fetchProviderLists(
+  provider: 'anilist' | 'mal' | 'kitsu',
+  token?: string | null
+): Promise<
+  | { ok: true; count: number; entries: AniListImportEntry[] }
+  | { ok: false; error: string }
+> {
+  if (provider === 'anilist') return fetchAniListLists(token);
+  const authToken = token ?? getStoredAuthToken();
+  if (!authToken) return { ok: false, error: 'Not signed in.' };
+  const path =
+    provider === 'mal' ? '/api/auth/mal/lists' : '/api/auth/kitsu/lists';
+  try {
+    const res = await fetch(path, {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      count?: number;
+      entries?: Array<{
+        animeId?: string;
+        mediaId?: string | number;
+        status?: string;
+        mappedStatus?: string;
+        progress?: number;
+        score?: number;
+        title?: string;
+        coverImage?: string;
+      }>;
+    };
+    if (!res.ok || !data.ok || !Array.isArray(data.entries)) {
+      return { ok: false, error: data.error || `Failed to import ${provider} lists.` };
+    }
+    const entries: AniListImportEntry[] = data.entries.map((e) => ({
+      animeId: String(e.animeId ?? e.mediaId ?? ''),
+      status: String(e.status || e.mappedStatus || 'planToWatch'),
+      progress: e.progress || 0,
+      score: e.score || 0,
+      title: e.title || `Title ${e.mediaId ?? ''}`,
+      coverImage: e.coverImage,
+    })).filter((e) => e.animeId);
+    return { ok: true, count: data.count ?? entries.length, entries };
+  } catch {
+    return { ok: false, error: 'Could not reach the server for list import.' };
+  }
+}
