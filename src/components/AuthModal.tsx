@@ -84,6 +84,22 @@ export function AuthModal() {
       window.location.assign(`${window.location.origin}/api/auth/anilist`);
       return;
     }
+    if (provider === 'mal') {
+      setBusy(true);
+      setError(null);
+      window.location.assign(`${window.location.origin}/api/auth/mal`);
+      return;
+    }
+    if (provider === 'telegram' || provider === 'x' || provider === 'apple') {
+      setError(
+        provider === 'telegram'
+          ? 'Telegram login needs a bot token (BotFather) + domain setup. Not configured yet.'
+          : provider === 'x'
+            ? 'X login needs a Twitter Developer app (OAuth 2.0). Not configured yet.'
+            : 'Apple Sign In needs an Apple Developer account + Service ID. Not configured yet.'
+      );
+      return;
+    }
     setBusy(true);
     setError(null);
     try {

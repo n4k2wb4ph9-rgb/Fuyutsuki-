@@ -35,6 +35,17 @@ import {
   verifyOAuthState,
 } from './lib/anilistOAuth.ts';
 import {
+  getMalConfig,
+  createMalPkce,
+  signMalState,
+  verifyMalState,
+  buildMalAuthorizeUrl,
+  exchangeMalCode,
+  fetchMalUser,
+  fetchMalAnimeList,
+  mapMalStatus,
+} from './lib/malOAuth.ts';
+import {
   CORS_HEADERS,
   buildSubtitleProxyUrl,
   buildUnifiedProxyUrl,
@@ -195,6 +206,117 @@ async function createServer() {
     dest.searchParams.set('provider', 'anilist');
     dest.searchParams.set('import_lists', '1');
     res.redirect(302, dest.toString());
+  });
+
+
+  // --- MyAnimeList OAuth (PKCE, plain) ---
+  app.get('/api/auth/mal', (_req: Request, res: Response) => {
+    const { configured } = getMalConfig();
+    if (!configured) {
+      res.status(503).json({
+        ok: false,
+        error: 'MAL OAuth is not configured. Set MAL_CLIENT_ID on the server.',
+      });
+      return;
+    }
+    const { verifier, challenge } = createMalPkce();
+    const state = signMalState(verifier);
+    const url = buildMalAuthorizeUrl(state, challenge);
+    if (!url) {
+      res.status(503).json({ ok: false, error: 'Could not build MAL authorize URL.' });
+      return;
+    }
+    res.redirect(302, url);
+  });
+
+  app.get('/api/auth/mal/callback', async (req: Request, res: Response) => {
+    const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+    const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
+    const errorParam = typeof req.query.error === 'string' ? req.query.error : '';
+
+    const frontendOrigin =
+      process.env.PUBLIC_APP_URL?.trim() ||
+      process.env.RENDER_EXTERNAL_URL?.trim() ||
+      'https://fuyu-6anq.onrender.com';
+
+    const fail = (msg: string) => {
+      const dest = new URL('/', frontendOrigin);
+      dest.searchParams.set('auth_error', msg);
+      res.redirect(302, dest.toString());
+    };
+
+    if (errorParam) {
+      fail('MyAnimeList authorization was denied.');
+      return;
+    }
+    if (!code) {
+      fail('Missing authorization code from MyAnimeList.');
+      return;
+    }
+    const verified = verifyMalState(state);
+    if (!verified.ok) {
+      fail('Invalid or expired OAuth state. Try again.');
+      return;
+    }
+
+    const tokenResult = await exchangeMalCode(code, verified.verifier);
+    if (!tokenResult.ok) {
+      fail(tokenResult.error);
+      return;
+    }
+
+    const userResult = await fetchMalUser(tokenResult.accessToken);
+    if (!userResult.ok) {
+      fail(userResult.error);
+      return;
+    }
+
+    const session = upsertOAuthUser({
+      provider: 'mal',
+      externalId: String(userResult.user.id),
+      name: userResult.user.name || `MAL ${userResult.user.id}`,
+      accessToken: tokenResult.accessToken,
+    });
+    if (!session.ok) {
+      fail(session.error);
+      return;
+    }
+
+    const dest = new URL('/', frontendOrigin);
+    dest.searchParams.set('auth_token', session.token);
+    dest.searchParams.set('provider', 'mal');
+    dest.searchParams.set('import_lists', '1');
+    res.redirect(302, dest.toString());
+  });
+
+  app.get('/api/auth/mal/lists', async (req: Request, res: Response) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const full = getFullUserRecordFromToken(token);
+    if (!full) {
+      res.status(401).json({ ok: false, error: 'Not signed in.' });
+      return;
+    }
+    if (!full.oauthAccessToken || full.oauthProvider !== 'mal') {
+      res.status(400).json({
+        ok: false,
+        error: 'This account is not linked to MyAnimeList with a stored access token.',
+      });
+      return;
+    }
+    const listResult = await fetchMalAnimeList(full.oauthAccessToken);
+    if (!listResult.ok) {
+      res.status(502).json({ ok: false, error: listResult.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      count: listResult.entries.length,
+      entries: listResult.entries.map((e) => ({
+        ...e,
+        mappedStatus: mapMalStatus(e.status),
+      })),
+    });
   });
 
   app.get('/api/auth/anilist/lists', async (req: Request, res: Response) => {
