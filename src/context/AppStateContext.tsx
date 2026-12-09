@@ -647,6 +647,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     showToast('Signed out');
   }, [showToast]);
 
+  const updateSettings = useCallback((partial: Partial<AppSettingsState>) => {
+    setSettings((prev) => ({ ...prev, ...partial }));
+  }, []);
+
   const toggleTheme = useCallback(() => {
     setSettings((prev) => ({
       ...prev,
