@@ -8,12 +8,13 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Restore auth files
+      - name: Apply real email auth (no sakura)
         run: |
           set -e
           python3 scripts/restore-real-auth.py
-          test -f lib/auth.ts
-          test -f src/api/authClient.ts
+          test ! -f src/components/AuthModal.tsx || ! grep -q Sakura src/components/AuthModal.tsx
+          grep -q signUpWithEmail src/context/AppStateContext.tsx
+          grep -q '/api/auth/signup' server.ts
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
