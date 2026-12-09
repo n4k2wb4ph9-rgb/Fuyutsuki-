@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Surgical patch: remove sakura, wire real email signup/login end-to-end."""
+from pathlib import Path
+
+def patch_auth_modal():
+    p = Path("src/components/AuthModal.tsx")
+    t = p.read_text()
+    # Remove SakuraMark function and usage
+    if "function SakuraMark" in t:
+        start = t.index("function SakuraMark")
+        end = t.index("export function AuthModal")
+        t = t[:start] + t[end:]
+    t = t.replace("            <SakuraMark />\n\n", "")
+    t = t.replace("<SakuraMark />\n", "")
+
+    # Expand context usage
+    t = t.replace(
+        "  const { isAuthOpen, setAuthOpen, signInWithProvider, userProfile } = useAppState();",
+        "  const {\n    isAuthOpen,\n    setAuthOpen,\n    signInWithProvider,\n    signUpWithEmail,\n    signInWithEmail,\n    userProfile,\n  } = useAppState();",
+    )
+
+    # Mode + password state
+    if "password" not in t or "signUpWithEmail" not in t:
+        t = t.replace(
+            "  const [mode, setMode] = useState<'signin' | 'signup' | 'email'>('signin');\n  const [email, setEmail] = useState('');\n  const [displayName, setDisplayName] = useState('');\n  const [busy, setBusy] = useState(false);",
+            "  const [mode, setMode] = useState<'signin' | 'signup' | 'email-signin' | 'email-signup'>('signin');\n  const [email, setEmail] = useState('');\n  const [password, setPassword] = useState('');\n  const [displayName, setDisplayName] = useState('');\n  const [busy, setBusy] = useState(false);\n  const [error, setError] = useState<string | null>(null);",
+        )
+
+    # Reset on open
+    t = t.replace(
+        "    setMode('signin');\n    setEmail('');\n    setDisplayName(userProfile.name === 'Profile' ? '' : userProfile.name);",
+        "    setMode('signin');\n    setEmail('');\n    setPassword('');\n    setDisplayName(userProfile.name === 'Profile' ? '' : userProfile.name);\n    setError(null);",
+    )
+
+    # Replace email submit handler entirely if still mock
+    old_submit = """  const handleEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) return;
+    setBusy(true);
+    try {
+      await signInWithProvider('email', {
+        email: cleanEmail,
+        name: displayName.trim() || cleanEmail.split('@')[0],
+      });
+      setAuthOpen(false);
+    } finally {
+      setBusy(false);
+    }
+  };"""
+    new_submit = """  const handleEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      if (mode === 'email-signup') {
+        await signUpWithEmail({
+          email: cleanEmail,
+          password,
+          name: displayName.trim() || cleanEmail.split('@')[0],
+        });
+      } else {
+        await signInWithEmail({ email: cleanEmail, password });
+      }
+      setAuthOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setBusy(false);
+    }
+  };"""
+    if old_submit in t:
+        t = t.replace(old_submit, new_submit)
+
+    # Title/subtitle
+    t = t.replace(
+        """  const title =
+    mode === 'signup' ? 'Create account' : mode === 'email' ? 'Continue with email' : 'Welcome back';
+  const subtitle =
+    mode === 'signup'
+      ? 'Save your lists, progress, and favorites across devices.'
+      : mode === 'email'
+        ? 'We will keep your session on this device.'
+        : 'Sign in to pick up where you left off.';""",
+        """  const isEmailMode = mode === 'email-signin' || mode === 'email-signup';
+  const isSignup = mode === 'signup' || mode === 'email-signup';
+  const title = isSignup ? 'Create account' : isEmailMode ? 'Sign in with email' : 'Welcome back';
+  const subtitle = isSignup
+    ? 'Save your lists, progress, and favorites across devices.'
+    : isEmailMode
+      ? 'Enter your email and password to continue.'
+      : 'Sign in to pick up where you left off.';""",
+    )
+
+    # Replace email form branch: mode === 'email' -> isEmailMode with password field
+    if "type=\"password\"" not in t:
+        old_form_start = "{mode === 'email' ? ("
+        if old_form_start in t:
+            t = t.replace(old_form_start, "{isEmailMode ? (", 1)
