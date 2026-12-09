@@ -3,6 +3,8 @@ export interface AuthUser {
   email: string;
   name: string;
   createdAt: number;
+  provider?: string;
+  externalId?: string;
 }
 
 export interface AuthSessionResult {
@@ -113,5 +115,44 @@ export async function logoutRemote(token?: string | null): Promise<void> {
     });
   } catch {
     // ignore
+  }
+}
+
+export interface AniListImportEntry {
+  animeId: string;
+  status: string;
+  progress: number;
+  score: number;
+  title: string;
+  coverImage?: string;
+}
+
+export async function fetchAniListLists(
+  token?: string | null
+): Promise<
+  | { ok: true; count: number; entries: AniListImportEntry[] }
+  | { ok: false; error: string }
+> {
+  const authToken = token ?? getStoredAuthToken();
+  if (!authToken) return { ok: false, error: 'Not signed in.' };
+  try {
+    const res = await fetch('/api/auth/anilist/lists', {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      count?: number;
+      entries?: AniListImportEntry[];
+    };
+    if (!res.ok || !data.ok || !Array.isArray(data.entries)) {
+      return { ok: false, error: data.error || 'Failed to import AniList lists.' };
+    }
+    return { ok: true, count: data.count ?? data.entries.length, entries: data.entries };
+  } catch {
+    return { ok: false, error: 'Could not reach the server for list import.' };
   }
 }
