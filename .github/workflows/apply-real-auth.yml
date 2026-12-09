@@ -8,16 +8,199 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Apply real email auth (no sakura)
+      - name: Wire AppState and server auth
         run: |
           set -e
-          python3 scripts/restore-real-auth.py
-          test ! -f src/components/AuthModal.tsx || ! grep -q Sakura src/components/AuthModal.tsx
-          grep -q signUpWithEmail src/context/AppStateContext.tsx
-          grep -q '/api/auth/signup' server.ts
+          python3 << 'PY'
+          from pathlib import Path
+
+          # AppState
+          p = Path('src/context/AppStateContext.tsx')
+          t = p.read_text()
+          if "from '../api/authClient'" not in t:
+              t = t.replace(
+                  "} from '../utils/catalog';\n",
+                  "} from '../utils/catalog';\nimport {\n  signupWithEmail as apiSignup,\n  loginWithEmail as apiLogin,\n  fetchAuthMe,\n  logoutRemote,\n  getStoredAuthToken,\n  setStoredAuthToken,\n} from '../api/authClient';\n",
+              )
+          if 'signUpWithEmail:' not in t:
+              t = t.replace(
+                  "  signInWithProvider: (\n    provider: AuthProviderId,\n    details?: { name?: string; email?: string }\n  ) => Promise<void>;\n  signOut: () => void;\n",
+                  "  signInWithProvider: (\n    provider: AuthProviderId,\n    details?: { name?: string; email?: string }\n  ) => Promise<void>;\n  signUpWithEmail: (input: { email: string; password: string; name?: string }) => Promise<void>;\n  signInWithEmail: (input: { email: string; password: string }) => Promise<void>;\n  signOut: () => Promise<void>;\n",
+              )
+          if 'restoreSession' not in t:
+              t = t.replace(
+                  """  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+""",
+                  """  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function restoreSession() {
+      const token = getStoredAuthToken();
+      if (!token) return;
+      const user = await fetchAuthMe(token);
+      if (cancelled) return;
+      if (!user) { setStoredAuthToken(null); return; }
+      const next: UserProfileState = {
+        name: user.name || user.email.split('@')[0] || 'User',
+        email: user.email,
+        provider: 'email',
+        signedIn: true,
+        signedInAt: Date.now(),
+      };
+      setUserProfile(next);
+      writeStorage(STORAGE_KEYS.profile, next);
+    }
+    void restoreSession();
+    return () => { cancelled = true; };
+  }, []);
+""",
+              )
+          if 'applyEmailSession' not in t:
+              t = t.replace(
+                  """  const signOut = useCallback(() => {
+    const next: UserProfileState = { name: 'Profile', signedIn: false };
+    setUserProfile(next);
+    writeStorage(STORAGE_KEYS.profile, next);
+    showToast('Signed out');
+  }, [showToast]);
+""",
+                  """  const applyEmailSession = useCallback(
+    (user: { name: string; email: string }, token: string) => {
+      setStoredAuthToken(token);
+      const next: UserProfileState = {
+        name: user.name || user.email.split('@')[0] || 'User',
+        email: user.email,
+        provider: 'email',
+        signedIn: true,
+        signedInAt: Date.now(),
+      };
+      setUserProfile(next);
+      writeStorage(STORAGE_KEYS.profile, next);
+    },
+    []
+  );
+
+  const signUpWithEmail = useCallback(
+    async (input: { email: string; password: string; name?: string }) => {
+      const result = await apiSignup(input);
+      if (!result.ok) throw new Error(result.error);
+      applyEmailSession(result.user, result.token);
+      showToast('Account created — signed in');
+    },
+    [applyEmailSession, showToast]
+  );
+
+  const signInWithEmail = useCallback(
+    async (input: { email: string; password: string }) => {
+      const result = await apiLogin(input);
+      if (!result.ok) throw new Error(result.error);
+      applyEmailSession(result.user, result.token);
+      showToast('Signed in');
+    },
+    [applyEmailSession, showToast]
+  );
+
+  const signOut = useCallback(async () => {
+    const token = getStoredAuthToken();
+    await logoutRemote(token);
+    setStoredAuthToken(null);
+    const next: UserProfileState = { name: 'Profile', signedIn: false };
+    setUserProfile(next);
+    writeStorage(STORAGE_KEYS.profile, next);
+    showToast('Signed out');
+  }, [showToast]);
+""",
+              )
+          if 'signUpWithEmail,' not in t:
+              t = t.replace(
+                  "        signInWithProvider,\n        signOut,\n        toastMessage,\n        showToast,\n",
+                  "        signInWithProvider,\n        signUpWithEmail,\n        signInWithEmail,\n        signOut,\n        toastMessage,\n        showToast,\n",
+              )
+          p.write_text(t)
+          assert 'signUpWithEmail' in t
+          print('AppState OK')
+
+          # server
+          p = Path('server.ts')
+          t = p.read_text()
+          if 'signupUser' not in t:
+              t = t.replace(
+                  "import {\n  CORS_HEADERS,\n",
+                  "import {\n  signupUser,\n  loginUser,\n  getUserFromToken,\n  logoutToken,\n} from './lib/auth.ts';\nimport {\n  CORS_HEADERS,\n",
+              )
+          if 'express.json' not in t:
+              t = t.replace(
+                  "  app.disable('x-powered-by');\n",
+                  "  app.disable('x-powered-by');\n  app.use(express.json({ limit: '32kb' }));\n",
+              )
+          if '/api/auth/signup' not in t:
+              routes = """
+  app.post('/api/auth/signup', (req: Request, res: Response) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const name = typeof req.body?.name === 'string' ? req.body.name : undefined;
+    const result = signupUser({ email, password, name });
+    if (!result.ok) { res.status(400).json(result); return; }
+    res.status(201).json(result);
+  });
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const result = loginUser({ email, password });
+    if (!result.ok) { res.status(401).json(result); return; }
+    res.json(result);
+  });
+  app.get('/api/auth/me', (req: Request, res: Response) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const user = getUserFromToken(token);
+    if (!user) { res.status(401).json({ ok: false, error: 'Not signed in.' }); return; }
+    res.json({ ok: true, user });
+  });
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    logoutToken(token);
+    res.json({ ok: true });
+  });
+
+"""
+              t = t.replace(
+                  """  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true });
+  });
+
+
+
+  app.get('/api/meta/:id',""",
+                  """  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true });
+  });
+""" + routes + """
+  app.get('/api/meta/:id',""",
+              )
+          p.write_text(t)
+          assert '/api/auth/signup' in t
+          print('server OK')
+
+          gi = Path('.gitignore')
+          g = gi.read_text() if gi.exists() else ''
+          if 'data/' not in g:
+              gi.write_text(g.rstrip() + '\n\n# Auth user store\ndata/\n')
+          print('DONE')
+          PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git status
-          git commit -m "feat(auth): working email signup/login (no sakura)" || echo no-op
+          git commit -m "feat(auth): wire AppState + server email auth routes" || echo no-op
           git push
