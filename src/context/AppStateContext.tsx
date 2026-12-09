@@ -32,6 +32,8 @@ import {
   logoutRemote,
   getStoredAuthToken,
   setStoredAuthToken,
+  fetchAniListLists,
+  type AuthUser,
 } from '../api/authClient';
 
 interface PlayerSession {
@@ -377,7 +379,103 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+
+    function providerFromUser(user: AuthUser): AuthProviderId {
+      const pr = (user.provider || '').toLowerCase();
+      if (
+        pr === 'anilist' ||
+        pr === 'mal' ||
+        pr === 'email' ||
+        pr === 'telegram' ||
+        pr === 'x' ||
+        pr === 'apple' ||
+        pr === 'guest'
+      ) {
+        return pr;
+      }
+      return 'email';
+    }
+
+    async function applyUserSession(
+      user: AuthUser,
+      token: string,
+      opts?: { importLists?: boolean }
+    ) {
+      setStoredAuthToken(token);
+      const next: UserProfileState = {
+        name: user.name || user.email.split('@')[0] || 'User',
+        email: user.email.includes('@oauth.local') ? undefined : user.email,
+        provider: providerFromUser(user),
+        signedIn: true,
+        signedInAt: Date.now(),
+      };
+      setUserProfile(next);
+      writeStorage(STORAGE_KEYS.profile, next);
+
+      if (opts?.importLists && next.provider === 'anilist') {
+        const listResult = await fetchAniListLists(token);
+        if (cancelled) return;
+        if (listResult.ok && listResult.entries.length) {
+          setWatchStatusMap((prev) => {
+            const merged = { ...prev };
+            for (const entry of listResult.entries) {
+              const status = entry.status as WatchStatus;
+              if (
+                status === 'watching' ||
+                status === 'planToWatch' ||
+                status === 'completed' ||
+                status === 'dropped' ||
+                status === 'paused'
+              ) {
+                merged[entry.animeId] = status;
+              }
+            }
+            return merged;
+          });
+          setLibraryIds((prev) => {
+            const set = new Set(prev);
+            for (const entry of listResult.entries) set.add(entry.animeId);
+            return Array.from(set);
+          });
+          showToast(`Imported ${listResult.count} titles from AniList`);
+        } else if (!listResult.ok) {
+          showToast('Signed in with AniList (list import skipped)');
+        } else {
+          showToast('Signed in with AniList');
+        }
+      }
+    }
+
     async function restoreSession() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const oauthToken = params.get('auth_token');
+        const authError = params.get('auth_error');
+        if (authError) {
+          showToast(authError);
+          const clean = new URL(window.location.href);
+          clean.searchParams.delete('auth_error');
+          window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+        }
+        if (oauthToken) {
+          const importLists = params.get('import_lists') === '1';
+          const user = await fetchAuthMe(oauthToken);
+          if (cancelled) return;
+          const clean = new URL(window.location.href);
+          clean.searchParams.delete('auth_token');
+          clean.searchParams.delete('provider');
+          clean.searchParams.delete('import_lists');
+          window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+          if (user) {
+            await applyUserSession(user, oauthToken, { importLists });
+            return;
+          }
+          showToast('AniList sign-in failed. Try again.');
+        }
+      } catch {
+        // ignore
+      }
+
       const token = getStoredAuthToken();
       if (!token) return;
       const user = await fetchAuthMe(token);
@@ -386,21 +484,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setStoredAuthToken(null);
         return;
       }
-      const next: UserProfileState = {
-        name: user.name || user.email.split('@')[0] || 'User',
-        email: user.email,
-        provider: 'email',
-        signedIn: true,
-        signedInAt: Date.now(),
-      };
-      setUserProfile(next);
-      writeStorage(STORAGE_KEYS.profile, next);
+      await applyUserSession(user, token);
     }
     void restoreSession();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [showToast]);
 
   const catalogRef = React.useRef(catalogMap);
   catalogRef.current = catalogMap;
