@@ -32,7 +32,7 @@ const MENU_GENRE_LINKS = [
   { to: '/genre/romance', label: 'Romance' },
   { to: '/genre/fantasy', label: 'Fantasy' },
   { to: '/genre/shonen', label: 'Shonen' },
-  { to: '/genre/comedy', label: 'Comedy' },
+  { to: '/genre/isekai', label: 'Isekai' },
 ] as const;
 
 const SHELF_GENRES = ['Action', 'Romance', 'Isekai', 'Shounen', 'Fantasy'] as const;

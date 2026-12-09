@@ -197,18 +197,22 @@ export function AppleTVPlayer({
     warmupStreamProvidersOnce();
   }, []);
 
-  // Load AniSkip intro / outro / recap timestamps (MAL ID via prop or AniList lookup)
+  // Load AniSkip intro / outro / recap timestamps (MAL ID via prop or AniList lookup).
+  // Re-fetch once media duration is known so episodeLength is accurate.
   useEffect(() => {
     const controller = new AbortController();
     let cancelled = false;
 
-    setSkipIntervals([]);
-    skippedSegmentsRef.current = new Set();
+    if (duration <= 0) {
+      setSkipIntervals([]);
+      skippedSegmentsRef.current = new Set();
+    }
 
     loadSkipTimesForEpisode({
       malId,
       anilistId,
       episode: episodeNumber,
+      episodeLength: duration > 30 ? duration : undefined,
       signal: controller.signal,
     })
       .then((intervals) => {
@@ -223,7 +227,7 @@ export function AppleTVPlayer({
       cancelled = true;
       controller.abort();
     };
-  }, [malId, anilistId, episodeNumber]);
+  }, [malId, anilistId, episodeNumber, duration]);
 
   // Reset initial resume state only when switching anime or episode
   useEffect(() => {

@@ -107,7 +107,14 @@ export async function fetchAniSkipTimes(
 
   const qs = new URLSearchParams();
   for (const t of SKIP_TYPES) qs.append('types', t);
-  qs.set('episodeLength', String(options?.episodeLength ?? 0));
+  // AniSkip rejects NaN/0; default to a typical 24-min episode (1440s)
+  const episodeLength =
+    typeof options?.episodeLength === 'number' &&
+    Number.isFinite(options.episodeLength) &&
+    options.episodeLength > 30
+      ? Math.round(options.episodeLength)
+      : 1440;
+  qs.set('episodeLength', String(episodeLength));
 
   try {
     const res = await fetch(`${ANISKIP_BASE}/${malId}/${episode}?${qs}`, {

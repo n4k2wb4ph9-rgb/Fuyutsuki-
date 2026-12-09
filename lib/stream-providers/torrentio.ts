@@ -395,7 +395,6 @@ export class TorrentioProvider implements StreamProvider {
           isHls: true,
           isP2P: false,
           magnetUrl: magnet,
-          magnetUri: magnet,
           infoHash,
           webtorResourceId: resId,
         };
@@ -418,7 +417,6 @@ export class TorrentioProvider implements StreamProvider {
         isHls: false,
         isP2P: false,
         magnetUrl: magnet,
-        magnetUri: magnet,
         infoHash: infoHash || undefined,
         fileIdx: bridged.fileIndex,
         webtorResourceId: undefined,
