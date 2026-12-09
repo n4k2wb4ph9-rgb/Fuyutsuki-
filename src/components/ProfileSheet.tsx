@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Tv, Layers, Heart, Settings } from 'lucide-react';
+import { X, Tv, Layers, Heart, Settings, LogIn, LogOut } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 
 export function ProfileSheet() {
@@ -15,6 +15,8 @@ export function ProfileSheet() {
     watchHistory,
     userProfile,
     openSettings,
+    setAuthOpen,
+    signOut,
   } = useAppState();
 
   useEffect(() => {
@@ -57,51 +59,45 @@ export function ProfileSheet() {
                   {userProfile.name.slice(0, 2).toUpperCase()}
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold tracking-tight">
-                    {userProfile.name}
-                  </h2>
+                  <h2 className="text-lg font-bold tracking-tight">{userProfile.name}</h2>
                   <p className="text-xs text-gray-600 dark:text-gray-400">
-                    Saved locally on this device
+                    {userProfile.signedIn
+                      ? `Signed in${userProfile.provider ? ` · ${userProfile.provider}` : ''}`
+                      : 'Saved locally on this device'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setProfileOpen(false)}
-                aria-label="Close profile modal"
-                className="liquid-glass flex h-10 w-10 items-center justify-center rounded-full opacity-80 transition-opacity hover:opacity-100"
+                aria-label="Close profile"
+                className="flex h-9 w-9 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-black/5 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="mt-6 grid grid-cols-3 gap-2.5">
+            <div className="mt-5 grid grid-cols-3 gap-2.5">
               <div className="rounded-2xl border border-black/10 bg-black/[0.04] p-3.5 dark:border-[#2C2C2E] dark:bg-[#1C1C1E]/80">
                 <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
                   <Layers className="h-3.5 w-3.5 text-[#0A84FF]" />
                   <span>Library</span>
                 </div>
-                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">
-                  {libraryIds.length}
-                </p>
+                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">{libraryIds.length}</p>
               </div>
               <div className="rounded-2xl border border-black/10 bg-black/[0.04] p-3.5 dark:border-[#2C2C2E] dark:bg-[#1C1C1E]/80">
                 <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
                   <Heart className="h-3.5 w-3.5 text-[#FF2D55]" />
                   <span>Favorites</span>
                 </div>
-                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">
-                  {favoriteIds.length}
-                </p>
+                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">{favoriteIds.length}</p>
               </div>
               <div className="rounded-2xl border border-black/10 bg-black/[0.04] p-3.5 dark:border-[#2C2C2E] dark:bg-[#1C1C1E]/80">
                 <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
                   <Tv className="h-3.5 w-3.5 text-[#0A84FF]" />
                   <span>Watched</span>
                 </div>
-                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">
-                  {watchedCount}
-                </p>
+                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">{watchedCount}</p>
               </div>
             </div>
 
@@ -127,6 +123,31 @@ export function ProfileSheet() {
                 <Settings className="h-3.5 w-3.5" />
                 <span>Settings</span>
               </button>
+            </div>
+
+            <div className="mt-3">
+              {userProfile.signedIn ? (
+                <button
+                  type="button"
+                  onClick={() => signOut()}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-white/10 text-sm font-semibold text-white transition-transform hover:bg-white/15 active:scale-[0.98]"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Sign out
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    setAuthOpen(true);
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#0A84FF] text-sm font-semibold text-white transition-transform hover:brightness-110 active:scale-[0.98]"
+                >
+                  <LogIn className="h-4 w-4" />
+                  Sign in
+                </button>
+              )}
             </div>
           </motion.div>
         </motion.div>
