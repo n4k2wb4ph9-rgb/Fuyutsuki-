@@ -45,8 +45,21 @@ export interface AppSettingsState {
   matureFilter: boolean;
 }
 
+export type AuthProviderId =
+  | 'telegram'
+  | 'x'
+  | 'apple'
+  | 'anilist'
+  | 'mal'
+  | 'email'
+  | 'guest';
+
 export interface UserProfileState {
   name: string;
+  email?: string;
+  provider?: AuthProviderId;
+  signedIn?: boolean;
+  signedInAt?: number;
 }
 
 interface AppStateContextValue {
@@ -100,6 +113,13 @@ interface AppStateContextValue {
   closePlayer: () => void;
   isProfileOpen: boolean;
   setProfileOpen: (open: boolean) => void;
+  isAuthOpen: boolean;
+  setAuthOpen: (open: boolean) => void;
+  signInWithProvider: (
+    provider: AuthProviderId,
+    details?: { name?: string; email?: string }
+  ) => Promise<void>;
+  signOut: () => void;
   toastMessage: string | null;
   showToast: (message: string) => void;
 }
@@ -164,6 +184,7 @@ const DEFAULT_SETTINGS: AppSettingsState = {
 
 const DEFAULT_PROFILE: UserProfileState = {
   name: 'Profile',
+  signedIn: false,
 };
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
@@ -203,12 +224,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     readRecord<boolean>(STORAGE_KEYS.watched)
   );
   const [userProfile, setUserProfile] = useState<UserProfileState>(() => {
-    const saved = readStorage<{ name?: string }>(STORAGE_KEYS.profile, DEFAULT_PROFILE);
+    const saved = readStorage<Partial<UserProfileState>>(STORAGE_KEYS.profile, DEFAULT_PROFILE);
     return {
       name:
         typeof saved?.name === 'string' && saved.name.trim()
           ? saved.name.trim()
           : DEFAULT_PROFILE.name,
+      email: typeof saved?.email === 'string' ? saved.email : undefined,
+      provider: saved?.provider,
+      signedIn: Boolean(saved?.signedIn),
+      signedInAt: typeof saved?.signedInAt === 'number' ? saved.signedInAt : undefined,
     };
   });
   const [settings, setSettings] = useState<AppSettingsState>(() => ({
@@ -223,6 +248,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const [activePlayer, setActivePlayer] = useState<PlayerSession | null>(null);
   const [isProfileOpen, setProfileOpen] = useState<boolean>(false);
+  const [isAuthOpen, setAuthOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const registerEntries = useCallback((entries: AnimeEntry[]) => {
@@ -484,15 +510,58 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const updateDisplayName = useCallback(
     (name: string) => {
       const clean = name.trim() || DEFAULT_PROFILE.name;
-      setUserProfile({ name: clean });
-      showToast(`Saved display name "${clean}"`);
+      setUserProfile((prev) => {
+        const next = { ...prev, name: clean };
+        writeStorage(STORAGE_KEYS.profile, next);
+        return next;
+      });
     },
-    [showToast]
+    []
   );
 
-  const updateSettings = useCallback((partial: Partial<AppSettingsState>) => {
-    setSettings((prev) => ({ ...prev, ...partial }));
-  }, []);
+  const signInWithProvider = useCallback(
+    async (
+      provider: AuthProviderId,
+      details?: { name?: string; email?: string }
+    ) => {
+      const providerNames: Record<AuthProviderId, string> = {
+        telegram: 'Telegram',
+        x: 'X',
+        apple: 'Apple',
+        anilist: 'AniList',
+        mal: 'MyAnimeList',
+        email: 'Email',
+        guest: 'Guest',
+      };
+      const baseName =
+        details?.name?.trim() ||
+        (provider === 'email' && details?.email
+          ? details.email.split('@')[0]
+          : '') ||
+        userProfile.name;
+      const next: UserProfileState = {
+        name:
+          baseName && baseName !== 'Profile'
+            ? baseName
+            : providerNames[provider] + ' User',
+        email: details?.email?.trim() || userProfile.email,
+        provider,
+        signedIn: true,
+        signedInAt: Date.now(),
+      };
+      setUserProfile(next);
+      writeStorage(STORAGE_KEYS.profile, next);
+      showToast(`Signed in with ${providerNames[provider]}`);
+    },
+    [showToast, userProfile.email, userProfile.name]
+  );
+
+  const signOut = useCallback(() => {
+    const next: UserProfileState = { name: 'Profile', signedIn: false };
+    setUserProfile(next);
+    writeStorage(STORAGE_KEYS.profile, next);
+    showToast('Signed out');
+  }, [showToast]);
 
   const toggleTheme = useCallback(() => {
     setSettings((prev) => ({
@@ -591,6 +660,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         closePlayer,
         isProfileOpen,
         setProfileOpen,
+        isAuthOpen,
+        setAuthOpen,
+        signInWithProvider,
+        signOut,
         toastMessage,
         showToast,
       }}

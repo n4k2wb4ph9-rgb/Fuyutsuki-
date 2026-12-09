@@ -11,6 +11,7 @@ import { AppStateProvider, useAppState } from './context/AppStateContext';
 import { AppSidebar } from './components/AppSidebar';
 import { LiquidGlassVideoPlayer } from './components/LiquidGlassVideoPlayer';
 import { ProfileSheet } from './components/ProfileSheet';
+import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -256,6 +257,7 @@ function AppShell() {
       </div>
       <LiquidGlassVideoPlayer />
       <ProfileSheet />
+      <AuthModal />
       <SettingsModal />
       <QuickSearchModal />
       <OfflineIndicator />
