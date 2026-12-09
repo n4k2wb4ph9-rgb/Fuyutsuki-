@@ -1,4 +1,5 @@
 import { resolveNumericAniListId } from './aniListMap.ts';
+import { AnikotoProvider } from './anikoto.ts';
 import { AcuAnimeProvider } from './acuanime.ts';
 import { AnimeeProvider } from './animee.ts';
 import { resolveKitsuId } from './kitsuMap.ts';
@@ -16,6 +17,7 @@ import {
 } from './types.ts';
 
 export * from './types.ts';
+export * from './anikoto.ts';
 export * from './acuanime.ts';
 export * from './animee.ts';
 export * from './stremio.ts';
@@ -55,11 +57,13 @@ export function getFallbackStream(): StreamResult {
 }
 
 export function getProviderStatuses() {
+  const anikoto = new AnikotoProvider();
   const animee = new AnimeeProvider();
   const acuanime = new AcuAnimeProvider();
   const stremio = new StremioProvider();
   const torrentio = new TorrentioProvider();
   return [
+    { id: anikoto.id, name: anikoto.name, configured: anikoto.isConfigured() },
     { id: animee.id, name: animee.name, configured: animee.isConfigured() },
     { id: acuanime.id, name: acuanime.name, configured: acuanime.isConfigured() },
     { id: stremio.id, name: stremio.name, configured: stremio.isConfigured() },
@@ -69,10 +73,11 @@ export function getProviderStatuses() {
 }
 
 export async function warmupProviders(): Promise<void> {
+  const anikoto = new AnikotoProvider();
   const acuanime = new AcuAnimeProvider();
   const stremio = new StremioProvider();
   const torrentio = new TorrentioProvider();
-  await Promise.allSettled([acuanime.warmup(), stremio.warmup(), torrentio.warmup()]);
+  await Promise.allSettled([anikoto.warmup(), acuanime.warmup(), stremio.warmup(), torrentio.warmup()]);
 }
 
 export async function runProviderDiagnostics() {
@@ -152,8 +157,9 @@ export async function resolveStream(
     title: options.title,
   });
 
-  // 1. Primary Source: AcuAnime -> 2. Fallback Source: PenguPlay (Stremio)
+  // 1. Anikoto -> 2. Animee -> 3. AcuAnime -> 4. PenguPlay/Stremio (fallback chain)
   const defaultProviders: StreamProvider[] = [
+    new AnikotoProvider(),
     new AnimeeProvider(),
     new AcuAnimeProvider(),
     new StremioProvider(),
