@@ -200,11 +200,26 @@ export async function resolveStream(
   const ordered =
     params.skipFirst && candidates.length > 1 ? candidates.slice(1) : candidates;
 
+  // Keep total wait reasonable across the chain (Render free-tier cold starts).
+  const chainBudgetMs = Math.min(params.timeoutMs ?? 45_000, 55_000);
+  const startedAt = Date.now();
+  const providerCount = Math.max(ordered.length, 1);
+
   for (const provider of ordered) {
+    const elapsed = Date.now() - startedAt;
+    const remaining = chainBudgetMs - elapsed;
+    if (remaining < 2_500) {
+      details[provider.id] = 'Skipped — chain time budget exhausted';
+      break;
+    }
+    const perProviderTimeout = Math.min(
+      Math.max(4_000, Math.floor(remaining / Math.max(providerCount - attemptedProviders.length, 1))),
+      provider.id === 'anikoto' ? 12_000 : 18_000
+    );
     attemptedProviders.push(provider.id);
     try {
-      console.log('[resolveStream] trying', provider.id, provider.name);
-      const result = await provider.resolve(params);
+      console.log('[resolveStream] trying', provider.id, provider.name, 'timeout', perProviderTimeout);
+      const result = await provider.resolve({ ...params, timeoutMs: perProviderTimeout });
       console.log('[resolveStream] success', provider.id, result.providerName);
       return result;
     } catch (error) {

@@ -77,7 +77,7 @@ async function fetchJson<T>(
   url: string,
   options: { timeoutMs?: number; headers?: Record<string, string> } = {}
 ): Promise<T> {
-  const timeoutMs = options.timeoutMs ?? 15_000;
+  const timeoutMs = Math.min(options.timeoutMs ?? 8_000, 12_000);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -301,7 +301,7 @@ export class AnikotoProvider implements StreamProvider {
 
   async resolve(params: ResolveStreamParams): Promise<StreamResult> {
     const base = getAnikotoBaseUrl();
-    const timeoutMs = Math.min(params.timeoutMs ?? 18_000, 25_000);
+    const timeoutMs = Math.min(params.timeoutMs ?? 10_000, 12_000);
     const slugs = slugCandidates(params);
 
     if (slugs.length === 0) {
@@ -314,7 +314,7 @@ export class AnikotoProvider implements StreamProvider {
     }
 
     let lastErr = 'unknown';
-    for (const slug of slugs) {
+    for (const slug of slugs.slice(0, 2)) {
       try {
         const animeId = await resolveAnimeId(base, slug, timeoutMs);
         const episodes = await fetchJson<AnikotoEpisode[]>(
