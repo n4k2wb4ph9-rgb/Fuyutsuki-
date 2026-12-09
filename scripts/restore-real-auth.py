@@ -4,12 +4,13 @@ from pathlib import Path
 
 def restore(name: str, dest: str, count: int):
     parts = [Path(f"scripts/{name}_{i}.txt").read_text().strip() for i in range(count)]
+    Path(dest).parent.mkdir(parents=True, exist_ok=True)
     Path(dest).write_bytes(base64.b64decode("".join(parts)))
     print("restored", dest, Path(dest).stat().st_size)
 
-restore("authmodal", "src/components/AuthModal.tsx", 2)
-restore("appstate", "src/context/AppStateContext.tsx", 4)
-restore("server", "server.ts", 5)
+restore("authmodal", "src/components/AuthModal.tsx", 4)
+restore("appstate", "src/context/AppStateContext.tsx", 6)
+restore("server", "server.ts", 6)
 
 text = Path("src/components/AuthModal.tsx").read_text()
 assert "Sakura" not in text
