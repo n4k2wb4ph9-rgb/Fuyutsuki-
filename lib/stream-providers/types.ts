@@ -1,4 +1,11 @@
-export type StreamProviderId = 'auto' | 'animee' | 'acuanime' | 'stremio' | 'torrentio' | 'fallback';
+export type StreamProviderId =
+  | 'auto'
+  | 'anikoto'
+  | 'animee'
+  | 'acuanime'
+  | 'stremio'
+  | 'torrentio'
+  | 'fallback';
 
 export interface StreamSubtitle {
   id?: string;
