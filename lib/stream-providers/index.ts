@@ -1,5 +1,6 @@
 import { resolveNumericAniListId } from './aniListMap.ts';
 import { AcuAnimeProvider } from './acuanime.ts';
+import { AnimeeProvider } from './animee.ts';
 import { resolveKitsuId } from './kitsuMap.ts';
 import {
   StremioProvider,
@@ -16,9 +17,13 @@ import {
 
 export * from './types.ts';
 export * from './acuanime.ts';
+export * from './animee.ts';
 export * from './stremio.ts';
 export * from './torrentio.ts';
-export * from './webtor.ts';
+export {
+  isWebtorConfigured,
+  extractInfoHashFromMagnet,
+} from './webtor.ts';
 export { resolveNumericAniListId } from './aniListMap.ts';
 export { resolveKitsuId } from './kitsuMap.ts';
 
@@ -50,10 +55,12 @@ export function getFallbackStream(): StreamResult {
 }
 
 export function getProviderStatuses() {
+  const animee = new AnimeeProvider();
   const acuanime = new AcuAnimeProvider();
   const stremio = new StremioProvider();
   const torrentio = new TorrentioProvider();
   return [
+    { id: animee.id, name: animee.name, configured: animee.isConfigured() },
     { id: acuanime.id, name: acuanime.name, configured: acuanime.isConfigured() },
     { id: stremio.id, name: stremio.name, configured: stremio.isConfigured() },
     { id: torrentio.id, name: torrentio.name, configured: torrentio.isConfigured() },
@@ -147,6 +154,7 @@ export async function resolveStream(
 
   // 1. Primary Source: AcuAnime -> 2. Fallback Source: PenguPlay (Stremio)
   const defaultProviders: StreamProvider[] = [
+    new AnimeeProvider(),
     new AcuAnimeProvider(),
     new StremioProvider(),
     ...(isTorrentioEnabled() ? [new TorrentioProvider()] : []),

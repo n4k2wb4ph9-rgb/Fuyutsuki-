@@ -1,4 +1,4 @@
-export type StreamProviderId = 'auto' | 'acuanime' | 'stremio' | 'torrentio' | 'fallback';
+export type StreamProviderId = 'auto' | 'animee' | 'acuanime' | 'stremio' | 'torrentio' | 'fallback';
 
 export interface ProviderStatusItem {
   id: Exclude<StreamProviderId, 'auto'>;
@@ -61,8 +61,9 @@ export const STREAM_PROVIDER_OPTIONS: Array<{
   id: StreamProviderId;
   label: string;
 }> = [
-  { id: 'auto', label: 'Auto (AcuAnime → PenguPlay → Torrentio/BitPlay)' },
-  { id: 'acuanime', label: 'AcuAnime (Primary)' },
+  { id: 'auto', label: 'Auto (Animee → AcuAnime → PenguPlay → Torrentio)' },
+  { id: 'animee', label: 'Animee' },
+  { id: 'acuanime', label: 'AcuAnime' },
   { id: 'stremio', label: 'PenguPlay (Fallback)' },
   { id: 'torrentio', label: 'Torrentio + BitPlay' },
   { id: 'fallback', label: 'Fallback HLS' },

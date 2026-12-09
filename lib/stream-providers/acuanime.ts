@@ -153,7 +153,7 @@ export class AcuAnimeProvider implements StreamProvider {
           message: `AcuAnime returned HTTP ${response.status}`,
           code: 'UPSTREAM_ERROR',
           attemptedProviders: [this.name],
-          canRetrySkipFirst: false,
+          canRetrySkipFirst: true,
         });
       }
 
