@@ -225,3 +225,37 @@ export async function fetchAniListMediaList(
 export function newOAuthState(): string {
   return crypto.randomBytes(16).toString('hex');
 }
+
+/** HMAC-signed state so callbacks work across Render instances (no shared memory). */
+export function signOAuthState(ttlMs = 15 * 60 * 1000): string {
+  const { clientSecret } = getAniListConfig();
+  const nonce = crypto.randomBytes(12).toString('hex');
+  const exp = Date.now() + ttlMs;
+  const payload = `${nonce}.${exp}`;
+  const key = clientSecret || 'fuyutsuki-oauth-fallback';
+  const sig = crypto.createHmac('sha256', key).update(payload).digest('hex');
+  return `${payload}.${sig}`;
+}
+
+export function verifyOAuthState(state: string): boolean {
+  if (!state || typeof state !== 'string') return false;
+  const parts = state.split('.');
+  if (parts.length !== 3) return false;
+  const [nonce, expStr, sig] = parts;
+  if (!nonce || !expStr || !sig) return false;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || Date.now() > exp) return false;
+  const { clientSecret } = getAniListConfig();
+  const key = clientSecret || 'fuyutsuki-oauth-fallback';
+  const payload = `${nonce}.${expStr}`;
+  const expected = crypto.createHmac('sha256', key).update(payload).digest('hex');
+  try {
+    const a = Buffer.from(sig, 'hex');
+    const b = Buffer.from(expected, 'hex');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+

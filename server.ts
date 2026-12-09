@@ -31,7 +31,8 @@ import {
   fetchAniListViewer,
   fetchAniListMediaList,
   getAniListConfig,
-  newOAuthState,
+  signOAuthState,
+  verifyOAuthState,
 } from './lib/anilistOAuth.ts';
 import {
   CORS_HEADERS,
@@ -118,16 +119,7 @@ async function createServer() {
     res.json({ ok: true });
   });
 
-  // --- AniList OAuth ---
-  const anilistStates = new Map<string, number>();
-  const STATE_TTL_MS = 10 * 60 * 1000;
-  function pruneAniListStates() {
-    const now = Date.now();
-    for (const [k, ts] of anilistStates) {
-      if (now - ts > STATE_TTL_MS) anilistStates.delete(k);
-    }
-  }
-
+  // --- AniList OAuth (HMAC-signed state — works across Render instances) ---
   app.get('/api/auth/anilist', (_req: Request, res: Response) => {
     const { configured } = getAniListConfig();
     if (!configured) {
@@ -137,9 +129,7 @@ async function createServer() {
       });
       return;
     }
-    pruneAniListStates();
-    const state = newOAuthState();
-    anilistStates.set(state, Date.now());
+    const state = signOAuthState();
     const url = buildAniListAuthorizeUrl(state);
     if (!url) {
       res.status(503).json({ ok: false, error: 'Could not build AniList authorize URL.' });
@@ -172,12 +162,10 @@ async function createServer() {
       fail('Missing authorization code from AniList.');
       return;
     }
-    pruneAniListStates();
-    if (!state || !anilistStates.has(state)) {
+    if (!state || !verifyOAuthState(state)) {
       fail('Invalid or expired OAuth state. Try again.');
       return;
     }
-    anilistStates.delete(state);
 
     const tokenResult = await exchangeAniListCode(code);
     if (!tokenResult.ok) {
