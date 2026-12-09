@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Apple, Mail, X } from 'lucide-react';
+import { Mail, X } from 'lucide-react';
 import { useAppState, type AuthProviderId } from '../context/AppStateContext';
 
 const PROVIDER_LABELS: Record<AuthProviderId, string> = {
@@ -94,12 +94,6 @@ export function AuthModal() {
       setBusy(true);
       setError(null);
       window.location.assign(`${window.location.origin}/api/auth/google`);
-      return;
-    }
-    if (provider === 'apple') {
-      setBusy(true);
-      setError(null);
-      window.location.assign(`${window.location.origin}/api/auth/apple`);
       return;
     }
     if (provider === 'kitsu') {
@@ -347,10 +341,6 @@ export function AuthModal() {
                 <button type="button" disabled={busy} onClick={() => handleProvider('x')} className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl bg-black text-[15px] font-semibold text-white ring-1 ring-white/20 transition-transform active:scale-[0.98] disabled:opacity-60">
                   <XIcon className="h-4 w-4" />
                   Continue with X
-                </button>
-                <button type="button" disabled={busy} onClick={() => handleProvider('apple')} className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl bg-white text-[15px] font-semibold text-black transition-transform active:scale-[0.98] disabled:opacity-60">
-                  <Apple className="h-[18px] w-[18px]" strokeWidth={2.25} />
-                  Continue with Apple
                 </button>
                 <div className="grid grid-cols-2 gap-2.5">
                   <button type="button" disabled={busy} onClick={() => handleProvider('anilist')} className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#1B1F3B] text-[14px] font-semibold text-white ring-1 ring-white/10 transition-transform active:scale-[0.98] disabled:opacity-60">
