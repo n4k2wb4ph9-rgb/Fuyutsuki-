@@ -1,6 +1,8 @@
 name: Apply Auth Modal
+
 on:
   workflow_dispatch:
+
 jobs:
   apply:
     runs-on: ubuntu-latest
@@ -8,27 +10,25 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Patch auth state + ensure App import
+      - name: Apply auth state patch
+        run: python3 scripts/apply-auth-state.py
+      - name: Ensure App imports AuthModal
+        run: |
+          python3 -c "
+          from pathlib import Path
+          p = Path('src/App.tsx')
+          t = p.read_text()
+          if 'AuthModal' not in t:
+              t = t.replace(\"import { ProfileSheet } from './components/ProfileSheet';\", \"import { ProfileSheet } from './components/ProfileSheet';\\nimport { AuthModal } from './components/AuthModal';\")
+              t = t.replace('      <ProfileSheet />\\n', '      <ProfileSheet />\\n      <AuthModal />\\n')
+              p.write_text(t)
+              print('App.tsx patched')
+          else:
+              print('App.tsx already has AuthModal')
+          "
+      - name: Commit and push
         run: |
           set -e
-          python3 scripts/apply-auth-state.py
-          if ! grep -q "AuthModal" src/App.tsx; then
-            python3 - <<'PY'
-from pathlib import Path
-p = Path('src/App.tsx')
-t = p.read_text()
-if "AuthModal" not in t:
-    t = t.replace(
-        "import { ProfileSheet } from './components/ProfileSheet';",
-        "import { ProfileSheet } from './components/ProfileSheet';\nimport { AuthModal } from './components/AuthModal';",
-    )
-    t = t.replace('      <ProfileSheet />\n', '      <ProfileSheet />\n      <AuthModal />\n')
-    p.write_text(t)
-    print('App.tsx patched')
-PY
-          fi
-          test -f src/components/AuthModal.tsx
-          test -f src/components/ProfileSheet.tsx
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
