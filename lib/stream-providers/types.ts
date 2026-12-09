@@ -1,4 +1,4 @@
-export type StreamProviderId = 'auto' | 'acuanime' | 'stremio' | 'torrentio' | 'fallback';
+export type StreamProviderId = 'auto' | 'animee' | 'acuanime' | 'stremio' | 'torrentio' | 'fallback';
 
 export interface StreamSubtitle {
   id?: string;
@@ -26,6 +26,7 @@ export interface StreamResult {
   magnetUrl?: string;
   infoHash?: string;
   fileIdx?: number;
+  webtorResourceId?: string;
 }
 
 export interface ResolveStreamParams {
@@ -88,56 +89,27 @@ export class StreamResolutionError extends Error {
   }
 }
 
-export function inferSubtitleFormat(url: string): StreamSubtitle['format'] {
-  const clean = url.split('?')[0].toLowerCase();
-  if (clean.endsWith('.ass')) return 'ass';
-  if (clean.endsWith('.ssa')) return 'ssa';
-  if (clean.endsWith('.srt')) return 'srt';
-  return 'vtt';
-}
-
-export function normalizeProviderBaseUrl(raw?: string | null): string | null {
-  const trimmed = raw?.trim();
-  if (!trimmed) return null;
-
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return null;
-    }
-    if (parsed.hostname.toLowerCase() === 'localhost') {
-      parsed.hostname = '127.0.0.1';
-    }
-    return parsed.toString().replace(/\/+$/, '');
-  } catch {
-    return trimmed.replace(/\/+$/, '');
-  }
-}
-
-export async function extractUpstreamErrorDetail(
-  response: Response
-): Promise<string | null> {
-  try {
-    const text = (await response.text()).trim();
-    if (!text) return null;
-    if (text.startsWith('<') || /<!doctype html/i.test(text)) {
-      return null;
-    }
-    try {
-      const json = JSON.parse(text) as {
-        detail?: unknown;
-        error?: unknown;
-        message?: unknown;
-      };
-      const candidate = json.detail ?? json.error ?? json.message;
-      if (typeof candidate === 'string' && candidate.trim()) {
-        return candidate.trim().slice(0, 220);
+export function extractUpstreamErrorDetail(res: Response): Promise<string | null> {
+  return res
+    .text()
+    .then((text) => {
+      const trimmed = text.trim();
+      if (!trimmed) return null;
+      try {
+        const json = JSON.parse(trimmed) as { error?: string; message?: string; detail?: string };
+        return json.error || json.message || json.detail || trimmed.slice(0, 200);
+      } catch {
+        return trimmed.slice(0, 200);
       }
-    } catch {
-      // Plain text error body
-    }
-    return text.slice(0, 220);
-  } catch {
-    return null;
-  }
+    })
+    .catch(() => null);
+}
+
+export function inferSubtitleFormat(url: string): 'vtt' | 'ass' | 'ssa' | 'srt' | undefined {
+  const lower = url.toLowerCase().split('?')[0];
+  if (lower.endsWith('.vtt')) return 'vtt';
+  if (lower.endsWith('.ass')) return 'ass';
+  if (lower.endsWith('.ssa')) return 'ssa';
+  if (lower.endsWith('.srt')) return 'srt';
+  return undefined;
 }
