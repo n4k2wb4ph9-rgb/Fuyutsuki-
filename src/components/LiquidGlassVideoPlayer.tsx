@@ -90,6 +90,8 @@ export function LiquidGlassVideoPlayer() {
           autoSkipIntro={settings.autoSkipIntro}
           autoplayNext={settings.autoplayNext}
           subtitlesEnabled={settings.subtitlesEnabled}
+          subtitleStyle={settings.subtitles}
+          volumeBoost={settings.volumeBoost}
           seekStepSeconds={settings.seekStepSeconds}
           nextEpisodeLabel={
             nextEpisode ? `Next: EP ${nextEpisode.number}` : undefined

@@ -41,6 +41,8 @@ export function AccountTab() {
     updateSettings,
     closeSettings,
     showToast,
+    signOut,
+    setAuthOpen,
   } = useAppState();
 
   const [isBannerModalOpen, setBannerModalOpen] = useState(false);
@@ -84,20 +86,28 @@ export function AccountTab() {
     showToast('Updated account details');
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     writeLinkedAccounts({
       google: null,
       anilist: null,
       mal: null,
       kitsu: null,
     });
+    try {
+      await signOut();
+    } catch {
+      // still clear local profile
+    }
     updateUserProfile({
       name: 'Guest',
       handle: 'guest',
-      email: 'guest@anikura.club',
+      email: undefined,
       avatarUrl: '',
+      bannerUrl: 'meadow',
+      signedIn: false,
+      provider: undefined,
     });
-    showToast('Signed out of linked tracker sessions on this device');
+    showToast('Signed out');
   };
 
   const linkedCount = Object.values(readLinkedAccounts()).filter(Boolean).length;

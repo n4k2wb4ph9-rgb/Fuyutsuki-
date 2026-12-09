@@ -77,6 +77,8 @@ export interface AppleTVPlayerProps {
   autoSkipIntro?: boolean;
   autoplayNext?: boolean;
   subtitlesEnabled?: boolean;
+  subtitleStyle?: import('../utils/settingsData').SubtitleStyleSettings;
+  volumeBoost?: number;
   seekStepSeconds?: number;
   nextEpisodeLabel?: string;
   onNextEpisode?: () => void;

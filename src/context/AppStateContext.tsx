@@ -1,3 +1,10 @@
+import {
+  DEFAULT_APP_SETTINGS,
+  mergeSettingsWithDefaults,
+  type AppSettingsState,
+  type SettingsTab,
+} from '../utils/settingsData';
+export type { AppSettingsState, SettingsTab } from '../utils/settingsData';
 import React, {
   createContext,
   useContext,
@@ -43,18 +50,6 @@ interface PlayerSession {
   episodeNumber: number;
 }
 
-export type SettingsTab = 'account' | 'appearance' | 'playback' | 'preferences';
-
-export interface AppSettingsState {
-  theme: 'dark' | 'light';
-  compactCards: boolean;
-  fullPageAmbientColors: boolean;
-  defaultAudio: 'SUB' | 'DUB';
-  autoplayNext: boolean;
-  autoSkipIntro: boolean;
-  subtitlesEnabled: boolean;
-  matureFilter: boolean;
-}
 
 export type AuthProviderId =
   | 'telegram'
@@ -69,7 +64,10 @@ export type AuthProviderId =
 
 export interface UserProfileState {
   name: string;
+  handle?: string;
   email?: string;
+  avatarUrl?: string;
+  bannerUrl?: string;
   provider?: AuthProviderId;
   signedIn?: boolean;
   signedInAt?: number;
@@ -141,6 +139,8 @@ interface AppStateContextValue {
   signOut: () => Promise<void>;
   toastMessage: string | null;
   showToast: (message: string) => void;
+  playUiFeedbackSound: () => void;
+  updateUserProfile: (partial: Partial<UserProfileState>) => void;
 }
 
 const STORAGE_KEYS = {
@@ -190,23 +190,33 @@ function writeStorage<T>(key: string, value: T) {
   }
 }
 
-const DEFAULT_SETTINGS: AppSettingsState = {
-  theme: 'dark',
-  compactCards: false,
-  fullPageAmbientColors: false,
-  defaultAudio: 'SUB',
-  autoplayNext: true,
-  autoSkipIntro: true,
-  subtitlesEnabled: true,
-  matureFilter: false,
-};
+/* settings defaults live in utils/settingsData DEFAULT_APP_SETTINGS */
 
 const DEFAULT_PROFILE: UserProfileState = {
   name: 'Profile',
+  handle: 'anikura_member',
+  email: undefined,
+  avatarUrl: '',
+  bannerUrl: 'meadow',
   signedIn: false,
 };
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
+
+
+function hexToRgbCss(hex: string): string {
+  const cleaned = hex.replace('#', '').trim();
+  const full =
+    cleaned.length === 3
+      ? cleaned
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : cleaned;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return '255, 255, 255';
+  const n = parseInt(full, 16);
+  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+}
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
@@ -255,10 +265,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       signedInAt: typeof saved?.signedInAt === 'number' ? saved.signedInAt : undefined,
     };
   });
-  const [settings, setSettings] = useState<AppSettingsState>(() => ({
-    ...DEFAULT_SETTINGS,
-    ...(readRecord<unknown>(STORAGE_KEYS.settings) as Partial<AppSettingsState>),
-  }));
+  const [settings, setSettings] = useState<AppSettingsState>(() =>
+    mergeSettingsWithDefaults(readRecord<unknown>(STORAGE_KEYS.settings))
+  );
 
   const [isSidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [isSettingsOpen, setSettingsOpen] = useState<boolean>(false);
@@ -349,13 +358,27 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     writeStorage(STORAGE_KEYS.settings, settings);
     const root = document.documentElement;
-    if (settings.theme === 'light') {
+
+    const preferLight =
+      settings.theme === 'light' ||
+      (settings.theme === 'system' &&
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-color-scheme: light)').matches);
+
+    if (preferLight) {
       root.classList.add('theme-light');
       root.classList.remove('dark');
     } else {
       root.classList.remove('theme-light');
       root.classList.add('dark');
     }
+
+    // Accent + palette CSS variables for Liquid Glass surfaces
+    root.style.setProperty('--anikura-accent', settings.accentColor || '#FFFFFF');
+    root.style.setProperty('--anikura-accent-rgb', hexToRgbCss(settings.accentColor || '#FFFFFF'));
+    root.dataset.palette = settings.palette || 'anikura';
+    root.dataset.titleLanguage = settings.titleLanguage || 'english';
+    root.dataset.artworkStyle = settings.artworkStyle || 'international';
   }, [settings]);
 
   // Global Cmd+K / Ctrl+K shortcut for Quick Search
@@ -759,15 +782,64 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     showToast('Signed out');
   }, [showToast]);
 
+
+  const playUiFeedbackSound = useCallback(() => {
+    try {
+      if (!settings.soundEffects) return;
+      if (settings.soundVolume === 'off') return;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 760;
+      const vol = settings.soundVolume === 'quiet' ? 0.03 : 0.07;
+      gain.gain.value = vol;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.08);
+      osc.stop(ctx.currentTime + 0.09);
+      window.setTimeout(() => {
+        void ctx.close();
+      }, 120);
+    } catch {
+      // ignore autoplay / audio restrictions
+    }
+  }, [settings.soundEffects, settings.soundVolume]);
+
+  const updateUserProfile = useCallback((partial: Partial<UserProfileState>) => {
+    setUserProfile((prev) => {
+      const next = { ...prev, ...partial };
+      writeStorage(STORAGE_KEYS.profile, next);
+      return next;
+    });
+  }, []);
+
   const updateSettings = useCallback((partial: Partial<AppSettingsState>) => {
-    setSettings((prev) => ({ ...prev, ...partial }));
+    setSettings((prev) => {
+      const next = {
+        ...prev,
+        ...partial,
+        subtitles: partial.subtitles
+          ? { ...prev.subtitles, ...partial.subtitles }
+          : prev.subtitles,
+        keyboardShortcuts: partial.keyboardShortcuts
+          ? { ...prev.keyboardShortcuts, ...partial.keyboardShortcuts }
+          : prev.keyboardShortcuts,
+      };
+      return next;
+    });
   }, []);
 
   const toggleTheme = useCallback(() => {
-    setSettings((prev) => ({
-      ...prev,
-      theme: prev.theme === 'dark' ? 'light' : 'dark',
-    }));
+    setSettings((prev) => {
+      const nextTheme = prev.theme === 'light' ? 'dark' : 'light';
+      return { ...prev, theme: nextTheme };
+    });
   }, []);
 
   const openSettings = useCallback((tab: SettingsTab = 'account') => {
@@ -868,6 +940,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         signOut,
         toastMessage,
         showToast,
+        playUiFeedbackSound,
+        updateUserProfile,
       }}
     >
       {children}

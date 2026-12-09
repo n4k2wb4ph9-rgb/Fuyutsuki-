@@ -12,6 +12,7 @@ export type SoundVolumeMode = 'normal' | 'quiet' | 'off';
 export type ProfileVisibility = 'public' | 'private';
 export type StreamServerPreference =
   | 'auto'
+  | 'anikoto'
   | 'animee'
   | 'acuanime'
   | 'stremio'
