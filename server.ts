@@ -18,6 +18,12 @@ import {
   type StreamResult,
 } from './lib/stream-providers/index.ts';
 import {
+  signupUser,
+  loginUser,
+  getUserFromToken,
+  logoutToken,
+} from './lib/auth.ts';
+import {
   CORS_HEADERS,
   buildSubtitleProxyUrl,
   buildUnifiedProxyUrl,
@@ -55,11 +61,52 @@ async function createServer() {
   const isProd = process.env.NODE_ENV === 'production';
 
   app.disable('x-powered-by');
+  app.use(express.json({ limit: '32kb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
   });
 
+  app.post('/api/auth/signup', (req: Request, res: Response) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const name = typeof req.body?.name === 'string' ? req.body.name : undefined;
+    const result = signupUser({ email, password, name });
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    res.status(201).json(result);
+  });
+
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const result = loginUser({ email, password });
+    if (!result.ok) {
+      res.status(401).json(result);
+      return;
+    }
+    res.json(result);
+  });
+
+  app.get('/api/auth/me', (req: Request, res: Response) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const user = getUserFromToken(token);
+    if (!user) {
+      res.status(401).json({ ok: false, error: 'Not signed in.' });
+      return;
+    }
+    res.json({ ok: true, user });
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    logoutToken(token);
+    res.json({ ok: true });
+  });
 
 
   app.get('/api/meta/:id', async (req: Request, res: Response) => {

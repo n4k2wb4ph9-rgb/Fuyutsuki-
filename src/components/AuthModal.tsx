@@ -45,37 +45,30 @@ function MalIcon({ className }: { className?: string }) {
   );
 }
 
-function SakuraMark() {
-  return (
-    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center" aria-hidden="true">
-      <svg viewBox="0 0 64 64" className="h-11 w-11">
-        <g fill="#F9A8D4">
-          <ellipse cx="32" cy="18" rx="9" ry="14" transform="rotate(0 32 32)" />
-          <ellipse cx="32" cy="18" rx="9" ry="14" transform="rotate(72 32 32)" />
-          <ellipse cx="32" cy="18" rx="9" ry="14" transform="rotate(144 32 32)" />
-          <ellipse cx="32" cy="18" rx="9" ry="14" transform="rotate(216 32 32)" />
-          <ellipse cx="32" cy="18" rx="9" ry="14" transform="rotate(288 32 32)" />
-        </g>
-        <circle cx="32" cy="32" r="5.5" fill="#FBCFE8" />
-        <circle cx="32" cy="32" r="2.2" fill="#F9A8D4" />
-      </svg>
-    </div>
-  );
-}
-
 export function AuthModal() {
-  const { isAuthOpen, setAuthOpen, signInWithProvider, userProfile } = useAppState();
+  const {
+    isAuthOpen,
+    setAuthOpen,
+    signInWithProvider,
+    signUpWithEmail,
+    signInWithEmail,
+    userProfile,
+  } = useAppState();
 
-  const [mode, setMode] = useState<'signin' | 'signup' | 'email'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'email-signin' | 'email-signup'>('signin');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isAuthOpen) return;
-    setMode('signin');
+    () => { setMode('signin'); setError(null); };
     setEmail('');
+    setPassword('');
     setDisplayName(userProfile.name === 'Profile' ? '' : userProfile.name);
+    setError(null);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setAuthOpen(false);
     };
@@ -98,27 +91,42 @@ export function AuthModal() {
     e.preventDefault();
     if (busy) return;
     const cleanEmail = email.trim();
-    if (!cleanEmail || !cleanEmail.includes('@')) return;
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
     setBusy(true);
+    setError(null);
     try {
-      await signInWithProvider('email', {
-        email: cleanEmail,
-        name: displayName.trim() || cleanEmail.split('@')[0],
-      });
+      if (mode === 'email-signup') {
+        await signUpWithEmail({
+          email: cleanEmail,
+          password,
+          name: displayName.trim() || cleanEmail.split('@')[0],
+        });
+      } else {
+        await signInWithEmail({ email: cleanEmail, password });
+      }
       setAuthOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
       setBusy(false);
     }
   };
 
-  const title =
-    mode === 'signup' ? 'Create account' : mode === 'email' ? 'Continue with email' : 'Welcome back';
-  const subtitle =
-    mode === 'signup'
-      ? 'Save your lists, progress, and favorites across devices.'
-      : mode === 'email'
-        ? 'We will keep your session on this device.'
-        : 'Sign in to pick up where you left off.';
+  const isEmailMode = mode === 'email-signin' || mode === 'email-signup';
+  const isSignup = isSignup || mode === 'email-signup';
+  const title = isSignup ? 'Create account' : isEmailMode ? 'Sign in with email' : 'Welcome back';
+  const subtitle = isSignup
+    ? 'Save your lists, progress, and favorites across devices.'
+    : isEmailMode
+      ? 'Enter your email and password to continue.'
+      : 'Sign in to pick up where you left off.';
 
   return (
     <AnimatePresence>
@@ -152,8 +160,6 @@ export function AuthModal() {
               <X className="h-5 w-5" />
             </button>
 
-            <SakuraMark />
-
             <h2
               id="auth-modal-title"
               className="text-center text-[28px] font-bold tracking-tight text-white"
@@ -162,8 +168,18 @@ export function AuthModal() {
             </h2>
             <p className="mt-1.5 text-center text-[14px] leading-snug text-white/55">{subtitle}</p>
 
-            {mode === 'email' ? (
+            {error && (
+              <p
+                role="alert"
+                className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-center text-sm text-red-300"
+              >
+                {error}
+              </p>
+            )}
+
+            {isEmailMode ? (
               <form onSubmit={handleEmailSubmit} className="mt-6 space-y-3">
+                {mode === 'email-signup' && (
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-semibold text-white/50">Display name</span>
                   <input
@@ -174,6 +190,7 @@ export function AuthModal() {
                     className="w-full rounded-xl border border-white/12 bg-white/6 px-4 py-3 text-sm text-white outline-none ring-[#0A84FF] placeholder:text-white/35 focus:ring-2"
                   />
                 </label>
+                )}
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-semibold text-white/50">Email</span>
                   <input
@@ -186,16 +203,35 @@ export function AuthModal() {
                     className="w-full rounded-xl border border-white/12 bg-white/6 px-4 py-3 text-sm text-white outline-none ring-[#0A84FF] placeholder:text-white/35 focus:ring-2"
                   />
                 </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold text-white/50">Password</span>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                    autoComplete={mode === 'email-signup' ? 'new-password' : 'current-password'}
+                    className="w-full rounded-xl border border-white/12 bg-white/6 px-4 py-3 text-sm text-white outline-none ring-[#0A84FF] placeholder:text-white/35 focus:ring-2"
+                  />
+                </label>
                 <button
                   type="submit"
                   disabled={busy}
                   className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[#0A84FF] text-[15px] font-semibold text-white transition-transform active:scale-[0.98] disabled:opacity-60"
                 >
-                  {busy ? 'Signing in…' : 'Continue'}
+                  {busy
+                    ? mode === 'email-signup'
+                      ? 'Creating account…'
+                      : 'Signing in…'
+                    : mode === 'email-signup'
+                      ? 'Create account'
+                      : 'Sign in'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMode('signin')}
+                  onClick={() => () => { setMode('signin'); setError(null); }}
                   className="w-full py-2 text-center text-sm font-medium text-white/55 transition-colors hover:text-white"
                 >
                   Back to all options
@@ -257,24 +293,24 @@ export function AuthModal() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => setMode('email')}
+                  onClick={() => { setMode(isSignup ? 'email-signup' : 'email-signin'); setError(null); }}
                   className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl bg-white/10 text-[15px] font-semibold text-white transition-transform hover:bg-white/14 active:scale-[0.98] disabled:opacity-60"
                 >
                   <Mail className="h-4 w-4" />
-                  Continue with email
+                  {isSignup ? 'Sign up with email' : 'Continue with email'}
                 </button>
               </div>
             )}
 
-            {mode !== 'email' && (
+            {!isEmailMode && (
               <p className="mt-5 text-center text-[13px] text-white/50">
-                {mode === 'signup' ? (
+                {isSignup ? (
                   <>
                     Already have an account?{' '}
                     <button
                       type="button"
-                      onClick={() => setMode('signin')}
-                      className="font-semibold text-[#F9A8D4] transition-colors hover:text-[#FBCFE8]"
+                      onClick={() => () => { setMode('signin'); setError(null); }}
+                      className="font-semibold text-[#0A84FF] transition-colors hover:text-[#5AC8FA]"
                     >
                       Sign in
                     </button>
@@ -284,8 +320,8 @@ export function AuthModal() {
                     New here?{' '}
                     <button
                       type="button"
-                      onClick={() => setMode('signup')}
-                      className="font-semibold text-[#F9A8D4] transition-colors hover:text-[#FBCFE8]"
+                      onClick={() => () => { setMode('signup'); setError(null); }}
+                      className="font-semibold text-[#0A84FF] transition-colors hover:text-[#5AC8FA]"
                     >
                       Create an account
                     </button>
@@ -297,7 +333,7 @@ export function AuthModal() {
             <p className="mt-4 text-center text-[11px] leading-relaxed text-white/35">
               By continuing, you agree to the Terms and Privacy Policy.
               <span className="mt-1 block text-white/25">
-                Sign-in is saved on this device
+                Email accounts are stored on this server
                 {userProfile.provider
                   ? ` · ${PROVIDER_LABELS[userProfile.provider] ?? userProfile.provider}`
                   : ''}

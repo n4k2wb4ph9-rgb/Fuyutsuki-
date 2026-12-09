@@ -25,6 +25,14 @@ import {
   type WatchStatus,
   WATCH_STATUS_LABELS,
 } from '../utils/catalog';
+import {
+  signupWithEmail as apiSignup,
+  loginWithEmail as apiLogin,
+  fetchAuthMe,
+  logoutRemote,
+  getStoredAuthToken,
+  setStoredAuthToken,
+} from '../api/authClient';
 
 interface PlayerSession {
   animeId: string;
@@ -119,7 +127,13 @@ interface AppStateContextValue {
     provider: AuthProviderId,
     details?: { name?: string; email?: string }
   ) => Promise<void>;
-  signOut: () => void;
+  signUpWithEmail: (input: {
+    email: string;
+    password: string;
+    name?: string;
+  }) => Promise<void>;
+  signInWithEmail: (input: { email: string; password: string }) => Promise<void>;
+  signOut: () => Promise<void>;
   toastMessage: string | null;
   showToast: (message: string) => void;
 }
@@ -361,6 +375,33 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
+  useEffect(() => {
+    let cancelled = false;
+    async function restoreSession() {
+      const token = getStoredAuthToken();
+      if (!token) return;
+      const user = await fetchAuthMe(token);
+      if (cancelled) return;
+      if (!user) {
+        setStoredAuthToken(null);
+        return;
+      }
+      const next: UserProfileState = {
+        name: user.name || user.email.split('@')[0] || 'User',
+        email: user.email,
+        provider: 'email',
+        signedIn: true,
+        signedInAt: Date.now(),
+      };
+      setUserProfile(next);
+      writeStorage(STORAGE_KEYS.profile, next);
+    }
+    void restoreSession();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const catalogRef = React.useRef(catalogMap);
   catalogRef.current = catalogMap;
   const trendingRef = React.useRef(trendingAnime);
@@ -556,7 +597,50 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [showToast, userProfile.email, userProfile.name]
   );
 
-  const signOut = useCallback(() => {
+  const applyEmailSession = useCallback(
+    (user: { name: string; email: string }, token: string) => {
+      setStoredAuthToken(token);
+      const next: UserProfileState = {
+        name: user.name || user.email.split('@')[0] || 'User',
+        email: user.email,
+        provider: 'email',
+        signedIn: true,
+        signedInAt: Date.now(),
+      };
+      setUserProfile(next);
+      writeStorage(STORAGE_KEYS.profile, next);
+    },
+    []
+  );
+
+  const signUpWithEmail = useCallback(
+    async (input: { email: string; password: string; name?: string }) => {
+      const result = await apiSignup(input);
+      if (!result.ok) {
+        throw new Error(result.error);
+      }
+      applyEmailSession(result.user, result.token);
+      showToast('Account created — signed in');
+    },
+    [applyEmailSession, showToast]
+  );
+
+  const signInWithEmail = useCallback(
+    async (input: { email: string; password: string }) => {
+      const result = await apiLogin(input);
+      if (!result.ok) {
+        throw new Error(result.error);
+      }
+      applyEmailSession(result.user, result.token);
+      showToast('Signed in');
+    },
+    [applyEmailSession, showToast]
+  );
+
+  const signOut = useCallback(async () => {
+    const token = getStoredAuthToken();
+    await logoutRemote(token);
+    setStoredAuthToken(null);
     const next: UserProfileState = { name: 'Profile', signedIn: false };
     setUserProfile(next);
     writeStorage(STORAGE_KEYS.profile, next);
@@ -663,6 +747,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         isAuthOpen,
         setAuthOpen,
         signInWithProvider,
+        signUpWithEmail,
+        signInWithEmail,
         signOut,
         toastMessage,
         showToast,
