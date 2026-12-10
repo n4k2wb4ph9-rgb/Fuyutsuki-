@@ -636,6 +636,18 @@ export function Profile() {
                   type="button"
                   onClick={() => {
                     setMoreMenuOpen(false);
+                    setEditBannerUrl(userProfile.bannerUrl || 'meadow');
+                    setBannerModalOpen(true);
+                  }}
+                  className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
+                >
+                  <ImageIcon className="h-4 w-4 text-pink-300" aria-hidden="true" />
+                  <span>Change Background</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
                     handlePlayRandomEpisode();
                   }}
                   className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
@@ -771,7 +783,7 @@ export function Profile() {
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
           className="relative z-10 mx-auto -mt-28 flex max-w-3xl flex-col items-center px-4 text-center sm:-mt-32"
         >
-{/* Large Bold Uppercase Username */}
+          {/* Username */}
           <h1 className="mt-2.5 max-w-full break-words text-4xl font-black uppercase tracking-tight text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.45)] sm:text-5xl md:text-6xl">
             {displayUsername}
           </h1>
