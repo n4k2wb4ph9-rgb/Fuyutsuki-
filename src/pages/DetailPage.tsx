@@ -240,7 +240,7 @@ export function DetailPage() {
                     detailed.heroUrl ||
                     detailed.posterUrl,
                 },
-                ...base.seasons.slice(1),
+                ...(base.seasons ?? []).slice(1),
               ]
             : detailed.seasons,
           relatedIds:

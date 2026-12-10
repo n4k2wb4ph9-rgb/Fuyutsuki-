@@ -116,7 +116,7 @@ function AnimatedRoutes() {
           }
         />
         <Route
-          path="/genre/:genre"
+          path="/genre/:genreName"
           element={
             <PageTransition>
               <GenrePage />
@@ -124,7 +124,7 @@ function AnimatedRoutes() {
           }
         />
         <Route
-          path="/browse/genre/:genre"
+          path="/browse/genre/:genreName"
           element={
             <PageTransition>
               <GenrePage />

@@ -74,3 +74,70 @@ test('deduplicateAnimeShelves separates anime between shelf1 and shelf2 without 
     assert.equal(shelf1Ids.has(item.id), false);
   }
 });
+
+test('formatFeaturedCardMeta, formatChartGenres, and formatStandardCardMeta format unboxed metadata cleanly', async () => {
+  const {
+    formatFeaturedCardMeta,
+    formatChartGenres,
+    formatStandardCardMeta,
+  } = await import('./genreData');
+
+  assert.equal(
+    formatFeaturedCardMeta({
+      mediaFormat: 'TV',
+      genre: 'Romance',
+      genres: ['Romance', 'Drama', 'Comedy'],
+    }),
+    'TV Show · Romance · Drama'
+  );
+
+  assert.equal(
+    formatFeaturedCardMeta({
+      mediaFormat: 'MOVIE',
+      genre: 'Action',
+      genres: ['Action', 'Sci-Fi'],
+    }),
+    'Movie · Action · Sci-Fi'
+  );
+
+  assert.equal(
+    formatChartGenres({ genre: 'Drama', genres: ['Drama', 'Musical'] }, 'Romance'),
+    'Drama · Musical'
+  );
+  assert.equal(formatChartGenres({ genre: '', genres: [] }, 'Romance'), 'Romance');
+
+  assert.equal(
+    formatStandardCardMeta({
+      releaseYear: '2024',
+      studio: 'Kyoto Animation',
+      mediaFormat: 'TV',
+    }),
+    '2024 · Kyoto Animation'
+  );
+});
+
+test('buildGenrePageSections assigns hero, featured, top charts, trending, and recently added cleanly', async () => {
+  const { buildGenrePageSections } = await import('./genreData');
+  const makeItem = (id: string, banner?: string): AnimeEntry => ({
+    ...createFallbackAnimeEntry(id),
+    title: `Show ${id}`,
+    bannerImage: banner,
+  });
+
+  const popular = Array.from({ length: 10 }, (_, idx) =>
+    makeItem(`p${idx + 1}`, idx === 0 ? 'https://cdn.example/banner.jpg' : undefined)
+  );
+  const trending = Array.from({ length: 12 }, (_, idx) => makeItem(`t${idx + 1}`));
+  const recent = Array.from({ length: 12 }, (_, idx) => makeItem(`r${idx + 1}`));
+
+  const sections = buildGenrePageSections({ popular, trending, recent });
+
+  assert.equal(sections.heroItem?.id, 'p1');
+  assert.equal(sections.featured.length, 8);
+  assert.equal(sections.topCharts.length, 10);
+  assert.equal(sections.trending.length, 14);
+  assert.equal(sections.recentlyAdded.length, 12);
+  assert.equal(sections.trending.some((item) => item.id === 'p1'), false);
+  assert.equal(sections.recentlyAdded.some((item) => item.id === 't1'), false);
+});
+

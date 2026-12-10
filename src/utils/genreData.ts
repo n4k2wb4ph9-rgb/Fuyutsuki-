@@ -318,3 +318,102 @@ export function deduplicateAnimeShelves(
 
   return { shelf1, shelf2 };
 }
+
+export interface GenrePageSections {
+  heroItem: AnimeEntry | null;
+  featured: AnimeEntry[];
+  topCharts: AnimeEntry[];
+  trending: AnimeEntry[];
+  recentlyAdded: AnimeEntry[];
+}
+
+export function formatFeaturedCardMeta(anime: Pick<AnimeEntry, 'mediaFormat' | 'genres' | 'genre'>): string {
+  const formatLabel = anime.mediaFormat === 'MOVIE' ? 'Movie' : 'TV Show';
+  const rawGenres = (anime.genres?.length ? anime.genres : anime.genre ? [anime.genre] : [])
+    .map((g) => g.trim())
+    .filter(Boolean);
+  const uniqueGenres = Array.from(new Set(rawGenres)).slice(0, 2);
+  return [formatLabel, ...uniqueGenres].join(' · ');
+}
+
+export function formatChartGenres(
+  anime: Pick<AnimeEntry, 'genres' | 'genre'>,
+  fallbackGenre?: string
+): string {
+  const rawGenres = (anime.genres?.length ? anime.genres : anime.genre ? [anime.genre] : [])
+    .map((g) => g.trim())
+    .filter(Boolean);
+  const uniqueGenres = Array.from(new Set(rawGenres));
+  if (uniqueGenres.length > 0) {
+    return uniqueGenres.slice(0, 2).join(' · ');
+  }
+  return fallbackGenre?.trim() || 'Anime';
+}
+
+export function formatStandardCardMeta(
+  anime: Pick<AnimeEntry, 'releaseYear' | 'studio' | 'mediaFormat'>
+): string {
+  const year = anime.releaseYear?.trim() || '';
+  const studio = anime.studio?.trim() || '';
+  if (year && studio) return `${year} · ${studio}`;
+  if (year) return `${year} · ${anime.mediaFormat === 'MOVIE' ? 'Movie' : 'TV Show'}`;
+  if (studio) return studio;
+  return anime.mediaFormat === 'MOVIE' ? 'Movie' : 'TV Show';
+}
+
+export function buildGenrePageSections(params: {
+  popular: AnimeEntry[];
+  trending: AnimeEntry[];
+  recent: AnimeEntry[];
+  localFallback?: AnimeEntry[];
+}): GenrePageSections {
+  const dedupe = (list: AnimeEntry[]) => {
+    const seen = new Set<string>();
+    const out: AnimeEntry[] = [];
+    for (const item of list) {
+      if (!item?.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
+    }
+    return out;
+  };
+
+  const fallback = params.localFallback ?? [];
+  const popularPool = dedupe([...params.popular, ...fallback]);
+  const trendingPool = dedupe([...params.trending, ...popularPool]);
+  const recentPool = dedupe([...params.recent, ...trendingPool]);
+
+  const heroItem =
+    popularPool.find((item) => Boolean(item.bannerImage || item.heroUrl || item.posterUrl)) ||
+    popularPool[0] ||
+    null;
+
+  // Featured picks: prefer distinct popular hits with solid artwork/descriptions
+  const featured = popularPool.slice(0, 8);
+  const featuredIds = new Set(featured.map((a) => a.id));
+
+  // Top Charts: top ranked titles in the category (ranked 1..10)
+  const topCharts = popularPool.slice(0, 10);
+
+  // Trending shelf: prioritize trending items not already leading Featured
+  const trendingFresh = trendingPool.filter((a) => !featuredIds.has(a.id));
+  const trending = (trendingFresh.length >= 6 ? trendingFresh : trendingPool).slice(0, 14);
+  const trendingIds = new Set(trending.map((a) => a.id));
+
+  // Recently Added shelf: newest entries, avoiding heavy overlap with Trending
+  const recentFresh = recentPool.filter(
+    (a) => !trendingIds.has(a.id) && !featuredIds.has(a.id)
+  );
+  const recentlyAdded = (
+    recentFresh.length >= 6 ? recentFresh : recentPool.filter((a) => !trendingIds.has(a.id))
+  ).slice(0, 14);
+
+  return {
+    heroItem,
+    featured,
+    topCharts,
+    trending,
+    recentlyAdded: recentlyAdded.length > 0 ? recentlyAdded : recentPool.slice(0, 14),
+  };
+}
+

@@ -182,8 +182,6 @@ async function runAniListQuery<T>(
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
-      'X-Client-Name': 'Anikura',
-      'X-Client-Version': '1.0',
     },
     body: JSON.stringify({ query, variables }),
     signal,
@@ -979,3 +977,87 @@ export async function fetchAnimePostersByIds(
   }
 }
 
+const GENRE_MEDIA_FIELDS = `
+  id
+  idMal
+  format
+  averageScore
+  title { romaji english native }
+  coverImage { extraLarge large color }
+  bannerImage
+  description
+  genres
+  episodes
+  duration
+  seasonYear
+  studios(isMain: true) { nodes { name } }
+`;
+
+const GENRE_SHOWCASE_QUERY = `
+  query ($genreName: String, $perPage: Int) {
+    popular: Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, genre_in: [$genreName], sort: POPULARITY_DESC) {
+        ${GENRE_MEDIA_FIELDS}
+      }
+    }
+    trending: Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, genre_in: [$genreName], sort: TRENDING_DESC) {
+        ${GENRE_MEDIA_FIELDS}
+      }
+    }
+    recent: Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, genre_in: [$genreName], sort: ID_DESC) {
+        ${GENRE_MEDIA_FIELDS}
+      }
+    }
+  }
+`;
+
+const ALL_GENRE_SHOWCASE_QUERY = `
+  query ($perPage: Int) {
+    popular: Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, sort: POPULARITY_DESC) {
+        ${GENRE_MEDIA_FIELDS}
+      }
+    }
+    trending: Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, sort: TRENDING_DESC) {
+        ${GENRE_MEDIA_FIELDS}
+      }
+    }
+    recent: Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, sort: ID_DESC) {
+        ${GENRE_MEDIA_FIELDS}
+      }
+    }
+  }
+`;
+
+export interface GenreShowcaseResult {
+  popular: AnimeEntry[];
+  trending: AnimeEntry[];
+  recent: AnimeEntry[];
+}
+
+export async function fetchGenreCategoryShowcase(
+  genreName: string,
+  perPage: number = 20,
+  signal?: AbortSignal
+): Promise<GenreShowcaseResult> {
+  const cleanGenre = genreName.trim();
+  const useAll = !cleanGenre || cleanGenre.toLowerCase() === 'all';
+  const query = useAll ? ALL_GENRE_SHOWCASE_QUERY : GENRE_SHOWCASE_QUERY;
+  const variables = useAll ? { perPage } : { genreName: cleanGenre, perPage };
+
+  const data = await runAniListQuery<{
+    popular?: { media?: AniListMedia[] };
+    trending?: { media?: AniListMedia[] };
+    recent?: { media?: AniListMedia[] };
+  }>(query, variables, signal);
+
+  return {
+    popular: (data.popular?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i)),
+    trending: (data.trending?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i)),
+    recent: (data.recent?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i)),
+  };
+}
