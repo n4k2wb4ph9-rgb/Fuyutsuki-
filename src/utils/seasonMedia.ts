@@ -158,7 +158,7 @@ export function mergeDetailSeasons(params: {
         (s) => s.seasonNumber === seasonNumber
       );
 
-      let episodes = entry.seasons[0]?.episodes ?? [];
+      let episodes = (entry.seasons ?? [])[0]?.episodes ?? [];
       if (isPrimary && matchingAioSeason && matchingAioSeason.episodes.length > 0) {
         episodes = matchingAioSeason.episodes;
       } else if (!isPrimary && entryAioMeta && entryAioMeta.videos.length > 0) {
@@ -250,7 +250,7 @@ export function mergeDetailSeasons(params: {
 
   // Fallback before fetchSequelChain completes if Search already grouped sequels
   if (pregroupedSequelSeasons.length > 0) {
-    const primarySeason = baseAnime.seasons[0];
+    const primarySeason = (baseAnime.seasons ?? [])[0];
     const firstAioSeason = aioSeasons.find((s) => s.seasonNumber === 1);
     const enrichedFirst: SeasonData = {
       ...(primarySeason ?? { seasonNumber: 1, label: 'Season 1', episodes: [] }),
@@ -269,7 +269,7 @@ export function mergeDetailSeasons(params: {
       logoUrl: parentLogo || primarySeason?.logoUrl || '',
     };
 
-    const rest = baseAnime.seasons.slice(1).map((s, idx) => {
+    const rest = (baseAnime.seasons ?? []).slice(1).map((s, idx) => {
       const sId = s.id || s.animeId || baseAnime.id;
       return {
         ...s,
@@ -310,8 +310,8 @@ export function mergeDetailSeasons(params: {
   }
 
   // Default fallback to baseAnime.seasons
-  if (baseAnime.seasons.length > 0) {
-    return baseAnime.seasons.map((season, idx) => {
+  if ((baseAnime.seasons ?? []).length > 0) {
+    return (baseAnime.seasons ?? []).map((season, idx) => {
       const sId = season.id || season.animeId || baseAnime.id;
       return {
         ...season,
@@ -511,7 +511,7 @@ export function resolveActiveSeasonMedia(params: {
     writer: seasonAnime.writer || baseAnime.writer,
     director: seasonAnime.director || baseAnime.director,
     averageScore: seasonAnime.averageScore ?? baseAnime.averageScore,
-    cast,
+    cast: cast ?? [],
     trailers,
     hasAioVideos,
     usingParentLogoFallback,

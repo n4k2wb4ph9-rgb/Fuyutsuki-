@@ -74,7 +74,7 @@ export function PersonProfilePage() {
         const pool = [...trendingAnime, ...Object.values(catalogMap)];
         const matchedWorks: ActorFilmographyItem[] = [];
         for (const entry of pool) {
-          const hit = entry.cast.find(
+          const hit = (entry.cast ?? []).find(
             (c) =>
               (numericId && c.staffId === numericId) ||
               (targetLower && c.name.trim().toLowerCase() === targetLower)

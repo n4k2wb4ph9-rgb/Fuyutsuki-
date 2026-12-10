@@ -86,7 +86,7 @@ export function DetailPage() {
   const seasonFetchAbortRef = useRef<AbortController | null>(null);
 
   const [selectedSeasonNum, setSelectedSeasonNum] = useState<number>(
-    fallbackAnime.seasons[0]?.seasonNumber ?? 1
+    (fallbackAnime.seasons ?? [])[0]?.seasonNumber ?? 1
   );
   const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
   const [openEpisodeMenu, setOpenEpisodeMenu] = useState<number | null>(null);
@@ -151,7 +151,7 @@ export function DetailPage() {
     setAioLogoFailed(false);
     setTvdbEpisodes(null);
     setStickyHeaderVisible(false);
-    setSelectedSeasonNum(base.seasons[0]?.seasonNumber ?? 1);
+    setSelectedSeasonNum((base.seasons ?? [])[0]?.seasonNumber ?? 1);
     setSeasonMenuOpen(false);
     setOpenEpisodeMenu(null);
     setOpenTrailerMenu(null);
@@ -222,7 +222,7 @@ export function DetailPage() {
           .filter((item) => item.id !== detailed.id)
           .slice(0, 6)
           .map((item) => item.id);
-        const hasPregroupedSequels = base.seasons.some(
+        const hasPregroupedSequels = (base.seasons ?? []).some(
           (s) => Boolean(s.animeId && s.animeId !== base.id)
         );
         const enriched = {
@@ -230,7 +230,7 @@ export function DetailPage() {
           seasons: hasPregroupedSequels
             ? [
                 {
-                  ...(detailed.seasons[0] ?? base.seasons[0]),
+                  ...((detailed.seasons ?? [])[0] ?? (base.seasons ?? [])[0]),
                   animeId: detailed.id,
                   title: detailed.title,
                   synopsis: detailed.synopsis,

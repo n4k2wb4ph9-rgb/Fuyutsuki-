@@ -35,8 +35,8 @@ export function LiquidGlassVideoPlayer() {
 
   const anime = activePlayer ? getAnimeById(activePlayer.animeId) : undefined;
   const seasonData =
-    anime?.seasons.find((s) => s.seasonNumber === activePlayer?.season) ??
-    anime?.seasons[0];
+    (anime?.seasons ?? []).find((s) => s.seasonNumber === activePlayer?.season) ??
+    (anime?.seasons ?? [])[0];
   const episodes = seasonData?.episodes ?? [];
   const episode =
     episodes.find((ep) => ep.number === activePlayer?.episodeNumber) ??

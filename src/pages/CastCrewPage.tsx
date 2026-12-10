@@ -25,13 +25,13 @@ export function CastCrewPage() {
   const [cast, setCast] = useState<CastMember[]>(
     routeState?.cast && routeState.cast.length > 0
       ? routeState.cast
-      : cachedAnime.cast
+      : (cachedAnime.cast ?? [])
   );
   const [seriesTitle, setSeriesTitle] = useState<string>(
     routeState?.title || (cachedAnime.title !== 'Loading Title...' ? cachedAnime.title : '')
   );
   const [loading, setLoading] = useState<boolean>(
-    !(routeState?.cast && routeState.cast.length > 0) && cachedAnime.cast.length === 0
+    !(routeState?.cast && routeState.cast.length > 0) && (cachedAnime.cast ?? []).length === 0
   );
 
   useEffect(() => {
@@ -62,7 +62,7 @@ export function CastCrewPage() {
       .then((entry) => {
         if (!mounted) return;
         registerEntries([entry]);
-        setCast(entry.cast);
+        setCast(entry.cast ?? []);
         setSeriesTitle(entry.title);
         setLoading(false);
       })

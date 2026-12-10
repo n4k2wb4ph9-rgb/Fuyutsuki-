@@ -158,12 +158,12 @@ export function groupSequelsForSearch<T extends AnimeEntry>(items: T[]): T[] {
       (a, b) => Number(a.releaseYear || 0) - Number(b.releaseYear || 0)
     );
 
-    const baseSeason1: SeasonData = item.seasons[0]
+    const baseSeason1: SeasonData = (item.seasons ?? [])[0]
       ? {
-          ...item.seasons[0],
+          ...(item.seasons ?? [])[0],
           id: item.id,
           seasonNumber: 1,
-          label: item.seasons[0].label || 'Season 1',
+          label: (item.seasons ?? [])[0].label || 'Season 1',
           animeId: item.id,
           title: item.title,
           synopsis: item.synopsis,
@@ -188,7 +188,7 @@ export function groupSequelsForSearch<T extends AnimeEntry>(items: T[]): T[] {
       id: child.id,
       seasonNumber: idx + 2,
       label: `Season ${idx + 2}`,
-      episodes: child.seasons[0]?.episodes ?? [],
+      episodes: (child.seasons ?? [])[0]?.episodes ?? [],
       animeId: child.id,
       title: child.title,
       synopsis: child.synopsis,
