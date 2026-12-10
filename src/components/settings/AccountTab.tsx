@@ -352,7 +352,37 @@ export function AccountTab() {
             </div>
 
             <div className="mt-4 space-y-2 border-t border-white/10 pt-3">
-              <label
+                            <div className="mb-3 flex flex-wrap gap-2">
+                <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-white/8 px-3.5 text-xs font-semibold text-white hover:bg-white/12">
+                  <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                  Upload banner photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 4.5 * 1024 * 1024) {
+                        showToast('Image must be under 4.5 MB');
+                        return;
+                      }
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === 'string') {
+                          setDraftBannerUrl(reader.result);
+                          updateUserProfile({ bannerUrl: reader.result });
+                          showToast('Updated profile background');
+                          setBannerModalOpen(false);
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                </label>
+              </div>
+
+<label
                 htmlFor="custom-banner-url"
                 className="block text-xs font-medium text-zinc-400"
               >
