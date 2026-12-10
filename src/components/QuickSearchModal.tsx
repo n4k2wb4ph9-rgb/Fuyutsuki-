@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, X, ArrowRight } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
-import { searchAnime } from '../api/anilist';
+import { searchAnimeEverywhere as searchAnime } from '../api/searchCatalog';
 import type { AnimeEntry } from '../data/mockData';
 import { groupSequelsForSearch } from '../utils/searchGrouping';
 import { ArtworkDisplay } from './ArtworkDisplay';
