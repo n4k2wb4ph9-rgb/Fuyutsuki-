@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
-    "prebuild": "node -e \"const fs=require('fs');if(!fs.existsSync('src/data/mockData.ts')){console.error('FATAL: src/data/mockData.ts missing — restore before build');process.exit(1)}\"",
+    "prebuild": "node -e \"const fs=require('fs');const need=['src/types/anime.ts','src/data/mockData.ts'];for (const f of need){if(!fs.existsSync(f)){console.error('FATAL: missing '+f);process.exit(1)}}\"",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
