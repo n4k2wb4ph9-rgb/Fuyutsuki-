@@ -16,19 +16,6 @@ export interface GenreCategoryItem {
 
 export const APPLE_TV_GENRE_CATEGORIES: GenreCategoryItem[] = [
   {
-    id: 'free',
-    name: 'Free for Everyone',
-    slug: 'free',
-    queryGenre: 'All',
-    tagline: 'Great anime available to stream right now',
-    colorFrom: 'from-sky-500',
-    colorVia: 'via-blue-900',
-    colorTo: 'to-black',
-    gradientClass: 'from-sky-500 via-blue-950 to-black',
-    accentColor: '#38bdf8',
-    fallbackImage: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=1200&auto=format&fit=crop&q=80',
-  },
-  {
     id: 'kids-family',
     name: 'Kids & Family',
     slug: 'kids-family',

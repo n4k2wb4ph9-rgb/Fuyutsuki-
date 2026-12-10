@@ -156,7 +156,7 @@ export function BrowsePage() {
                   />
 
                   {/* Massive bold white text in the bottom left corner */}
-                  <span className="absolute right-2 bottom-2.5 left-2.5 text-base font-black leading-tight tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] sm:right-4 sm:bottom-4 sm:left-4 sm:text-2xl md:text-3xl">
+                  <span className="absolute right-2 bottom-2.5 left-2.5 text-xs font-black leading-tight tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] sm:right-4 sm:bottom-4 sm:left-4 sm:text-xl md:text-2xl">
                     {card.name}
                   </span>
                 </Link>
