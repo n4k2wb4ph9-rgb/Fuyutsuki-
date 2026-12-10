@@ -51,7 +51,7 @@ export function ProfileSheet() {
             aria-modal="true"
             aria-label="Local Profile"
             onClick={(e) => e.stopPropagation()}
-            className="liquid-glass-surface w-full max-w-md rounded-3xl p-6 shadow-2xl"
+            className="liquid-glass-surface w-full max-w-sm rounded-3xl p-5 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3.5">

@@ -684,24 +684,7 @@ export function Profile() {
       </header>
 
       {/* 1. HERO HEADER (Seamless dissolve into derived background palette) */}
-      {/* Change background control */}
-      <div className="absolute right-4 top-[max(env(safe-area-inset-top),0.75rem)] z-20 sm:right-6">
-        <button
-          type="button"
-          onClick={() => {
-            setEditBannerUrl(userProfile.bannerUrl || 'meadow');
-            setBannerModalOpen(true);
-          }}
-          aria-label="Change profile background"
-          title="Change background"
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-white/20 bg-black/45 px-3.5 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur-xl transition hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-        >
-          <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          Background
-        </button>
-      </div>
-
-      <section className="relative overflow-hidden">
+<section className="relative overflow-hidden">
         {/* Soft full-bleed ambient color atmosphere behind focal art (fades to 0% cleanly before bottom) */}
         {(backgroundState.bannerPreset || heroAmbientBackdrop) && (
           <div
@@ -788,25 +771,7 @@ export function Profile() {
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
           className="relative z-10 mx-auto -mt-28 flex max-w-3xl flex-col items-center px-4 text-center sm:-mt-32"
         >
-          {/* 'My Anime Stats' Badge */}
-          <button
-            type="button"
-            onClick={() => setStatsModalOpen(true)}
-            className="inline-flex min-h-[34px] items-center gap-2 rounded-full border border-white/15 bg-black/40 px-3.5 py-1 text-xs font-semibold text-white/95 shadow-lg backdrop-blur-xl transition-transform hover:scale-105 active:scale-95"
-          >
-            <Award
-              className="h-3.5 w-3.5"
-              style={{ color: palette.accentHex }}
-              aria-hidden="true"
-            />
-            <span>My Anime Stats</span>
-            <span className="text-white/55">·</span>
-            <span className="tabular-nums" style={{ color: palette.accentHex }}>
-              {stats.completedCount.toLocaleString()} Completed
-            </span>
-          </button>
-
-          {/* Large Bold Uppercase Username */}
+{/* Large Bold Uppercase Username */}
           <h1 className="mt-2.5 max-w-full break-words text-4xl font-black uppercase tracking-tight text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.45)] sm:text-5xl md:text-6xl">
             {displayUsername}
           </h1>
@@ -828,7 +793,7 @@ export function Profile() {
             </div>
           )}
 
-          {/* Three Circular Slots: Info (i), Center Profile Picture (PFP), Star (★) */}
+          {/* Profile actions: Stats + Avatar */}
           <div className="mt-5 flex items-center justify-center gap-7 sm:gap-9">
             <motion.button
               type="button"
@@ -875,21 +840,6 @@ export function Profile() {
               >
                 <Camera className="h-5 w-5 text-white" />
               </span>
-            </motion.button>
-
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.92 }}
-              onClick={() => {
-                setEditName(displayUsername);
-                setEditAvatar(profileAvatarUrl);
-                setEditModalOpen(true);
-              }}
-              aria-label="Edit profile and linked accounts"
-              className="flex h-12 w-12 items-center justify-center rounded-full border border-white/18 bg-white/14 text-white shadow-lg backdrop-blur-xl transition-colors hover:bg-white/24 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-            >
-              <Star className="h-5 w-5" aria-hidden="true" />
             </motion.button>
           </div>
         </motion.div>
