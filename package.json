@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
+    "prebuild": "node -e \"const fs=require('fs');if(!fs.existsSync('src/data/mockData.ts')){console.error('FATAL: src/data/mockData.ts missing — restore before build');process.exit(1)}\"",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
