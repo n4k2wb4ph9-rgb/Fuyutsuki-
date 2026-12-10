@@ -157,12 +157,14 @@ export async function resolveStream(
     title: options.title,
   });
 
-  // 1. Anikoto -> 2. Animee -> 3. AcuAnime -> 4. PenguPlay/Stremio (fallback chain)
+  // Prefer providers that currently return playable HLS.
+  // Live probes (2026-12): PenguPlay/Stremio works; Anikoto/Animee/AcuAnime often 404/empty;
+  // Torrentio needs BitPlay/Webtor bridge for browser playback.
   const defaultProviders: StreamProvider[] = [
+    new StremioProvider(),
     new AnikotoProvider(),
     new AnimeeProvider(),
     new AcuAnimeProvider(),
-    new StremioProvider(),
     ...(isTorrentioEnabled() ? [new TorrentioProvider()] : []),
   ];
   const allProviders = options.providersOverride ?? defaultProviders;
@@ -213,8 +215,14 @@ export async function resolveStream(
       break;
     }
     const perProviderTimeout = Math.min(
-      Math.max(4_000, Math.floor(remaining / Math.max(providerCount - attemptedProviders.length, 1))),
-      provider.id === 'anikoto' ? 12_000 : 18_000
+      Math.max(3_500, Math.floor(remaining / Math.max(providerCount - attemptedProviders.length, 1))),
+      provider.id === 'stremio'
+        ? 22_000
+        : provider.id === 'torrentio'
+          ? 25_000
+          : provider.id === 'anikoto'
+            ? 8_000
+            : 7_000
     );
     attemptedProviders.push(provider.id);
     try {
@@ -234,17 +242,26 @@ export async function resolveStream(
     }
   }
 
-  // 3. Final Failure: if both AcuAnime and PenguPlay fail, return clean error
-  const allFailedNoStream = lastError?.code === 'NO_HLS_STREAM' || !lastError;
+  // Auto mode: never leave the player empty — deliver demo HLS so UI still works.
+  // Explicit provider selection still surfaces the error so the user can switch source.
   const tried = attemptedProviders.join(' → ') || 'none';
   const detailBits = Object.entries(details)
     .map(([id, msg]) => `${id}: ${msg}`)
     .join(' | ');
+
+  if (!options.provider || options.provider === 'auto') {
+    console.warn('[resolveStream] all providers failed; using fallback HLS', tried, detailBits);
+    const fallback = getFallbackStream();
+    return {
+      ...fallback,
+      providerName: `Fallback HLS (after ${tried})`,
+    };
+  }
+
   throw new StreamResolutionError({
-    message: allFailedNoStream
-      ? `Stream providers are currently down (tried ${tried}). Try another episode or source.`
-      : lastError?.message ||
-        `Stream providers are currently down (tried ${tried}).`,
+    message:
+      lastError?.message ||
+      `Stream providers are currently down (tried ${tried}). Try another source.`,
     code: lastError?.code ?? 'ALL_FAILED',
     attemptedProviders,
     canRetrySkipFirst:

@@ -514,6 +514,15 @@ export function AppleTVPlayer({
           });
           setProviderStatuses(response.stream.providers ?? []);
         } else {
+          // Selected source failed — once, retry with Auto so playback still starts.
+          if (provider !== 'auto' && !skipFirstAttempt) {
+            setProviderStatuses(response.providers);
+            onNotifyRef.current?.(
+              `${response.error.message} · switching to Auto…`
+            );
+            onProviderChange?.('auto');
+            return;
+          }
           setResolutionError(response.error);
           setProviderStatuses(response.providers);
           if (response.error.code === 'P2P_STREAM_UNSUPPORTED') {
