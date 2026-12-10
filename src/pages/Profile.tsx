@@ -805,7 +805,7 @@ export function Profile() {
             </div>
           )}
 
-          {/* Profile actions: Stats + Avatar */}
+          {/* Profile actions: Stats + Avatar + Edit */}
           <div className="mt-5 flex items-center justify-center gap-7 sm:gap-9">
             <motion.button
               type="button"
@@ -852,6 +852,21 @@ export function Profile() {
               >
                 <Camera className="h-5 w-5 text-white" />
               </span>
+            </motion.button>
+
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.08 }}
+              whileTap={{ scale: 0.92 }}
+              onClick={() => {
+                setEditName(displayUsername);
+                setEditAvatar(profileAvatarUrl);
+                setEditModalOpen(true);
+              }}
+              aria-label="Edit profile and linked accounts"
+              className="flex h-12 w-12 items-center justify-center rounded-full border border-white/18 bg-white/14 text-white shadow-lg backdrop-blur-xl transition-colors hover:bg-white/24 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+            >
+              <Star className="h-5 w-5" aria-hidden="true" />
             </motion.button>
           </div>
         </motion.div>
