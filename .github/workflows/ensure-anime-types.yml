@@ -1,0 +1,20 @@
+name: Ensure Anime Types
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  ensure:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/ensure-anime-types.py
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo No changes && exit 0
+          git commit -m "fix(render): auto-restore anime types for Vite build"
+          git push
