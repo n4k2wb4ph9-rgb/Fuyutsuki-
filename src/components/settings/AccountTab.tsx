@@ -50,10 +50,10 @@ export function AccountTab() {
   const [isPrivacyModalOpen, setPrivacyModalOpen] = useState(false);
 
   const [draftName, setDraftName] = useState(userProfile.name);
-  const [draftHandle, setDraftHandle] = useState(userProfile.handle);
-  const [draftEmail, setDraftEmail] = useState(userProfile.email);
-  const [draftAvatar, setDraftAvatar] = useState(userProfile.avatarUrl);
-  const [draftBannerUrl, setDraftBannerUrl] = useState(userProfile.bannerUrl);
+  const [draftHandle, setDraftHandle] = useState(userProfile.handle ?? '');
+  const [draftEmail, setDraftEmail] = useState(userProfile.email ?? '');
+  const [draftAvatar, setDraftAvatar] = useState(userProfile.avatarUrl ?? '');
+  const [draftBannerUrl, setDraftBannerUrl] = useState(userProfile.bannerUrl ?? '');
 
   const initials = (userProfile.name || 'AN').slice(0, 2).toUpperCase();
 
@@ -63,9 +63,9 @@ export function AccountTab() {
 
   const openNameEditor = () => {
     setDraftName(userProfile.name);
-    setDraftHandle(userProfile.handle);
-    setDraftEmail(userProfile.email);
-    setDraftAvatar(userProfile.avatarUrl);
+    setDraftHandle(userProfile.handle ?? '');
+    setDraftEmail(userProfile.email ?? '');
+    setDraftAvatar(userProfile.avatarUrl ?? '');
     setNameModalOpen(true);
   };
 
@@ -142,7 +142,7 @@ export function AccountTab() {
             <button
               type="button"
               onClick={() => {
-                setDraftBannerUrl(userProfile.bannerUrl);
+                setDraftBannerUrl(userProfile.bannerUrl ?? '');
                 setBannerModalOpen(true);
               }}
               className="absolute top-3 right-3 min-h-[36px] rounded-full bg-black/65 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-black/80"

@@ -278,3 +278,56 @@ a,
 [role="button"] {
   -webkit-tap-highlight-color: transparent;
 }
+
+/* Custom styling for react-fontpicker-ts inside dark Liquid Glass modal */
+.anikura-fontpicker-wrap .fontpicker {
+  background: rgba(0, 0, 0, 0.52) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 0.75rem !important;
+  color: #ffffff !important;
+  overflow: visible !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__preview {
+  -webkit-filter: invert(100%) !important;
+  filter: invert(100%) !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__search {
+  background-color: #16161a !important;
+  color: #ffffff !important;
+  border-radius: 0.75rem !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__popout {
+  background: #18181d !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: 0.75rem !important;
+  margin-top: 4px !important;
+  z-index: 60 !important;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.75) !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__listbox {
+  background: #18181d !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__option {
+  -webkit-filter: invert(100%) !important;
+  filter: invert(100%) !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__option.current,
+.anikura-fontpicker-wrap .fontpicker__option:hover {
+  background: #dadada !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__option.selected {
+  background: #c8d8f0 !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__nomatches {
+  background: #18181d !important;
+  color: rgba(255, 255, 255, 0.7) !important;
+}
+

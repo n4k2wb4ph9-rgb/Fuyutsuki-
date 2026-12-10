@@ -37,6 +37,8 @@ import { CastCrewPage } from './pages/CastCrewPage';
 import { PersonProfilePage } from './pages/PersonProfilePage';
 import { PersonCategoryPage } from './pages/PersonCategoryPage';
 import { Profile } from './pages/Profile';
+import { ProfileStatsPage } from './pages/ProfileStatsPage';
+import { ProfileBioPage } from './pages/ProfileBioPage';
 import { TopAnimePage } from './pages/TopAnimePage';
 import { PlaylistDetailPage } from './pages/PlaylistDetailPage';
 import { ContinueWatchingPage } from './pages/ContinueWatchingPage';
@@ -223,6 +225,22 @@ function AnimatedRoutes() {
           element={
             <PageTransition>
               <Profile />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/profile/stats"
+          element={
+            <PageTransition>
+              <ProfileStatsPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/profile/bio"
+          element={
+            <PageTransition>
+              <ProfileBioPage />
             </PageTransition>
           }
         />

@@ -746,6 +746,7 @@ async function createServer() {
     const preferDub = rawAudio === 'dub';
     const rawProvider = parseBoundedText(req.query.provider, 30)?.toLowerCase();
     const provider: StreamProviderId =
+      rawProvider === 'anikoto' ||
       rawProvider === 'animee' ||
       rawProvider === 'acuanime' ||
       rawProvider === 'stremio' ||
@@ -798,7 +799,7 @@ async function createServer() {
           message:
             'Stream providers are currently down. Please try again later or select a different episode.',
           code: 'ALL_FAILED',
-          attemptedProviders: ['animee', 'acuanime', 'stremio', 'torrentio'],
+          attemptedProviders: ['anikoto', 'animee', 'acuanime', 'stremio', 'torrentio'],
         }).toJSON(),
         providers: getProviderStatuses(),
       });

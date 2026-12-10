@@ -207,7 +207,9 @@ export function SearchPage() {
       upsertRecentSearch(prev, {
         id: entry.id,
         title: entry.title,
-        mediaFormat: entry.mediaFormat,
+        mediaFormat:
+          entry.mediaFormat ||
+          (entry.rawFormat?.toUpperCase() === 'MOVIE' ? 'MOVIE' : 'TV'),
         rawFormat: entry.rawFormat,
         releaseYear: entry.releaseYear || '2025',
         genre: entry.genre || 'Anime',

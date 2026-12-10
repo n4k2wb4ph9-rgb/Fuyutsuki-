@@ -887,5 +887,18 @@ test('TorrentioProvider bridges Torrentio magnet through Webtor REST API into di
   assert.ok(plan.src.startsWith('/api/proxy?url='));
 });
 
+test('buildAnikotoSlugCandidates includes both exact seasonal slug and base franchise slug fallback', async () => {
+  const { buildAnikotoSlugCandidates } = await import('./anikoto.ts');
+  assert.deepEqual(
+    buildAnikotoSlugCandidates('The Ramparts of Ice Season 2'),
+    ['the-ramparts-of-ice-season-2', 'the-ramparts-of-ice']
+  );
+  assert.deepEqual(
+    buildAnikotoSlugCandidates('Jujutsu Kaisen 2nd Season'),
+    ['jujutsu-kaisen-2nd-season', 'jujutsu-kaisen']
+  );
+  assert.deepEqual(buildAnikotoSlugCandidates('Solo Leveling'), ['solo-leveling']);
+});
+
 
 

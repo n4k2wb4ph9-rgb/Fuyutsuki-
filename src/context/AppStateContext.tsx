@@ -1,10 +1,12 @@
 import {
   DEFAULT_APP_SETTINGS,
+  DEFAULT_SUBTITLE_STYLE,
   mergeSettingsWithDefaults,
   type AppSettingsState,
   type SettingsTab,
+  type SubtitleStyleSettings,
 } from '../utils/settingsData';
-export type { AppSettingsState, SettingsTab } from '../utils/settingsData';
+export type { AppSettingsState, SettingsTab, SubtitleStyleSettings } from '../utils/settingsData';
 import React, {
   createContext,
   useContext,
@@ -68,6 +70,10 @@ export interface UserProfileState {
   email?: string;
   avatarUrl?: string;
   bannerUrl?: string;
+  usernameFont?: string;
+  about?: string;
+  location?: string;
+  birthday?: string;
   provider?: AuthProviderId;
   signedIn?: boolean;
   signedInAt?: number;
@@ -104,7 +110,12 @@ interface AppStateContextValue {
   userProfile: UserProfileState;
   updateDisplayName: (name: string) => void;
   settings: AppSettingsState;
+  effectiveTheme: 'dark' | 'light';
   updateSettings: (partial: Partial<AppSettingsState>) => void;
+  updateSubtitles: (partial: Partial<SubtitleStyleSettings>) => void;
+  resetSubtitleStyle: () => void;
+  resetAllSettings: () => void;
+  clearAppCache: () => void;
   toggleTheme: () => void;
   isSidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
@@ -198,6 +209,10 @@ const DEFAULT_PROFILE: UserProfileState = {
   email: undefined,
   avatarUrl: '',
   bannerUrl: 'meadow',
+  usernameFont: '',
+  about: '',
+  location: '',
+  birthday: '',
   signedIn: false,
 };
 
@@ -259,7 +274,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         typeof saved?.name === 'string' && saved.name.trim()
           ? saved.name.trim()
           : DEFAULT_PROFILE.name,
+      handle:
+        typeof saved?.handle === 'string' && saved.handle.trim()
+          ? saved.handle.trim()
+          : DEFAULT_PROFILE.handle,
       email: typeof saved?.email === 'string' ? saved.email : undefined,
+      avatarUrl: typeof saved?.avatarUrl === 'string' ? saved.avatarUrl : '',
+      bannerUrl:
+        typeof saved?.bannerUrl === 'string' && saved.bannerUrl.trim()
+          ? saved.bannerUrl
+          : DEFAULT_PROFILE.bannerUrl,
+      usernameFont: typeof saved?.usernameFont === 'string' ? saved.usernameFont : '',
+      about: typeof saved?.about === 'string' ? saved.about : '',
+      location: typeof saved?.location === 'string' ? saved.location : '',
+      birthday: typeof saved?.birthday === 'string' ? saved.birthday : '',
       provider: saved?.provider,
       signedIn: Boolean(saved?.signedIn),
       signedInAt: typeof saved?.signedInAt === 'number' ? saved.signedInAt : undefined,
@@ -268,6 +296,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<AppSettingsState>(() =>
     mergeSettingsWithDefaults(readRecord<unknown>(STORAGE_KEYS.settings))
   );
+  const [systemPrefersLight, setSystemPrefersLight] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersLight(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  const effectiveTheme: 'dark' | 'light' =
+    settings.theme === 'light' || (settings.theme === 'system' && systemPrefersLight)
+      ? 'light'
+      : 'dark';
 
   const [isSidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [isSettingsOpen, setSettingsOpen] = useState<boolean>(false);
@@ -430,15 +472,22 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       opts?: { importLists?: boolean }
     ) {
       setStoredAuthToken(token);
-      const next: UserProfileState = {
+      let mergedProfile: UserProfileState = {
         name: user.name || user.email.split('@')[0] || 'User',
         email: user.email.includes('@oauth.local') ? undefined : user.email,
         provider: providerFromUser(user),
         signedIn: true,
         signedInAt: Date.now(),
       };
-      setUserProfile(next);
-      writeStorage(STORAGE_KEYS.profile, next);
+      setUserProfile((prev) => {
+        mergedProfile = {
+          ...prev,
+          ...mergedProfile,
+        };
+        writeStorage(STORAGE_KEYS.profile, mergedProfile);
+        return mergedProfile;
+      });
+      const next = mergedProfile;
 
       if (
         opts?.importLists &&
@@ -835,6 +884,36 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const updateSubtitles = useCallback((partial: Partial<SubtitleStyleSettings>) => {
+    setSettings((prev) => ({
+      ...prev,
+      subtitles: {
+        ...prev.subtitles,
+        ...partial,
+      },
+    }));
+  }, []);
+
+  const resetSubtitleStyle = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      subtitles: { ...DEFAULT_SUBTITLE_STYLE },
+    }));
+    showToast('Reset subtitle style to default');
+  }, [showToast]);
+
+  const resetAllSettings = useCallback(() => {
+    setSettings({ ...DEFAULT_APP_SETTINGS });
+    writeStorage(STORAGE_KEYS.settings, DEFAULT_APP_SETTINGS);
+    showToast('Restored default device settings');
+  }, [showToast]);
+
+  const clearAppCache = useCallback(() => {
+    writeStorage(STORAGE_KEYS.history, []);
+    setWatchHistory([]);
+    showToast('Cleared playback watch cache');
+  }, [showToast]);
+
   const toggleTheme = useCallback(() => {
     setSettings((prev) => {
       const nextTheme = prev.theme === 'light' ? 'dark' : 'light';
@@ -917,7 +996,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         userProfile,
         updateDisplayName,
         settings,
+        effectiveTheme,
         updateSettings,
+        updateSubtitles,
+        resetSubtitleStyle,
+        resetAllSettings,
+        clearAppCache,
         toggleTheme,
         isSidebarOpen,
         setSidebarOpen,

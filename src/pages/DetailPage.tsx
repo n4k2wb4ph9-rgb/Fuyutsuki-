@@ -244,7 +244,7 @@ export function DetailPage() {
               ]
             : detailed.seasons,
           relatedIds:
-            detailed.relatedIds.length > 0
+            (detailed.relatedIds ?? []).length > 0
               ? detailed.relatedIds
               : fallbackRelatedIds,
         };
@@ -507,7 +507,7 @@ export function DetailPage() {
               ...seasonDetail,
               seasons: prev.seasons,
               relatedIds:
-                seasonDetail.relatedIds.length > 0
+                (seasonDetail.relatedIds ?? []).length > 0
                   ? seasonDetail.relatedIds
                   : prev.relatedIds,
             }));

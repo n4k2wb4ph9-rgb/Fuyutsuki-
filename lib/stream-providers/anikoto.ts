@@ -43,24 +43,33 @@ export function titleToAnikotoSlug(title: string): string {
     .slice(0, 120);
 }
 
-function slugCandidates(params: ResolveStreamParams): string[] {
+export function buildAnikotoSlugCandidates(title?: string | null): string[] {
   const out: string[] = [];
   const push = (s?: string | null) => {
     if (!s) return;
     const cleaned = s.trim();
     if (!cleaned) return;
-    // Already a slug-ish path segment
     if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(cleaned)) {
       out.push(cleaned.toLowerCase());
     }
     const fromTitle = titleToAnikotoSlug(cleaned);
     if (fromTitle) out.push(fromTitle);
   };
-  push(params.title);
-  if (typeof params.anilistId === 'number' && Number.isFinite(params.anilistId)) {
-    // last-resort numeric is useless for /page; skip
+
+  if (title) {
+    push(title);
+    const stripped = title
+      .replace(/\s*[:\-–]?\s*\b(?:season\s*\d+|\d+(?:st|nd|rd|th)\s+season|part\s*\d+|cour\s*\d+|final\s+season)\b.*$/i, '')
+      .trim();
+    if (stripped && stripped.toLowerCase() !== title.trim().toLowerCase()) {
+      push(stripped);
+    }
   }
   return [...new Set(out)];
+}
+
+function slugCandidates(params: ResolveStreamParams): string[] {
+  return buildAnikotoSlugCandidates(params.title);
 }
 
 interface AnikotoEpisode {
@@ -99,7 +108,7 @@ async function fetchJson<T>(
   }
 }
 
-async function resolveAnimeId(base: string, slug: string, timeoutMs: number): Promise<string> {
+async function resolveAnimeId(base: string, slug: string, timeoutMs: number): Promise<string | null> {
   // /page returns the numeric id (JSON string or number)
   try {
     const page = await fetchJson<string | number | { id?: string | number }>(
@@ -118,17 +127,25 @@ async function resolveAnimeId(base: string, slug: string, timeoutMs: number): Pr
     // fall through to /info
   }
 
-  const info = await fetchJson<Record<string, unknown>>(
-    `${base}/info?name=${encodeURIComponent(slug)}`,
-    { timeoutMs }
-  );
-  const candidates = [info.id, info.anime_id, info.data_id, info.malid];
-  for (const c of candidates) {
-    if (c == null) continue;
-    const id = String(c).trim();
-    if (/^\d+$/.test(id)) return id;
+  try {
+    const info = await fetchJson<Record<string, unknown>>(
+      `${base}/info?name=${encodeURIComponent(slug)}`,
+      { timeoutMs }
+    );
+    const candidates = [info.id, info.anime_id, info.data_id, info.malid];
+    for (const c of candidates) {
+      if (c == null) continue;
+      const id = String(c).trim();
+      if (/^\d+$/.test(id)) return id;
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/HTTP (?:404|400)\b/.test(msg)) {
+      return null;
+    }
+    throw err;
   }
-  throw new Error(`Anikoto could not resolve id for slug "${slug}"`);
+  return null;
 }
 
 function pickEpisode(episodes: AnikotoEpisode[], episode: number): AnikotoEpisode | null {
@@ -313,17 +330,22 @@ export class AnikotoProvider implements StreamProvider {
       });
     }
 
-    let lastErr = 'unknown';
+    let lastErr = 'not found on Anikoto';
     for (const slug of slugs.slice(0, 2)) {
       try {
         const animeId = await resolveAnimeId(base, slug, timeoutMs);
+        if (!animeId) {
+          lastErr = `No Anikoto match for "${slug}"`;
+          continue;
+        }
         const episodes = await fetchJson<AnikotoEpisode[]>(
           `${base}/episodes?id=${encodeURIComponent(animeId)}`,
           { timeoutMs }
         );
         const ep = pickEpisode(episodes, params.episode);
         if (!ep) {
-          throw new Error(`Episode ${params.episode} not found on Anikoto (id ${animeId})`);
+          lastErr = `Episode ${params.episode} not found on Anikoto (id ${animeId})`;
+          continue;
         }
 
         let dataId: string | null = null;
@@ -341,11 +363,11 @@ export class AnikotoProvider implements StreamProvider {
           }
         }
         if (!dataId) {
-          throw new Error(`No MegaPlay data-id for episode ${params.episode}`);
+          lastErr = `No MegaPlay data-id for episode ${params.episode}`;
+          continue;
         }
 
         const sources = await fetchMegaPlaySources(dataId, timeoutMs);
-        console.log('[Anikoto] ok', slug, 'ep', params.episode, 'dataId', dataId);
 
         return {
           m3u8Url: sources.m3u8Url,
@@ -367,7 +389,6 @@ export class AnikotoProvider implements StreamProvider {
         };
       } catch (err) {
         lastErr = err instanceof Error ? err.message : String(err);
-        console.warn('[Anikoto] attempt failed', slug, lastErr);
       }
     }
 

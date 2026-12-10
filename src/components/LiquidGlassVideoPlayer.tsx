@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAppState } from '../context/AppStateContext';
 import { getSavedResumeTime } from '../utils/catalog';
@@ -9,6 +10,7 @@ import {
 } from './AppleTVPlayer';
 
 export function LiquidGlassVideoPlayer() {
+  const navigate = useNavigate();
   const {
     activePlayer,
     closePlayer,
@@ -17,6 +19,10 @@ export function LiquidGlassVideoPlayer() {
     settings,
     watchHistory,
     recordWatchHistory,
+    isFavorite,
+    toggleFavorite,
+    isEpisodeWatched,
+    toggleEpisodeWatched,
     showToast,
   } = useAppState();
 
@@ -31,9 +37,10 @@ export function LiquidGlassVideoPlayer() {
   const seasonData =
     anime?.seasons.find((s) => s.seasonNumber === activePlayer?.season) ??
     anime?.seasons[0];
+  const episodes = seasonData?.episodes ?? [];
   const episode =
-    seasonData?.episodes.find((ep) => ep.number === activePlayer?.episodeNumber) ??
-    seasonData?.episodes[0];
+    episodes.find((ep) => ep.number === activePlayer?.episodeNumber) ??
+    episodes[0];
 
   const watchHistoryRef = useRef(watchHistory);
   watchHistoryRef.current = watchHistory;
@@ -52,7 +59,7 @@ export function LiquidGlassVideoPlayer() {
     return null;
   }
 
-  const nextEpisode = seasonData?.episodes.find(
+  const nextEpisode = episodes.find(
     (ep) => ep.number === episode.number + 1
   );
 
@@ -66,11 +73,12 @@ export function LiquidGlassVideoPlayer() {
         role="dialog"
         aria-modal="true"
         aria-label={`Now playing ${anime.title} ${episode.title}`}
-        className="fixed inset-0 z-50 bg-black text-white select-none"
+        className="fixed inset-0 z-50 h-[100dvh] w-full bg-black text-white select-none"
       >
         <AppleTVPlayer
           variant="fullscreen"
           anilistId={anime.id}
+          malId={anime.malId}
           title={anime.title}
           episodeNumber={episode.number}
           episodeLabel={`S${activePlayer.season} E${episode.number} · ${episode.title}`}
@@ -102,7 +110,21 @@ export function LiquidGlassVideoPlayer() {
               : undefined
           }
           onBack={closePlayer}
-          backLabel="Close"
+          backLabel="Close player"
+          isFavorite={isFavorite(anime.id)}
+          onToggleFavorite={() => toggleFavorite(anime.id, anime.title)}
+          isWatched={isEpisodeWatched(anime.id, activePlayer.season, episode.number)}
+          onToggleWatched={() =>
+            toggleEpisodeWatched(anime.id, activePlayer.season, episode.number)
+          }
+          episodes={episodes}
+          onSelectEpisode={(epNum) =>
+            openPlayer(anime.id, activePlayer.season, epNum)
+          }
+          onOpenAnimeDetails={() => {
+            closePlayer();
+            navigate(`/anime/${anime.id}`, { state: { anime } });
+          }}
           initialTime={initialResumeTime}
           onTimeProgress={(progressPercent, curTime, dur) => {
             recordWatchHistory({
