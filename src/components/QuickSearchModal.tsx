@@ -43,7 +43,7 @@ export function QuickSearchModal() {
       } catch {
         setLiveResults(null);
       }
-    }, 220);
+    }, 320);
 
     return () => {
       window.clearTimeout(timer);

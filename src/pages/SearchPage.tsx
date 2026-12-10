@@ -142,27 +142,30 @@ export function SearchPage() {
   }, [openMenuKey]);
 
 
-  // Keep /search?q= in sync for shareable searches
+  // Keep /search?q= in sync for shareable searches (no searchParams dep → avoids loops)
   useEffect(() => {
     const trimmed = query.trim();
-    const current = searchParams.get('q')?.trim() || '';
+    const current = new URLSearchParams(window.location.search).get('q')?.trim() || '';
     if (trimmed === current) return;
     if (!trimmed) {
-      if (searchParams.has('q')) {
-        const next = new URLSearchParams(searchParams);
-        next.delete('q');
-        setSearchParams(next, { replace: true });
-      }
+      if (current) setSearchParams({}, { replace: true });
       return;
     }
     setSearchParams({ q: trimmed }, { replace: true });
-  }, [query, searchParams, setSearchParams]);
+  }, [query, setSearchParams]);
 
   // Live AniList debounced query search
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
       setLiveResults(null);
+      setIsLoading(false);
+      return;
+    }
+
+    // Ignore 1-char noise (AniList is noisy under that)
+    if (trimmed.length < 2) {
+      setLiveResults([]);
       setIsLoading(false);
       return;
     }
@@ -176,12 +179,16 @@ export function SearchPage() {
           registerEntries(res);
           setLiveResults(res);
         }
-      } catch {
-        if (!controller.signal.aborted) setLiveResults(null);
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          // Keep prior results if any; otherwise empty list (not null) so UI shows "No Results".
+          setLiveResults((prev) => (prev && prev.length > 0 ? prev : []));
+          console.warn('[search]', err);
+        }
       } finally {
         if (!controller.signal.aborted) setIsLoading(false);
       }
-    }, 220);
+    }, 320);
 
     return () => {
       window.clearTimeout(timer);

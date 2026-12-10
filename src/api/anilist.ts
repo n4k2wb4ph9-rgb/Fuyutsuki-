@@ -182,6 +182,8 @@ async function runAniListQuery<T>(
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      'X-Client-Name': 'Anikura',
+      'X-Client-Version': '1.0',
     },
     body: JSON.stringify({ query, variables }),
     signal,
@@ -555,6 +557,7 @@ export async function fetchAnimeMovies(
 const SEARCH_LIST_QUERY = `
   query ($page: Int, $perPage: Int, $sort: [MediaSort], $search: String) {
     Page(page: $page, perPage: $perPage) {
+      pageInfo { total currentPage hasNextPage }
       media(type: ANIME, sort: $sort, search: $search) {
         id
         idMal
@@ -564,29 +567,12 @@ const SEARCH_LIST_QUERY = `
         title { romaji english native }
         coverImage { extraLarge large color }
         bannerImage
-        description
+        description(asHtml: false)
         genres
         episodes
         duration
         seasonYear
         studios(isMain: true) { nodes { name } }
-        relations {
-          edges {
-            relationType
-            node {
-              id
-              type
-              format
-              title { romaji english native }
-              coverImage { extraLarge large }
-              bannerImage
-              genres
-              episodes
-              duration
-              seasonYear
-            }
-          }
-        }
       }
     }
   }
@@ -612,47 +598,74 @@ export async function searchAnime(
   const clean = query.trim().replace(/\s+/g, ' ');
   if (!clean) return [];
 
-  // AniList caps perPage at 50 — pull page 1 (+ page 2 when asking for a wide net).
   const pageSize = Math.min(Math.max(perPage, 1), 50);
-  const wantSecondPage = perPage > 25;
-
-  const page1 = await fetchSearchList(
-    { page: 1, perPage: pageSize, sort: ['SEARCH_MATCH'], search: clean },
-    signal
+  const variants = Array.from(
+    new Set(
+      [
+        clean,
+        clean.replace(/^the\s+/i, '').trim(),
+        // Strip punctuation that sometimes hurts fuzzy match
+        clean.replace(/["'’:.!?]/g, ' ').replace(/\s+/g, ' ').trim(),
+      ].filter((v) => v.length >= 1)
+    )
   );
-
-  let page2: AnimeEntry[] = [];
-  if (wantSecondPage && page1.length >= pageSize) {
-    try {
-      page2 = await fetchSearchList(
-        { page: 2, perPage: 50, sort: ['SEARCH_MATCH'], search: clean },
-        signal
-      );
-    } catch {
-      page2 = [];
-    }
-  }
-
-  // If SEARCH_MATCH is thin (typos / alternate names), also try popularity sort once.
-  let extra: AnimeEntry[] = [];
-  if (page1.length + page2.length < 5) {
-    try {
-      extra = await fetchSearchList(
-        { page: 1, perPage: pageSize, sort: ['POPULARITY_DESC'], search: clean },
-        signal
-      );
-    } catch {
-      extra = [];
-    }
-  }
 
   const seen = new Set<string>();
   const merged: AnimeEntry[] = [];
-  for (const item of [...page1, ...page2, ...extra]) {
-    if (!item?.id || seen.has(item.id)) continue;
-    seen.add(item.id);
-    merged.push(item);
+
+  const pushAll = (items: AnimeEntry[]) => {
+    for (const item of items) {
+      if (!item?.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      merged.push(item);
+    }
+  };
+
+  // Primary SEARCH_MATCH pass for each variant (first page)
+  for (const variant of variants) {
+    if (signal?.aborted) break;
+    try {
+      const page1 = await fetchSearchList(
+        { page: 1, perPage: pageSize, sort: ['SEARCH_MATCH'], search: variant },
+        signal
+      );
+      pushAll(page1);
+      if (page1.length >= pageSize) {
+        try {
+          const page2 = await fetchSearchList(
+            { page: 2, perPage: 25, sort: ['SEARCH_MATCH'], search: variant },
+            signal
+          );
+          pushAll(page2);
+        } catch {
+          /* ignore page-2 failures */
+        }
+      }
+    } catch {
+      /* try next variant */
+    }
+    // Enough hits already
+    if (merged.length >= 12) break;
   }
+
+  // Popularity fallback when still thin
+  if (merged.length < 5 && !signal?.aborted) {
+    try {
+      const extra = await fetchSearchList(
+        {
+          page: 1,
+          perPage: pageSize,
+          sort: ['POPULARITY_DESC'],
+          search: variants[0],
+        },
+        signal
+      );
+      pushAll(extra);
+    } catch {
+      /* ignore */
+    }
+  }
+
   return merged;
 }
 
