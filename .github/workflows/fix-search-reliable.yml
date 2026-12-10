@@ -1,0 +1,27 @@
+name: Fix Search Reliable
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/fix-search-reliable.py
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          t = Path('src/api/anilist.ts').read_text()
+          assert 'SEARCH_LIST_QUERY' in t
+          assert 'relations' not in t.split('SEARCH_LIST_QUERY')[1].split('`;')[0], 'search query still has relations'
+          assert 'export async function searchAnime' in t
+          print('ok')
+          PY
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo No changes && exit 0
+          git commit -m "fix(search): lean AniList query + resilient Tatami-Galaxy-level matching"
+          git push
