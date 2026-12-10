@@ -1,0 +1,344 @@
+/**
+ * Multi-source anime search: AniList + Jikan (MAL) + Kitsu.
+ * Results are normalized to AnimeEntry and deduped by AniList/MAL id.
+ */
+import type { AnimeEntry, ArtTheme } from '../data/mockData';
+import { searchAnime as searchAniListOnly } from './anilist';
+
+const JIKAN_BASE = 'https://api.jikan.moe/v4';
+const KITSU_BASE = 'https://kitsu.io/api/edge';
+const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
+
+const THEMES: ArtTheme[] = [
+  { from: '#050A1F', via: '#0E1F47', to: '#000000', accent: '#0A84FF', motif: 'portal' },
+  { from: '#1A0A0A', via: '#4A1515', to: '#000000', accent: '#FF453A', motif: 'blades' },
+  { from: '#0A1A12', via: '#0E3A28', to: '#000000', accent: '#30D158', motif: 'aurora' },
+  { from: '#120A1A', via: '#2A154A', to: '#000000', accent: '#BF5AF2', motif: 'prism' },
+];
+
+function themeAt(i: number): ArtTheme {
+  return THEMES[i % THEMES.length];
+}
+
+function stripHtml(raw?: string | null): string {
+  if (!raw) return '';
+  return raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** Resolve AniList media id from a MAL id (best for detail-page links). */
+async function anilistIdFromMal(
+  malId: number,
+  signal?: AbortSignal
+): Promise<number | null> {
+  const query = `query ($mal: Int) { Media(idMal: $mal, type: ANIME) { id } }`;
+  try {
+    const res = await fetch(ANILIST_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Client-Name': 'Anikura',
+      },
+      body: JSON.stringify({ query, variables: { mal: malId } }),
+      signal,
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      data?: { Media?: { id?: number } | null };
+    };
+    const id = json.data?.Media?.id;
+    return typeof id === 'number' && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function baseEntry(partial: {
+  id: string;
+  malId?: number;
+  kitsuId?: number;
+  title: string;
+  nativeTitle?: string;
+  synopsis?: string;
+  posterUrl?: string;
+  bannerImage?: string;
+  genres?: string[];
+  releaseYear?: string;
+  totalEpisodes?: number;
+  episodeDurationMinutes?: number;
+  averageScore?: number;
+  mediaFormat?: 'TV' | 'MOVIE';
+  rawFormat?: string;
+  studio?: string;
+  index?: number;
+}): AnimeEntry {
+  const genres = partial.genres?.length ? partial.genres : ['Anime'];
+  const artTheme = themeAt(partial.index ?? 0);
+  return {
+    id: partial.id,
+    malId: partial.malId,
+    kitsuId: partial.kitsuId,
+    title: partial.title,
+    nativeTitle: partial.nativeTitle,
+    genre: genres[0],
+    genres,
+    categoryLabel: genres[0] || 'Anime',
+    releaseYear: partial.releaseYear || '',
+    rating: 'NR',
+    studio: partial.studio || '',
+    regionOfOrigin: 'Japan',
+    badges: [],
+    synopsis: partial.synopsis || '',
+    posterUrl: partial.posterUrl,
+    bannerImage: partial.bannerImage,
+    heroUrl: partial.bannerImage || partial.posterUrl,
+    mediaFormat: partial.mediaFormat,
+    rawFormat: partial.rawFormat,
+    totalEpisodes: partial.totalEpisodes,
+    episodeDurationMinutes: partial.episodeDurationMinutes,
+    averageScore: partial.averageScore,
+    relatedItems: [],
+    relatedIds: [],
+    seasons: [],
+    cast: [],
+    artTheme,
+  };
+}
+
+interface JikanAnime {
+  mal_id?: number;
+  title?: string;
+  title_english?: string | null;
+  title_japanese?: string | null;
+  titles?: Array<{ type?: string; title?: string }>;
+  type?: string | null;
+  episodes?: number | null;
+  duration?: string | null;
+  score?: number | null;
+  year?: number | null;
+  synopsis?: string | null;
+  images?: {
+    jpg?: { image_url?: string; large_image_url?: string };
+    webp?: { large_image_url?: string };
+  };
+  genres?: Array<{ name?: string }>;
+  studios?: Array<{ name?: string }>;
+}
+
+async function searchJikan(
+  q: string,
+  limit: number,
+  signal?: AbortSignal
+): Promise<AnimeEntry[]> {
+  const url =
+    `${JIKAN_BASE}/anime?q=${encodeURIComponent(q)}` +
+    `&limit=${Math.min(limit, 25)}&sfw=false&order_by=popularity&sort=asc`;
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    if (!res.ok) return [];
+    const json = (await res.json()) as { data?: JikanAnime[] };
+    const rows = Array.isArray(json.data) ? json.data : [];
+    const out: AnimeEntry[] = [];
+
+    // Resolve AniList ids for navigable detail links (parallel, capped).
+    const malIds = rows
+      .map((r) => r.mal_id)
+      .filter((id): id is number => typeof id === 'number' && id > 0)
+      .slice(0, 15);
+    const alPairs = await Promise.all(
+      malIds.map(async (mal) => [mal, await anilistIdFromMal(mal, signal)] as const)
+    );
+    const malToAl = new Map<number, number>();
+    for (const [mal, al] of alPairs) {
+      if (al) malToAl.set(mal, al);
+    }
+
+    rows.forEach((row, index) => {
+      const malId = row.mal_id;
+      if (!malId) return;
+      const title =
+        row.title_english?.trim() ||
+        row.title?.trim() ||
+        row.titles?.find((t) => t.type === 'English')?.title ||
+        row.title ||
+        `MAL #${malId}`;
+      const alId = malToAl.get(malId);
+      const format = (row.type || '').toUpperCase();
+      const durationMatch = row.duration?.match(/(\d+)\s*min/i);
+      out.push(
+        baseEntry({
+          id: alId ? String(alId) : `mal-${malId}`,
+          malId,
+          title,
+          nativeTitle: row.title_japanese || undefined,
+          synopsis: stripHtml(row.synopsis),
+          posterUrl:
+            row.images?.webp?.large_image_url ||
+            row.images?.jpg?.large_image_url ||
+            row.images?.jpg?.image_url,
+          genres: (row.genres || []).map((g) => g.name || '').filter(Boolean),
+          releaseYear: row.year ? String(row.year) : '',
+          totalEpisodes: row.episodes ?? undefined,
+          episodeDurationMinutes: durationMatch
+            ? Number(durationMatch[1])
+            : undefined,
+          averageScore:
+            typeof row.score === 'number' ? Math.round(row.score * 10) : undefined,
+          mediaFormat: format === 'MOVIE' ? 'MOVIE' : 'TV',
+          rawFormat: format || undefined,
+          studio: row.studios?.[0]?.name,
+          index,
+        })
+      );
+    });
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+interface KitsuAnimeResource {
+  id?: string;
+  attributes?: {
+    canonicalTitle?: string;
+    titles?: Record<string, string | null | undefined>;
+    synopsis?: string | null;
+    description?: string | null;
+    posterImage?: { large?: string; medium?: string; original?: string } | null;
+    coverImage?: { large?: string; original?: string } | null;
+    episodeCount?: number | null;
+    episodeLength?: number | null;
+    startDate?: string | null;
+    showType?: string | null;
+    averageRating?: string | null;
+    subtype?: string | null;
+  };
+}
+
+async function searchKitsu(
+  q: string,
+  limit: number,
+  signal?: AbortSignal
+): Promise<AnimeEntry[]> {
+  const url =
+    `${KITSU_BASE}/anime?filter[text]=${encodeURIComponent(q)}` +
+    `&page[limit]=${Math.min(limit, 20)}`;
+  try {
+    const res = await fetch(url, {
+      headers: {
+        Accept: 'application/vnd.api+json',
+        'Content-Type': 'application/vnd.api+json',
+      },
+      signal,
+    });
+    if (!res.ok) return [];
+    const json = (await res.json()) as { data?: KitsuAnimeResource[] };
+    const rows = Array.isArray(json.data) ? json.data : [];
+    return rows.map((row, index) => {
+      const a = row.attributes || {};
+      const kitsuId = Number(row.id);
+      const titles = a.titles || {};
+      const title =
+        a.canonicalTitle ||
+        titles.en ||
+        titles.en_jp ||
+        titles.en_us ||
+        titles.ja_jp ||
+        `Kitsu #${row.id}`;
+      const year = a.startDate ? a.startDate.slice(0, 4) : '';
+      const subtype = (a.subtype || a.showType || '').toUpperCase();
+      const rating = a.averageRating ? Number(a.averageRating) : NaN;
+      return baseEntry({
+        id: Number.isFinite(kitsuId) && kitsuId > 0 ? `kitsu-${kitsuId}` : `kitsu-${row.id}`,
+        kitsuId: Number.isFinite(kitsuId) ? kitsuId : undefined,
+        title,
+        nativeTitle: titles.ja_jp || undefined,
+        synopsis: stripHtml(a.synopsis || a.description),
+        posterUrl:
+          a.posterImage?.large || a.posterImage?.original || a.posterImage?.medium,
+        bannerImage: a.coverImage?.large || a.coverImage?.original || undefined,
+        releaseYear: year,
+        totalEpisodes: a.episodeCount ?? undefined,
+        episodeDurationMinutes: a.episodeLength ?? undefined,
+        averageScore: Number.isFinite(rating) ? Math.round(rating) : undefined,
+        mediaFormat: subtype === 'MOVIE' ? 'MOVIE' : 'TV',
+        rawFormat: subtype || undefined,
+        index,
+      });
+    });
+  } catch {
+    return [];
+  }
+}
+
+function normalizeTitleKey(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/^the\s+/, '')
+    .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9faf]+/g, '');
+}
+
+/**
+ * Search AniList + Jikan (MAL) + Kitsu in parallel and merge.
+ * Prefer AniList-backed ids so /anime/:id detail pages keep working.
+ */
+export async function searchAnimeEverywhere(
+  query: string,
+  perPage: number = 50,
+  signal?: AbortSignal
+): Promise<AnimeEntry[]> {
+  const clean = query.trim().replace(/\s+/g, ' ');
+  if (!clean || clean.length < 2) return [];
+
+  const [anilist, jikan, kitsu] = await Promise.all([
+    searchAniListOnly(clean, perPage, signal).catch(() => [] as AnimeEntry[]),
+    searchJikan(clean, 25, signal),
+    searchKitsu(clean, 20, signal),
+  ]);
+
+  const byId = new Map<string, AnimeEntry>();
+  const byMal = new Map<number, string>();
+  const byTitle = new Map<string, string>();
+
+  const adopt = (item: AnimeEntry, prefer = false) => {
+    if (!item?.id || !item.title) return;
+    const titleKey = normalizeTitleKey(item.title);
+
+    // Prefer existing AniList numeric id when titles collide
+    if (byTitle.has(titleKey)) {
+      const existingId = byTitle.get(titleKey)!;
+      const existing = byId.get(existingId);
+      if (existing) {
+        // Merge MAL/Kitsu ids onto AniList entry
+        if (item.malId && !existing.malId) existing.malId = item.malId;
+        if (item.kitsuId && !existing.kitsuId) existing.kitsuId = item.kitsuId;
+        if (!prefer) return;
+      }
+    }
+
+    if (item.malId && byMal.has(item.malId) && !prefer) {
+      const existingId = byMal.get(item.malId)!;
+      const existing = byId.get(existingId);
+      if (existing) {
+        if (item.kitsuId && !existing.kitsuId) existing.kitsuId = item.kitsuId;
+        return;
+      }
+    }
+
+    if (byId.has(item.id) && !prefer) return;
+
+    byId.set(item.id, item);
+    if (item.malId) byMal.set(item.malId, item.id);
+    if (titleKey) byTitle.set(titleKey, item.id);
+  };
+
+  // AniList first (best detail-page compatibility)
+  for (const item of anilist) adopt(item, true);
+  for (const item of jikan) adopt(item);
+  for (const item of kitsu) adopt(item);
+
+  return Array.from(byId.values()).slice(0, Math.max(perPage, 40));
+}
