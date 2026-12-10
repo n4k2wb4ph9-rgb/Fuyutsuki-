@@ -37,7 +37,7 @@ export function QuickSearchModal() {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const res = await searchAnime(trimmed, 16, controller.signal);
+        const res = await searchAnime(trimmed, 40, controller.signal);
         registerEntries(res);
         setLiveResults(res);
       } catch {

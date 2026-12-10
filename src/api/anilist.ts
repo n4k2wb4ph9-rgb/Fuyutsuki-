@@ -550,15 +550,110 @@ export async function fetchAnimeMovies(
   );
 }
 
-export async function searchAnime(
-  query: string,
-  perPage: number = 20,
+
+// Search-specific list query: do NOT force isAdult:false so obscure / 18+ titles still resolve.
+const SEARCH_LIST_QUERY = `
+  query ($page: Int, $perPage: Int, $sort: [MediaSort], $search: String) {
+    Page(page: $page, perPage: $perPage) {
+      media(type: ANIME, sort: $sort, search: $search) {
+        id
+        idMal
+        format
+        averageScore
+        isAdult
+        title { romaji english native }
+        coverImage { extraLarge large color }
+        bannerImage
+        description
+        genres
+        episodes
+        duration
+        seasonYear
+        studios(isMain: true) { nodes { name } }
+        relations {
+          edges {
+            relationType
+            node {
+              id
+              type
+              format
+              title { romaji english native }
+              coverImage { extraLarge large }
+              bannerImage
+              genres
+              episodes
+              duration
+              seasonYear
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
+async function fetchSearchList(
+  variables: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<AnimeEntry[]> {
-  return fetchList(
-    { page: 1, perPage, sort: ['SEARCH_MATCH'], search: query },
+  const data = await runAniListQuery<{ Page: { media: AniListMedia[] } }>(
+    SEARCH_LIST_QUERY,
+    variables,
     signal
   );
+  return (data.Page?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i));
+}
+
+export async function searchAnime(
+  query: string,
+  perPage: number = 50,
+  signal?: AbortSignal
+): Promise<AnimeEntry[]> {
+  const clean = query.trim().replace(/\s+/g, ' ');
+  if (!clean) return [];
+
+  // AniList caps perPage at 50 — pull page 1 (+ page 2 when asking for a wide net).
+  const pageSize = Math.min(Math.max(perPage, 1), 50);
+  const wantSecondPage = perPage > 25;
+
+  const page1 = await fetchSearchList(
+    { page: 1, perPage: pageSize, sort: ['SEARCH_MATCH'], search: clean },
+    signal
+  );
+
+  let page2: AnimeEntry[] = [];
+  if (wantSecondPage && page1.length >= pageSize) {
+    try {
+      page2 = await fetchSearchList(
+        { page: 2, perPage: 50, sort: ['SEARCH_MATCH'], search: clean },
+        signal
+      );
+    } catch {
+      page2 = [];
+    }
+  }
+
+  // If SEARCH_MATCH is thin (typos / alternate names), also try popularity sort once.
+  let extra: AnimeEntry[] = [];
+  if (page1.length + page2.length < 5) {
+    try {
+      extra = await fetchSearchList(
+        { page: 1, perPage: pageSize, sort: ['POPULARITY_DESC'], search: clean },
+        signal
+      );
+    } catch {
+      extra = [];
+    }
+  }
+
+  const seen = new Set<string>();
+  const merged: AnimeEntry[] = [];
+  for (const item of [...page1, ...page2, ...extra]) {
+    if (!item?.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    merged.push(item);
+  }
+  return merged;
 }
 
 export interface AiringScheduleEntry {

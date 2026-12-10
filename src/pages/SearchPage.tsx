@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search as SearchIcon,
@@ -51,6 +51,7 @@ interface SpeechRecognitionInstanceLike {
 
 export function SearchPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     trendingAnime,
     catalogMap,
@@ -62,7 +63,7 @@ export function SearchPage() {
     showToast,
   } = useAppState();
 
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(() => searchParams.get('q')?.trim() || '');
   const [isFocused, setIsFocused] = useState(false);
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [isListeningVoice, setIsListeningVoice] = useState(false);
@@ -140,6 +141,23 @@ export function SearchPage() {
     };
   }, [openMenuKey]);
 
+
+  // Keep /search?q= in sync for shareable searches
+  useEffect(() => {
+    const trimmed = query.trim();
+    const current = searchParams.get('q')?.trim() || '';
+    if (trimmed === current) return;
+    if (!trimmed) {
+      if (searchParams.has('q')) {
+        const next = new URLSearchParams(searchParams);
+        next.delete('q');
+        setSearchParams(next, { replace: true });
+      }
+      return;
+    }
+    setSearchParams({ q: trimmed }, { replace: true });
+  }, [query, searchParams, setSearchParams]);
+
   // Live AniList debounced query search
   useEffect(() => {
     const trimmed = query.trim();
@@ -153,7 +171,7 @@ export function SearchPage() {
     setIsLoading(true);
     const timer = window.setTimeout(async () => {
       try {
-        const res = await searchAnime(trimmed, 24, controller.signal);
+        const res = await searchAnime(trimmed, 50, controller.signal);
         if (!controller.signal.aborted) {
           registerEntries(res);
           setLiveResults(res);
@@ -175,16 +193,25 @@ export function SearchPage() {
     const q = query.trim().toLowerCase();
     if (!q) return [];
     if (liveResults && liveResults.length > 0) {
+      // Prefer AniList hits; light sequel grouping without dropping unique titles.
       return groupSequelsForSearch(liveResults);
     }
-    const localMatches = trendingAnime.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.genre.toLowerCase().includes(q) ||
-        item.studio.toLowerCase().includes(q)
-    );
-    return groupSequelsForSearch(localMatches).slice(0, 12);
-  }, [query, liveResults, trendingAnime]);
+    // While loading, avoid flashing thin local-only matches.
+    if (isLoading) return [];
+    const localMatches = trendingAnime.filter((item) => {
+      const title = item.title?.toLowerCase() || '';
+      const native = item.nativeTitle?.toLowerCase() || '';
+      const genre = item.genre?.toLowerCase() || '';
+      const studio = item.studio?.toLowerCase() || '';
+      return (
+        title.includes(q) ||
+        native.includes(q) ||
+        genre.includes(q) ||
+        studio.includes(q)
+      );
+    });
+    return groupSequelsForSearch(localMatches).slice(0, 24);
+  }, [query, liveResults, trendingAnime, isLoading]);
 
   const handleDismissFocus = () => {
     setQuery('');
