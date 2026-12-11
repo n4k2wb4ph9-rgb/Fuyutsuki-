@@ -161,3 +161,36 @@ test('buildSubtitleProxyUrl encodes VTT URLs to /api/subtitle-proxy', async () =
     '/api/subtitle-proxy?url=https%3A%2F%2Fpengu.uk%2Fsubs%2Fmiruro%2Fen%2Fsubs.vtt&ref=https%3A%2F%2Fpengu.uk%2F'
   );
 });
+
+test('IP validation rejects reserved and IPv4-mapped private destinations', async () => {
+  const { isBlockedIpAddress, validateResolvedUpstreamUrl } = await import('./proxyUtils.ts');
+  for (const address of [
+    '0.0.0.0', '127.0.0.1', '10.1.2.3', '169.254.169.254', '192.168.1.2',
+    '224.0.0.1', '255.255.255.255', '::', '::1', 'fc00::1', 'fe80::1',
+    '::ffff:127.0.0.1',
+  ]) assert.equal(isBlockedIpAddress(address), true, address);
+  assert.equal(isBlockedIpAddress('8.8.8.8'), false);
+  await assert.rejects(validateResolvedUpstreamUrl('http://127.0.0.1/'), /disallowed/i);
+  await assert.rejects(validateResolvedUpstreamUrl('http://[::1]/'), /disallowed/i);
+});
+
+test('limited response reader rejects oversized bodies even without Content-Length', async () => {
+  const { readResponseTextLimited } = await import('./proxyUtils.ts');
+  const response = new Response('0123456789');
+  await assert.rejects(readResponseTextLimited(response, 5), /exceeds the allowed size/);
+});
+
+test('safe upstream fetch blocks redirects to private addresses before following them', async () => {
+  const { fetchPublicUpstream } = await import('./proxyUtils.ts');
+  const resolvePublic = (async () => [{ address: '93.184.216.34', family: 4 }]) as unknown as typeof import('node:dns/promises').lookup;
+  let fetchCalls = 0;
+  const redirectToPrivate = (async () => {
+    fetchCalls += 1;
+    return new Response(null, { status: 302, headers: { Location: 'http://127.0.0.1/admin' } });
+  }) as typeof fetch;
+  await assert.rejects(
+    fetchPublicUpstream('https://cdn.example.test/start', {}, 5, resolvePublic, redirectToPrivate),
+    /disallowed|non-public/i
+  );
+  assert.equal(fetchCalls, 1);
+});

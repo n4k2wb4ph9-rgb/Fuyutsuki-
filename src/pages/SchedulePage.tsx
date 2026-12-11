@@ -18,6 +18,12 @@ export function SchedulePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [hideAired, setHideAired] = useState(false);
   const [selectedDay, setSelectedDay] = useState('Today');
+  const [clockNowMs, setClockNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -27,10 +33,8 @@ export function SchedulePage() {
     fetchAiringSchedule(7, controller.signal)
       .then((list) => {
         if (!mounted) return;
-        if (list.length > 0) {
-          setEntries(list);
-          registerEntries(list.map((e) => e.media));
-        }
+        setEntries(list);
+        if (list.length > 0) registerEntries(list.map((e) => e.media));
       })
       .catch(() => {
         if (!mounted) return;
@@ -46,8 +50,8 @@ export function SchedulePage() {
     };
   }, [registerEntries]);
 
-  const nowSec = Math.floor(Date.now() / 1000);
-  const nowMs = Date.now();
+  const nowSec = Math.floor(clockNowMs / 1000);
+  const nowMs = clockNowMs;
 
   const groupedByDay = useMemo(() => {
     const map = new Map<string, AiringScheduleEntry[]>();

@@ -37,7 +37,9 @@ import {
 import {
   signupWithEmail as apiSignup,
   loginWithEmail as apiLogin,
+  loginWithKitsu as apiLoginKitsu,
   fetchAuthMe,
+  exchangeOAuthCode,
   logoutRemote,
   getStoredAuthToken,
   setStoredAuthToken,
@@ -147,6 +149,7 @@ interface AppStateContextValue {
     name?: string;
   }) => Promise<void>;
   signInWithEmail: (input: { email: string; password: string }) => Promise<void>;
+  signInWithKitsu: (input: { username: string; password: string }) => Promise<void>;
   signOut: () => Promise<void>;
   toastMessage: string | null;
   showToast: (message: string) => void;
@@ -541,7 +544,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     async function restoreSession() {
       try {
         const params = new URLSearchParams(window.location.search);
-        const oauthToken = params.get('auth_token');
+        const oauthCode = params.get('auth_code');
+        let oauthToken: string | null = null;
         const authError = params.get('auth_error');
         if (authError) {
           showToast(authError);
@@ -549,16 +553,30 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           clean.searchParams.delete('auth_error');
           window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
         }
-        if (oauthToken) {
-          const importLists = params.get('import_lists') === '1';
-          const user = await fetchAuthMe(oauthToken);
-          if (cancelled) return;
+        if (params.has('auth_token') && !oauthCode) {
           const clean = new URL(window.location.href);
+          clean.searchParams.delete('auth_token');
+          window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+        }
+        if (oauthCode) {
+          const importLists = params.get('import_lists') === '1';
+          const clean = new URL(window.location.href);
+          clean.searchParams.delete('auth_code');
           clean.searchParams.delete('auth_token');
           clean.searchParams.delete('provider');
           clean.searchParams.delete('import_lists');
           window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
-          if (user) {
+          if (oauthCode) {
+            const exchange = await exchangeOAuthCode(oauthCode);
+            if (!exchange.ok) {
+              showToast('Sign-in failed. Try again.');
+              return;
+            }
+            oauthToken = exchange.token;
+          }
+          const user = await fetchAuthMe(oauthToken);
+          if (cancelled) return;
+          if (user && oauthToken) {
             await applyUserSession(user, oauthToken, { importLists });
             return;
           }
@@ -821,6 +839,42 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [applyEmailSession, showToast]
   );
 
+  const signInWithKitsu = useCallback(
+    async (input: { username: string; password: string }) => {
+      const result = await apiLoginKitsu(input);
+      if (!result.ok) throw new Error(result.error);
+      setStoredAuthToken(result.token);
+      const next: UserProfileState = {
+        ...userProfile,
+        name: result.user.name || userProfile.name || 'Kitsu User',
+        email: result.user.email.includes('@oauth.local') ? undefined : result.user.email,
+        provider: 'kitsu',
+        signedIn: true,
+        signedInAt: Date.now(),
+      };
+      setUserProfile(next);
+      writeStorage(STORAGE_KEYS.profile, next);
+      const lists = await fetchProviderLists('kitsu', result.token);
+      if (lists.ok) {
+        setWatchStatusMap((prev) => {
+          const merged = { ...prev };
+          for (const entry of lists.entries) {
+            const status = entry.status as WatchStatus;
+            if (['watching', 'planToWatch', 'completed', 'dropped', 'paused'].includes(status)) {
+              merged[entry.animeId] = status;
+            }
+          }
+          return merged;
+        });
+        setLibraryIds((prev) => Array.from(new Set([...prev, ...lists.entries.map((entry) => entry.animeId)])));
+        showToast(`Imported ${lists.count} titles from Kitsu`);
+      } else {
+        showToast('Signed in with Kitsu (list import skipped)');
+      }
+    },
+    [showToast, userProfile]
+  );
+
   const signOut = useCallback(async () => {
     const token = getStoredAuthToken();
     await logoutRemote(token);
@@ -1021,6 +1075,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         signInWithProvider,
         signUpWithEmail,
         signInWithEmail,
+        signInWithKitsu,
         signOut,
         toastMessage,
         showToast,

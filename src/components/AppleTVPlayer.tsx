@@ -6,7 +6,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import { motion } from 'framer-motion';
 import {
   AlertCircle,
@@ -33,6 +33,7 @@ import {
   buildProxiedSubtitleUrl,
   choosePlaybackPlan,
   hasValidStreamUrl,
+  isHlsStream,
   isP2PStream,
   P2P_STREAM_UNSUPPORTED_MESSAGE,
   resolveStreamClient,
@@ -580,198 +581,221 @@ export function AppleTVPlayer({
       hlsBgRef.current = null;
     }
 
-    const canPlayNativeHls = Boolean(
-      video.canPlayType('application/vnd.apple.mpegurl') ||
-        video.canPlayType('application/x-mpegURL')
-    );
-    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-    const isSafari =
-      /safari/i.test(ua) &&
-      !/chrome|crios|chromium|edg|android|firefox|fxios/i.test(ua);
-    const plan = choosePlaybackPlan(stream, {
-      canPlayNativeHls,
-      hlsJsSupported: Hls.isSupported(),
-      isSafari,
-    });
-    nativeFallbackUrlRef.current = plan.fallbackSrc ?? null;
-
-    if (stream.providerId === 'acuanime') {
-      video.crossOrigin = 'anonymous';
-      if (ambientVideo) ambientVideo.crossOrigin = 'anonymous';
-    } else {
-      video.removeAttribute('crossorigin');
-      ambientVideo?.removeAttribute('crossorigin');
-    }
-
-    if (ambientVideo) {
-      ambientVideo.muted = true;
-      ambientVideo.defaultMuted = true;
-      ambientVideo.volume = 0;
-    }
-
-    const localProxyFlag = stream.useLocalProxy !== false;
-
-    const createXhrSetup = () => (xhr: XMLHttpRequest, url: string) => {
-      if (
-        localProxyFlag &&
-        stream.headers &&
-        !url.startsWith('/api/stream/') &&
-        !url.startsWith('/api/proxy')
-      ) {
-        for (const [key, value] of Object.entries(stream.headers)) {
-          if (!FORBIDDEN_XHR_HEADERS.has(key.toLowerCase()) && value) {
-            xhr.setRequestHeader(key, value);
-          }
-        }
-      }
-    };
-
-    if (plan.mode === 'hlsjs') {
-      setNativeVideoUrl(undefined);
-      let networkRetryCount = 0;
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: false,
-        backBufferLength: 60,
-        xhrSetup: createXhrSetup(),
+    let cancelled = false;
+    const initializePlayback = async () => {
+      const canPlayNativeHls = Boolean(
+        video.canPlayType('application/vnd.apple.mpegurl') ||
+          video.canPlayType('application/x-mpegURL')
+      );
+      const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+      const isSafari =
+        /safari/i.test(ua) &&
+        !/chrome|crios|chromium|edg|android|firefox|fxios/i.test(ua);
+      const HlsModule =
+        !isHlsStream(stream) || (canPlayNativeHls && isSafari)
+          ? null
+          : (await import('hls.js')).default;
+      if (cancelled) return;
+      const plan = choosePlaybackPlan(stream, {
+        canPlayNativeHls,
+        hlsJsSupported: HlsModule?.isSupported() ?? false,
+        isSafari,
       });
-      hls.subtitleDisplay = filterEnglishSubtitles(stream.subtitles).length === 0;
-      hlsRef.current = hls;
+      nativeFallbackUrlRef.current = plan.fallbackSrc ?? null;
+
+      if (stream.providerId === 'acuanime') {
+        video.crossOrigin = 'anonymous';
+        if (ambientVideo) ambientVideo.crossOrigin = 'anonymous';
+      } else {
+        video.removeAttribute('crossorigin');
+        ambientVideo?.removeAttribute('crossorigin');
+      }
 
       if (ambientVideo) {
-        const bgHls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: false,
-          startLevel: 0,
-          capLevelToPlayerSize: true,
-          backBufferLength: 30,
-          xhrSetup: createXhrSetup(),
-        });
-        bgHls.subtitleDisplay = false;
-        hlsBgRef.current = bgHls;
-        bgHls.on(Hls.Events.MANIFEST_PARSED, () => {
-          ambientVideo.muted = true;
-          ambientVideo.volume = 0;
-          if (video.currentTime > 0.25) {
-            try {
-              ambientVideo.currentTime = video.currentTime;
-            } catch {
-              // ignore pre-seek error
-            }
-          }
-          if (!video.paused) {
-            ambientVideo.play().catch(() => {});
-          }
-        });
-        bgHls.on(Hls.Events.ERROR, (_evt, data) => {
-          if (data.fatal) {
-            bgHls.destroy();
-            if (hlsBgRef.current === bgHls) {
-              hlsBgRef.current = null;
-            }
-          }
-        });
-        bgHls.loadSource(plan.src);
-        bgHls.attachMedia(ambientVideo);
+        ambientVideo.muted = true;
+        ambientVideo.defaultMuted = true;
+        ambientVideo.volume = 0;
       }
 
-      hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
-        networkRetryCount = 0;
-        const levels: QualityLevelOption[] = data.levels
-          .map((lvl, idx) => ({
-            index: idx,
-            label: lvl.height ? `${lvl.height}p` : `Tier ${idx + 1}`,
-          }))
-          .sort((a, b) => parseInt(b.label, 10) - parseInt(a.label, 10));
-        setQualityLevels(levels);
-        setSelectedQuality(-1);
+      const localProxyFlag = stream.useLocalProxy !== false;
 
-        if (hls.audioTracks?.length > 1) {
-          setHlsAudioTracks(
-            hls.audioTracks.map((t, idx) => ({
-              index: idx,
-              label: t.name || t.lang || `Audio ${idx + 1}`,
-            }))
-          );
-          setSelectedHlsAudio(hls.audioTrack);
-        }
-
-        const targetStart = initialTimeRef.current;
-        if (!hasAppliedInitialSeekRef.current && targetStart >= 1) {
-          const dur =
-            Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-          if (dur === 0 || targetStart < dur - 2) {
-            hasAppliedInitialSeekRef.current = true;
-            try {
-              video.currentTime = targetStart;
-              if (ambientVideo) ambientVideo.currentTime = targetStart;
-              setCurrentTime(targetStart);
-            } catch {
-              hasAppliedInitialSeekRef.current = false;
+      const createXhrSetup = () => (xhr: XMLHttpRequest, url: string) => {
+        if (
+          localProxyFlag &&
+          stream.headers &&
+          !url.startsWith('/api/stream/') &&
+          !url.startsWith('/api/proxy')
+        ) {
+          for (const [key, value] of Object.entries(stream.headers)) {
+            if (!FORBIDDEN_XHR_HEADERS.has(key.toLowerCase()) && value) {
+              xhr.setRequestHeader(key, value);
             }
           }
         }
+      };
 
-        video.play().catch(() => {
-          setIsPlaying(false);
+      if (plan.mode === 'hlsjs' && HlsModule) {
+        const Hls = HlsModule;
+        setNativeVideoUrl(undefined);
+        let networkRetryCount = 0;
+        const hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: false,
+          backBufferLength: 60,
+          xhrSetup: createXhrSetup(),
         });
-      });
+        hls.subtitleDisplay = filterEnglishSubtitles(stream.subtitles).length === 0;
+        hlsRef.current = hls;
 
-      hls.on(Hls.Events.ERROR, (_evt, data) => {
-        if (!data.fatal) return;
-
-        const httpStatus = data.response?.code;
-        if (
-          httpStatus === 415 ||
-          data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR
-        ) {
-          hls.destroy();
-          hlsRef.current = null;
-          hlsBgRef.current?.destroy();
-          hlsBgRef.current = null;
-          nativeFallbackUrlRef.current = null;
-          setNativeVideoUrl(plan.fallbackSrc ?? plan.src);
-          return;
-        }
-
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetryCount < 2) {
-          networkRetryCount += 1;
-          hls.startLoad();
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-          hls.recoverMediaError();
-        } else {
-          hls.destroy();
-          hlsRef.current = null;
-          hlsBgRef.current?.destroy();
-          hlsBgRef.current = null;
-          if (plan.fallbackSrc && canPlayNativeHls && isSafari) {
-            const fallbackUrl = plan.fallbackSrc;
-            nativeFallbackUrlRef.current = null;
-            setNativeVideoUrl(fallbackUrl);
-            return;
-          }
-          if (provider === 'auto' && !skipFirstAttempt) {
-            setSkipFirstAttempt(true);
-            return;
-          }
-          setResolutionError({
-            name: 'StreamResolutionError',
-            code: 'UPSTREAM_ERROR',
-            message: `${stream.providerName} stream interrupted — try another source.`,
-            attemptedProviders: [stream.providerId],
-            canRetrySkipFirst: provider === 'auto' && !skipFirstAttempt,
-            details: {},
+        if (ambientVideo) {
+          const bgHls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            startLevel: 0,
+            capLevelToPlayerSize: true,
+            backBufferLength: 30,
+            xhrSetup: createXhrSetup(),
           });
+          bgHls.subtitleDisplay = false;
+          hlsBgRef.current = bgHls;
+          bgHls.on(Hls.Events.MANIFEST_PARSED, () => {
+            ambientVideo.muted = true;
+            ambientVideo.volume = 0;
+            if (video.currentTime > 0.25) {
+              try {
+                ambientVideo.currentTime = video.currentTime;
+              } catch {
+                // ignore pre-seek error
+              }
+            }
+            if (!video.paused) {
+              ambientVideo.play().catch(() => {});
+            }
+          });
+          bgHls.on(Hls.Events.ERROR, (_evt, data) => {
+            if (data.fatal) {
+              bgHls.destroy();
+              if (hlsBgRef.current === bgHls) {
+                hlsBgRef.current = null;
+              }
+            }
+          });
+          bgHls.loadSource(plan.src);
+          bgHls.attachMedia(ambientVideo);
         }
-      });
 
-      hls.loadSource(plan.src);
-      hls.attachMedia(video);
-    } else {
-      setNativeVideoUrl(plan.src);
-    }
+        hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+          networkRetryCount = 0;
+          const levels: QualityLevelOption[] = data.levels
+            .map((lvl, idx) => ({
+              index: idx,
+              label: lvl.height ? `${lvl.height}p` : `Tier ${idx + 1}`,
+            }))
+            .sort((a, b) => parseInt(b.label, 10) - parseInt(a.label, 10));
+          setQualityLevels(levels);
+          setSelectedQuality(-1);
+
+          if (hls.audioTracks?.length > 1) {
+            setHlsAudioTracks(
+              hls.audioTracks.map((t, idx) => ({
+                index: idx,
+                label: t.name || t.lang || `Audio ${idx + 1}`,
+              }))
+            );
+            setSelectedHlsAudio(hls.audioTrack);
+          }
+
+          const targetStart = initialTimeRef.current;
+          if (!hasAppliedInitialSeekRef.current && targetStart >= 1) {
+            const dur =
+              Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+            if (dur === 0 || targetStart < dur - 2) {
+              hasAppliedInitialSeekRef.current = true;
+              try {
+                video.currentTime = targetStart;
+                if (ambientVideo) ambientVideo.currentTime = targetStart;
+                setCurrentTime(targetStart);
+              } catch {
+                hasAppliedInitialSeekRef.current = false;
+              }
+            }
+          }
+
+          video.play().catch(() => {
+            setIsPlaying(false);
+          });
+        });
+
+        hls.on(Hls.Events.ERROR, (_evt, data) => {
+          if (!data.fatal) return;
+
+          const httpStatus = data.response?.code;
+          if (
+            httpStatus === 415 ||
+            data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR
+          ) {
+            hls.destroy();
+            hlsRef.current = null;
+            hlsBgRef.current?.destroy();
+            hlsBgRef.current = null;
+            nativeFallbackUrlRef.current = null;
+            setNativeVideoUrl(plan.fallbackSrc ?? plan.src);
+            return;
+          }
+
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetryCount < 2) {
+            networkRetryCount += 1;
+            hls.startLoad();
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            hls.recoverMediaError();
+          } else {
+            hls.destroy();
+            hlsRef.current = null;
+            hlsBgRef.current?.destroy();
+            hlsBgRef.current = null;
+            if (plan.fallbackSrc && canPlayNativeHls && isSafari) {
+              const fallbackUrl = plan.fallbackSrc;
+              nativeFallbackUrlRef.current = null;
+              setNativeVideoUrl(fallbackUrl);
+              return;
+            }
+            if (provider === 'auto' && !skipFirstAttempt) {
+              setSkipFirstAttempt(true);
+              return;
+            }
+            setResolutionError({
+              name: 'StreamResolutionError',
+              code: 'UPSTREAM_ERROR',
+              message: `${stream.providerName} stream interrupted — try another source.`,
+              attemptedProviders: [stream.providerId],
+              canRetrySkipFirst: provider === 'auto' && !skipFirstAttempt,
+              details: {},
+            });
+          }
+        });
+
+        hls.loadSource(plan.src);
+        hls.attachMedia(video);
+      } else {
+        setNativeVideoUrl(plan.src);
+      }
+
+    };
+    void initializePlayback().catch((error: unknown) => {
+      if (cancelled) return;
+      setResolutionError({
+        name: 'StreamResolutionError',
+        code: 'UPSTREAM_ERROR',
+        message: error instanceof Error ? error.message : 'Could not initialize video playback.',
+        attemptedProviders: [stream.providerId],
+        canRetrySkipFirst: false,
+        details: {},
+      });
+      setIsLoadingStream(false);
+    });
 
     return () => {
+      cancelled = true;
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;

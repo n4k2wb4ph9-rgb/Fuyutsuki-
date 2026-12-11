@@ -473,7 +473,7 @@ export async function fetchSequelChain(
   return chain;
 }
 
-// Lightweight stubs for catalog endpoints — full queries remain available via AniList detail.
+// Shared AniList media query for catalog endpoints.
 const LIST_QUERY = `
   query ($page: Int, $perPage: Int, $sort: [MediaSort], $search: String, $genre: String, $format: MediaFormat, $status: MediaStatus) {
     Page(page: $page, perPage: $perPage) {
@@ -674,22 +674,78 @@ export interface AiringScheduleEntry {
   media: AnimeEntry;
 }
 
+const AIRING_SCHEDULE_QUERY = `
+  query ($page: Int, $perPage: Int, $airingAtGreater: Int, $airingAtLesser: Int) {
+    Page(page: $page, perPage: $perPage) {
+      airingSchedules(
+        airingAt_greater: $airingAtGreater
+        airingAt_lesser: $airingAtLesser
+        sort: TIME
+      ) {
+        id
+        airingAt
+        episode
+        media {
+          id
+          idMal
+          format
+          averageScore
+          title { romaji english native }
+          coverImage { extraLarge large color }
+          bannerImage
+          description
+          genres
+          episodes
+          duration
+          seasonYear
+          studios(isMain: true) { nodes { name } }
+        }
+      }
+    }
+  }
+`;
+
 export async function fetchAiringSchedule(
-  _days: number = 7,
+  days: number = 7,
   signal?: AbortSignal
 ): Promise<AiringScheduleEntry[]> {
-  // Simplified: return currently airing popular titles as schedule placeholders
-  const items = await fetchList(
-    { page: 1, perPage: 20, sort: ['POPULARITY_DESC'], status: 'RELEASING' },
-    signal
-  );
+  const dayCount = Number.isFinite(days) ? Math.max(1, Math.min(30, Math.floor(days))) : 7;
   const now = Math.floor(Date.now() / 1000);
-  return items.map((media, i) => ({
-    id: Number(media.id) || i,
-    episode: 1,
-    airingAt: now + i * 3600 * 6,
-    media,
-  }));
+  const lesser = now + dayCount * 24 * 60 * 60;
+  const perPage = 50;
+  const maxPages = 4;
+  const entries: AiringScheduleEntry[] = [];
+
+  for (let page = 1; page <= maxPages; page += 1) {
+    if (signal?.aborted) break;
+    const data = await runAniListQuery<{
+      Page?: {
+        airingSchedules?: Array<{
+          id: number;
+          airingAt: number;
+          episode: number;
+          media: AniListMedia | null;
+        }> | null;
+      };
+    }>(
+      AIRING_SCHEDULE_QUERY,
+      { page, perPage, airingAtGreater: now - 1, airingAtLesser: lesser },
+      signal
+    );
+    const schedules = data.Page?.airingSchedules ?? [];
+    for (const schedule of schedules) {
+      if (!schedule.media || !Number.isFinite(schedule.airingAt) || !Number.isFinite(schedule.episode)) continue;
+      entries.push({
+        id: schedule.id,
+        episode: schedule.episode,
+        airingAt: schedule.airingAt,
+        media: mapAniListMediaToAnimeEntry(schedule.media, entries.length),
+      });
+    }
+    if (schedules.length < perPage) break;
+  }
+
+  return entries.sort((a, b) => a.airingAt - b.airingAt || a.id - b.id);
 }
 
 export async function fetchSimulcasts(
