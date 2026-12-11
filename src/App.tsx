@@ -9,40 +9,101 @@ import {
 import { MotionConfig, AnimatePresence, motion } from 'framer-motion';
 import { AppStateProvider, useAppState } from './context/AppStateContext';
 import { AppSidebar } from './components/AppSidebar';
-import { LiquidGlassVideoPlayer } from './components/LiquidGlassVideoPlayer';
 import { ProfileSheet } from './components/ProfileSheet';
 import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { HomePage } from './pages/HomePage';
-import { DetailPage } from './pages/DetailPage';
-import { DiscoverPage } from './pages/DiscoverPage';
-import { BrowsePage } from './pages/BrowsePage';
-import { GenrePage } from './pages/GenrePage';
-import { SchedulePage } from './pages/SchedulePage';
-import { MyLibraryPage } from './pages/MyLibraryPage';
-import { LibraryListsPage } from './pages/LibraryListsPage';
-import { LibraryStudiosPage } from './pages/LibraryStudiosPage';
-import { LibrarySeriesPage } from './pages/LibrarySeriesPage';
-import { LibraryEpisodesPage } from './pages/LibraryEpisodesPage';
-import { LibraryDownloadedPage } from './pages/LibraryDownloadedPage';
-import { WatchPage } from './pages/WatchPage';
-import { RandomPage } from './pages/RandomPage';
-import { AppleTvPage } from './pages/AppleTvPage';
-import { MoviesPage } from './pages/MoviesPage';
-import { CategoryListPage } from './pages/CategoryListPage';
-import { SearchPage } from './pages/SearchPage';
-import { CastCrewPage } from './pages/CastCrewPage';
-import { PersonProfilePage } from './pages/PersonProfilePage';
-import { PersonCategoryPage } from './pages/PersonCategoryPage';
-import { Profile } from './pages/Profile';
-import { ProfileStatsPage } from './pages/ProfileStatsPage';
-import { ProfileBioPage } from './pages/ProfileBioPage';
-import { TopAnimePage } from './pages/TopAnimePage';
-import { PlaylistDetailPage } from './pages/PlaylistDetailPage';
-import { ContinueWatchingPage } from './pages/ContinueWatchingPage';
-import { SettingsPage } from './pages/SettingsPage';
+
+const LiquidGlassVideoPlayer = React.lazy(() =>
+  import('./components/LiquidGlassVideoPlayer').then((module) => ({
+    default: module.LiquidGlassVideoPlayer,
+  }))
+);
+const HomePage = React.lazy(() =>
+  import('./pages/HomePage').then((page) => ({ default: page.HomePage }))
+);
+const DetailPage = React.lazy(() =>
+  import('./pages/DetailPage').then((page) => ({ default: page.DetailPage }))
+);
+const DiscoverPage = React.lazy(() =>
+  import('./pages/DiscoverPage').then((page) => ({ default: page.DiscoverPage }))
+);
+const BrowsePage = React.lazy(() =>
+  import('./pages/BrowsePage').then((page) => ({ default: page.BrowsePage }))
+);
+const GenrePage = React.lazy(() =>
+  import('./pages/GenrePage').then((page) => ({ default: page.GenrePage }))
+);
+const SchedulePage = React.lazy(() =>
+  import('./pages/SchedulePage').then((page) => ({ default: page.SchedulePage }))
+);
+const MyLibraryPage = React.lazy(() =>
+  import('./pages/MyLibraryPage').then((page) => ({ default: page.MyLibraryPage }))
+);
+const LibraryListsPage = React.lazy(() =>
+  import('./pages/LibraryListsPage').then((page) => ({ default: page.LibraryListsPage }))
+);
+const LibraryStudiosPage = React.lazy(() =>
+  import('./pages/LibraryStudiosPage').then((page) => ({ default: page.LibraryStudiosPage }))
+);
+const LibrarySeriesPage = React.lazy(() =>
+  import('./pages/LibrarySeriesPage').then((page) => ({ default: page.LibrarySeriesPage }))
+);
+const LibraryEpisodesPage = React.lazy(() =>
+  import('./pages/LibraryEpisodesPage').then((page) => ({ default: page.LibraryEpisodesPage }))
+);
+const LibraryDownloadedPage = React.lazy(() =>
+  import('./pages/LibraryDownloadedPage').then((page) => ({ default: page.LibraryDownloadedPage }))
+);
+const WatchPage = React.lazy(() =>
+  import('./pages/WatchPage').then((page) => ({ default: page.WatchPage }))
+);
+const RandomPage = React.lazy(() =>
+  import('./pages/RandomPage').then((page) => ({ default: page.RandomPage }))
+);
+const AppleTvPage = React.lazy(() =>
+  import('./pages/AppleTvPage').then((page) => ({ default: page.AppleTvPage }))
+);
+const MoviesPage = React.lazy(() =>
+  import('./pages/MoviesPage').then((page) => ({ default: page.MoviesPage }))
+);
+const CategoryListPage = React.lazy(() =>
+  import('./pages/CategoryListPage').then((page) => ({ default: page.CategoryListPage }))
+);
+const SearchPage = React.lazy(() =>
+  import('./pages/SearchPage').then((page) => ({ default: page.SearchPage }))
+);
+const CastCrewPage = React.lazy(() =>
+  import('./pages/CastCrewPage').then((page) => ({ default: page.CastCrewPage }))
+);
+const PersonProfilePage = React.lazy(() =>
+  import('./pages/PersonProfilePage').then((page) => ({ default: page.PersonProfilePage }))
+);
+const PersonCategoryPage = React.lazy(() =>
+  import('./pages/PersonCategoryPage').then((page) => ({ default: page.PersonCategoryPage }))
+);
+const Profile = React.lazy(() =>
+  import('./pages/Profile').then((page) => ({ default: page.Profile }))
+);
+const ProfileStatsPage = React.lazy(() =>
+  import('./pages/ProfileStatsPage').then((page) => ({ default: page.ProfileStatsPage }))
+);
+const ProfileBioPage = React.lazy(() =>
+  import('./pages/ProfileBioPage').then((page) => ({ default: page.ProfileBioPage }))
+);
+const TopAnimePage = React.lazy(() =>
+  import('./pages/TopAnimePage').then((page) => ({ default: page.TopAnimePage }))
+);
+const PlaylistDetailPage = React.lazy(() =>
+  import('./pages/PlaylistDetailPage').then((page) => ({ default: page.PlaylistDetailPage }))
+);
+const ContinueWatchingPage = React.lazy(() =>
+  import('./pages/ContinueWatchingPage').then((page) => ({ default: page.ContinueWatchingPage }))
+);
+const SettingsPage = React.lazy(() =>
+  import('./pages/SettingsPage').then((page) => ({ default: page.SettingsPage }))
+);
 
 function ToastBanner() {
   const { toastMessage } = useAppState();
@@ -76,7 +137,15 @@ function PageTransition({ children }: { children: React.ReactNode }) {
       exit={{ opacity: 0, scale: 0.985, y: -10 }}
       transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
     >
-      {children}
+      <React.Suspense
+        fallback={
+          <div role="status" className="min-h-[50vh] px-6 py-16 text-center text-sm text-white/65">
+            Loading…
+          </div>
+        }
+      >
+        {children}
+      </React.Suspense>
     </motion.div>
   );
 }
@@ -373,13 +442,24 @@ function AnimatedRoutes() {
 }
 
 function AppShell() {
+  const { activePlayer } = useAppState();
   return (
     <div className="app-shell-root min-h-screen bg-black text-white">
       <AppSidebar />
       <div>
         <AnimatedRoutes />
       </div>
-      <LiquidGlassVideoPlayer />
+      {activePlayer && (
+        <React.Suspense
+          fallback={
+            <div role="status" className="fixed inset-0 z-50 grid place-items-center bg-black text-sm text-white/70">
+              Loading player…
+            </div>
+          }
+        >
+          <LiquidGlassVideoPlayer />
+        </React.Suspense>
+      )}
       <ProfileSheet />
       <AuthModal />
       <SettingsModal />

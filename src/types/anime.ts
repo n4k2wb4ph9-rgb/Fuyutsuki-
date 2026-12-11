@@ -139,7 +139,7 @@ export function createFallbackAnimeEntry(id: string = 'unknown'): AnimeEntry {
     synopsis: '',
     relatedItems: [],
     relatedIds: [],
-    seasons: [],
+    seasons: [{ seasonNumber: 1, label: 'Season 1', episodes: [] }],
     cast: [],
     artTheme: {
       from: '#0f172a',

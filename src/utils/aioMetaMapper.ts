@@ -88,9 +88,9 @@ export function resolveDetailHeroMedia(params: {
     params.fallbackPoster ||
     undefined;
 
-  const logoUrl = !params.logoFailed
-    ? params.aioMeta?.logo || params.fallbackLogo || ''
-    : '';
+  // Prefer AIO metadata logos only; stale catalog logos can belong to another
+  // season/title and should not be resurrected when metadata has no logo.
+  const logoUrl = !params.logoFailed ? params.aioMeta?.logo || '' : '';
 
   return {
     title,

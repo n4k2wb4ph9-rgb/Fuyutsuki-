@@ -67,7 +67,7 @@ const primaryBtn =
   'flex min-h-[50px] w-full items-center justify-center gap-2.5 rounded-2xl bg-[#0A84FF] text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(10,132,255,0.35)] transition active:scale-[0.98] disabled:opacity-60';
 
 export function AuthModal() {
-  const { isAuthOpen, setAuthOpen, signUpWithEmail, signInWithEmail, userProfile } = useAppState();
+  const { isAuthOpen, setAuthOpen, signUpWithEmail, signInWithEmail, signInWithKitsu, userProfile } = useAppState();
 
   const [mode, setMode] = useState<
     'signin' | 'signup' | 'email-signin' | 'email-signup' | 'kitsu'
@@ -114,8 +114,8 @@ export function AuthModal() {
       setError('Enter a valid email address.');
       return;
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (password.length > 128 || (mode === 'email-signup' && password.length < 10)) {
+      setError(mode === 'email-signup' ? 'Password must be 10–128 characters.' : 'Password must be 128 characters or fewer.');
       return;
     }
     setBusy(true);
@@ -144,18 +144,8 @@ export function AuthModal() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/auth/kitsu', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: email.trim(), password }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Kitsu sign-in failed');
-      const url = new URL(window.location.href);
-      url.searchParams.set('auth_token', data.token);
-      url.searchParams.set('provider', 'kitsu');
-      url.searchParams.set('import_lists', '1');
-      window.location.replace(url.toString());
+      await signInWithKitsu({ username: email.trim(), password });
+      setAuthOpen(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kitsu sign-in failed');
       setBusy(false);
@@ -310,11 +300,12 @@ export function AuthModal() {
                   <input
                     type="password"
                     required
-                    minLength={6}
+                    minLength={mode === 'email-signup' ? 10 : undefined}
+                    maxLength={128}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className={glassInput}
-                    placeholder="At least 6 characters"
+                    placeholder={mode === 'email-signup' ? '10–128 characters' : 'Your password'}
                     autoComplete={mode === 'email-signup' ? 'new-password' : 'current-password'}
                   />
                 </label>

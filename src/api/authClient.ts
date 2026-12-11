@@ -84,6 +84,43 @@ export async function loginWithEmail(input: {
   });
 }
 
+export async function loginWithKitsu(input: {
+  username: string;
+  password: string;
+}): Promise<AuthSessionResult | AuthErrorResult> {
+  return postAuth('/api/auth/kitsu', input);
+}
+
+type OAuthExchangeResult = { ok: true; token: string } | { ok: false; error: string };
+const oauthExchangeRequests = new Map<string, Promise<OAuthExchangeResult>>();
+
+export function exchangeOAuthCode(code: string): Promise<OAuthExchangeResult> {
+  const existing = oauthExchangeRequests.get(code);
+  if (existing) return existing;
+  const request = (async (): Promise<OAuthExchangeResult> => {
+    try {
+      const res = await fetch('/api/auth/exchange', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      const data = (await res.json()) as { ok?: boolean; token?: string; error?: string };
+      if (!res.ok || !data.ok || !data.token) {
+        return { ok: false, error: data.error || 'Sign-in code exchange failed.' };
+      }
+      return { ok: true, token: data.token };
+    } catch {
+      return { ok: false, error: 'Could not reach the server to complete sign-in.' };
+    }
+  })();
+  oauthExchangeRequests.set(code, request);
+  if (oauthExchangeRequests.size > 50) {
+    const oldest = oauthExchangeRequests.keys().next().value;
+    if (oldest) oauthExchangeRequests.delete(oldest);
+  }
+  return request;
+}
+
 export async function fetchAuthMe(token?: string | null): Promise<AuthUser | null> {
   const authToken = token ?? getStoredAuthToken();
   if (!authToken) return null;

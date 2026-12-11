@@ -24,6 +24,8 @@ import {
   logoutToken,
   upsertOAuthUser,
   getFullUserRecordFromToken,
+  issueOAuthExchangeCode,
+  consumeOAuthExchangeCode,
 } from './lib/auth.ts';
 import {
   buildAniListAuthorizeUrl,
@@ -73,7 +75,10 @@ import {
   buildUnifiedProxyUrl,
   buildUpstreamHeaders,
   classifyProxyResponseKind,
+  fetchPublicUpstream,
   inferSegmentContentType,
+  readResponseBytesLimited,
+  readResponseTextLimited,
   isLocalProxyEnabled,
   playlistCache,
   rewriteM3u8Playlist,
@@ -99,13 +104,91 @@ function parseBoundedText(raw: unknown, maxLength = 200): string | undefined {
   return trimmed;
 }
 
+function oauthCookieName(provider: string): string {
+  return `fuyu_oauth_${provider}_state`;
+}
+
+function getCookie(req: Request, name: string): string | null {
+  const cookieHeader = req.headers.cookie || '';
+  for (const part of cookieHeader.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator < 0 || part.slice(0, separator).trim() !== name) continue;
+    try { return decodeURIComponent(part.slice(separator + 1).trim()); } catch { return null; }
+  }
+  return null;
+}
+
+function setOAuthStateCookie(res: Response, provider: string, state: string): void {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.append('Set-Cookie', `${oauthCookieName(provider)}=${encodeURIComponent(state)}; Path=/api/auth; Max-Age=900; HttpOnly; SameSite=Lax${secure}`);
+}
+
+function clearOAuthStateCookie(res: Response, provider: string): void {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.append('Set-Cookie', `${oauthCookieName(provider)}=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
+}
+
+function stateCookieMatches(req: Request, provider: string, state: string): boolean {
+  const cookieState = getCookie(req, oauthCookieName(provider));
+  return Boolean(cookieState && state && cookieState === state);
+}
+
+function createApiRateLimiter() {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  let requests = 0;
+  return (req: Request, res: Response, next: () => void) => {
+    const path = req.path;
+    const group = path.startsWith('/auth/') ? 'auth'
+      : path === '/proxy' || path.endsWith('/proxy') || path.includes('/segment') || path.includes('/playlist') ? 'proxy'
+      : path === '/stream' || path.startsWith('/stream/') ? 'stream'
+      : 'api';
+    const policy = group === 'auth' ? { limit: 20, windowMs: 60_000 }
+      : group === 'proxy' ? { limit: 120, windowMs: 60_000 }
+      : group === 'stream' ? { limit: 30, windowMs: 60_000 }
+      : { limit: 180, windowMs: 60_000 };
+    const key = `${group}:${req.ip || req.socket.remoteAddress || 'unknown'}`;
+    const now = Date.now();
+    let bucket = buckets.get(key);
+    if (!bucket || bucket.resetAt <= now) {
+      bucket = { count: 0, resetAt: now + policy.windowMs };
+      buckets.set(key, bucket);
+    }
+    bucket.count += 1;
+    requests += 1;
+    if ((requests & 511) === 0) {
+      for (const [entryKey, entry] of buckets) if (entry.resetAt <= now) buckets.delete(entryKey);
+    }
+    res.setHeader('RateLimit-Limit', String(policy.limit));
+    res.setHeader('RateLimit-Remaining', String(Math.max(0, policy.limit - bucket.count)));
+    if (bucket.count > policy.limit) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
+      res.status(429).json({ ok: false, error: 'Too many requests. Please try again shortly.' });
+      return;
+    }
+    next();
+  };
+}
+
 async function createServer() {
   const app = express();
   const port = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
+  if (isProd && !process.env.AUTH_DATA_DIR?.trim()) {
+    console.warn('[auth] AUTH_DATA_DIR is unset; account data will use the app filesystem and may not survive redeploys. Configure a persistent private disk.');
+  }
 
   app.disable('x-powered-by');
+  // The production host sits behind one trusted reverse proxy; this is needed for
+  // per-client rate limits to key on the real client IP rather than the proxy.
+  app.set('trust proxy', 1);
+  app.use((_req: Request, res: Response, next: () => void) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Frame-Options', 'DENY');
+    next();
+  });
   app.use(express.json({ limit: '32kb' }));
+  app.use('/api', createApiRateLimiter());
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
@@ -132,6 +215,25 @@ async function createServer() {
       return;
     }
     res.json(result);
+  });
+
+  app.post('/api/auth/exchange', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const code = typeof req.body?.code === 'string' ? req.body.code : '';
+    if (!code || code.length > 128) {
+      res.status(400).json({ ok: false, error: 'Invalid or expired sign-in code.' });
+      return;
+    }
+    for (const provider of ['anilist', 'mal', 'google', 'apple']) {
+      const state = getCookie(req, oauthCookieName(provider));
+      if (!state) continue;
+      const token = consumeOAuthExchangeCode(code, state);
+      if (!token) continue;
+      clearOAuthStateCookie(res, provider);
+      res.json({ ok: true, token });
+      return;
+    }
+    res.status(401).json({ ok: false, error: 'Invalid or expired sign-in code.' });
   });
 
   app.get('/api/auth/me', (req: Request, res: Response) => {
@@ -163,6 +265,7 @@ async function createServer() {
       return;
     }
     const state = signOAuthState();
+    setOAuthStateCookie(res, 'anilist', state);
     const url = buildAniListAuthorizeUrl(state);
     if (!url) {
       res.status(503).json({ ok: false, error: 'Could not build AniList authorize URL.' });
@@ -195,7 +298,8 @@ async function createServer() {
       fail('Missing authorization code from AniList.');
       return;
     }
-    if (!state || !verifyOAuthState(state)) {
+    if (!stateCookieMatches(req, 'anilist', state) || !verifyOAuthState(state)) {
+      clearOAuthStateCookie(res, 'anilist');
       fail('Invalid or expired OAuth state. Try again.');
       return;
     }
@@ -224,7 +328,7 @@ async function createServer() {
     }
 
     const dest = new URL('/', frontendOrigin);
-    dest.searchParams.set('auth_token', session.token);
+    dest.searchParams.set('auth_code', issueOAuthExchangeCode(session.user.id, state));
     dest.searchParams.set('provider', 'anilist');
     dest.searchParams.set('import_lists', '1');
     res.redirect(302, dest.toString());
@@ -243,6 +347,7 @@ async function createServer() {
     }
     const { verifier, challenge } = createMalPkce();
     const state = signMalState(verifier);
+    setOAuthStateCookie(res, 'mal', state);
     const url = buildMalAuthorizeUrl(state, challenge);
     if (!url) {
       res.status(503).json({ ok: false, error: 'Could not build MAL authorize URL.' });
@@ -276,7 +381,8 @@ async function createServer() {
       return;
     }
     const verified = verifyMalState(state);
-    if (!verified.ok) {
+    if (!stateCookieMatches(req, 'mal', state) || !verified.ok) {
+      clearOAuthStateCookie(res, 'mal');
       fail('Invalid or expired OAuth state. Try again.');
       return;
     }
@@ -305,7 +411,7 @@ async function createServer() {
     }
 
     const dest = new URL('/', frontendOrigin);
-    dest.searchParams.set('auth_token', session.token);
+    dest.searchParams.set('auth_code', issueOAuthExchangeCode(session.user.id, state));
     dest.searchParams.set('provider', 'mal');
     dest.searchParams.set('import_lists', '1');
     res.redirect(302, dest.toString());
@@ -323,6 +429,7 @@ async function createServer() {
       return;
     }
     const state = signGoogleState();
+    setOAuthStateCookie(res, 'google', state);
     const url = buildGoogleAuthorizeUrl(state);
     if (!url) {
       res.status(503).json({ ok: false, error: 'Could not build Google authorize URL.' });
@@ -352,7 +459,8 @@ async function createServer() {
       fail('Missing authorization code from Google.');
       return;
     }
-    if (!verifyGoogleState(state)) {
+    if (!stateCookieMatches(req, 'google', state) || !verifyGoogleState(state)) {
+      clearOAuthStateCookie(res, 'google');
       fail('Invalid or expired OAuth state. Try again.');
       return;
     }
@@ -377,7 +485,7 @@ async function createServer() {
       return;
     }
     const dest = new URL('/', frontendOrigin);
-    dest.searchParams.set('auth_token', session.token);
+    dest.searchParams.set('auth_code', issueOAuthExchangeCode(session.user.id, state));
     dest.searchParams.set('provider', 'google');
     res.redirect(302, dest.toString());
   });
@@ -452,6 +560,7 @@ async function createServer() {
       return;
     }
     const state = signAppleState();
+    setOAuthStateCookie(res, 'apple', state);
     const url = buildAppleAuthorizeUrl(state);
     if (!url) {
       res.status(503).json({ ok: false, error: 'Could not build Apple authorize URL.' });
@@ -481,7 +590,8 @@ async function createServer() {
       fail('Missing authorization code from Apple.');
       return;
     }
-    if (!verifyAppleState(state)) {
+    if (!stateCookieMatches(req, 'apple', state) || !verifyAppleState(state)) {
+      clearOAuthStateCookie(res, 'apple');
       fail('Invalid or expired OAuth state. Try again.');
       return;
     }
@@ -506,7 +616,7 @@ async function createServer() {
       return;
     }
     const dest = new URL('/', frontendOrigin);
-    dest.searchParams.set('auth_token', session.token);
+    dest.searchParams.set('auth_code', issueOAuthExchangeCode(session.user.id, state));
     dest.searchParams.set('provider', 'apple');
     res.redirect(302, dest.toString());
   });
@@ -833,9 +943,8 @@ async function createServer() {
     });
 
     try {
-      const upstreamRes = await fetch(upstreamUrl.toString(), {
+      const upstreamRes = await fetchPublicUpstream(upstreamUrl, {
         method: 'GET',
-        redirect: 'follow',
         headers: {
           ...buildUpstreamHeaders(referer, userAgent),
           Accept: 'text/vtt, text/plain;q=0.9, */*;q=0.8',
@@ -855,7 +964,7 @@ async function createServer() {
         return;
       }
 
-      const rawText = await upstreamRes.text();
+      const rawText = await readResponseTextLimited(upstreamRes, 2 * 1024 * 1024);
       const trimmed = rawText.replace(/^\uFEFF/, '').trimStart();
       const vttText = /^WEBVTT\b/i.test(trimmed)
         ? rawText
@@ -912,9 +1021,8 @@ async function createServer() {
     });
 
     try {
-      const upstreamRes = await fetch(upstreamUrl.toString(), {
+      const upstreamRes = await fetchPublicUpstream(upstreamUrl, {
         method: 'GET',
-        redirect: 'follow',
         headers: upstreamHeaders,
         signal: controller.signal,
       });
@@ -935,7 +1043,7 @@ async function createServer() {
       const kind = classifyProxyResponseKind(finalUrl, contentType);
 
       if (kind === 'manifest') {
-        const manifestText = await upstreamRes.text();
+        const manifestText = await readResponseTextLimited(upstreamRes, 2 * 1024 * 1024);
         if (!/#EXTM3U/i.test(manifestText)) {
           res.status(502).json({
             error: 'Upstream playlist did not return a valid #EXTM3U manifest',
@@ -958,7 +1066,7 @@ async function createServer() {
       }
 
       if (kind === 'inspect') {
-        const buf = Buffer.from(await upstreamRes.arrayBuffer());
+        const buf = Buffer.from(await readResponseBytesLimited(upstreamRes, 2 * 1024 * 1024));
         const headText = buf.subarray(0, 64).toString('utf8').trimStart();
         if (headText.startsWith('#EXTM3U')) {
           const rewritten = rewriteM3u8Playlist(
@@ -1058,7 +1166,7 @@ async function createServer() {
     });
 
     try {
-      const upstreamRes = await fetch(upstreamUrl.toString(), {
+      const upstreamRes = await fetchPublicUpstream(upstreamUrl, {
         method: 'GET',
         headers: buildUpstreamHeaders(referer, userAgent),
         signal: controller.signal,
@@ -1089,7 +1197,7 @@ async function createServer() {
         return;
       }
 
-      const manifestText = await upstreamRes.text();
+      const manifestText = await readResponseTextLimited(upstreamRes, 2 * 1024 * 1024);
       if (!/#EXTM3U/i.test(manifestText)) {
         res.status(502).json({
           error: 'Upstream playlist did not return a valid #EXTM3U manifest',
@@ -1140,7 +1248,7 @@ async function createServer() {
     });
 
     try {
-      const upstreamRes = await fetch(upstreamUrl.toString(), {
+      const upstreamRes = await fetchPublicUpstream(upstreamUrl, {
         method: 'GET',
         headers: upstreamHeaders,
         signal: controller.signal,

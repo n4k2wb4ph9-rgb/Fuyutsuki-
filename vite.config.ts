@@ -40,6 +40,9 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          // The player loads HLS.js on demand; streaming is unavailable offline,
+          // so avoid downloading its 580 KB bundle during PWA installation.
+          globIgnores: ['**/hls-*.js'],
           // Never serve the SPA shell for API routes (OAuth redirects, auth, etc.)
           navigateFallbackDenylist: [/^\/api\//],
         },
@@ -73,6 +76,9 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // Permit Arena's proxied preview host while keeping the allowlist scoped to
+      // the platform domain (rather than accepting arbitrary Host headers).
+      allowedHosts: ['.e2b.app'],
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
