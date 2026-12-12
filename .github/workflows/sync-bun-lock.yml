@@ -1,0 +1,42 @@
+name: Sync Bun Lockfile
+on:
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Ensure type barrels
+        run: |
+          mkdir -p src/data src/types
+          if [ ! -f src/types/anime.ts ]; then
+            echo "FATAL: src/types/anime.ts missing" >&2
+            exit 1
+          fi
+          cat > src/data/mockData.ts << 'EOF'
+          /**
+           * Compatibility barrel for legacy imports of `../data/mockData`.
+           * Canonical types live in `src/types/anime.ts` — do not delete either file.
+           */
+          export * from '../types/anime';
+          export { default } from '../types/anime';
+          EOF
+      - name: Refresh bun.lock to match package.json
+        run: bun install
+      - name: Verify frozen install
+        run: bun install --frozen-lockfile
+      - name: Verify build
+        run: bun run build
+      - name: Commit lockfile + mockData
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo No changes && exit 0
+          git commit -m "fix(render): sync bun.lock with package.json overrides + restore mockData"
+          git push
