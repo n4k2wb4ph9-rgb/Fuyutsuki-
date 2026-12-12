@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAppState } from '../context/AppStateContext';
 import { HomeHeroSection } from '../components/HomeHeroSection';
+import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { HomeSpotlightCarousel } from '../components/HomeSpotlightCarousel';
 import {
   HomeContinueWatchingCarousel,
@@ -35,6 +36,7 @@ export function HomePage() {
     isLoadingTrending,
     reloadTrending,
     registerEntries,
+    settings,
   } = useAppState();
 
   useEffect(() => {
@@ -183,7 +185,14 @@ export function HomePage() {
   );
 
   return (
-    <div className="min-h-screen bg-black pb-16 text-white">
+    <div className="relative isolate min-h-screen bg-black pb-16 text-white">
+      <AmbientColorBackdrop
+        enabled={settings.dynamicAmbientColors}
+        imageUrl={effectiveHeroBackdropUrl}
+        fullPage={settings.fullPageAmbientColors}
+        colorHex={activeAnime?.coverColor || activeAnime?.artTheme.accent}
+        testId="home-ambient-background"
+      />
       <HomeHeroSection
         heroItems={heroItems}
         safeHeroIndex={safeHeroIndex}
@@ -199,7 +208,7 @@ export function HomePage() {
         onRetryCatalog={reloadTrending}
       />
 
-      <main className="mx-auto mt-6 max-w-7xl space-y-9 sm:mt-8 sm:space-y-11">
+      <main className="relative z-10 mx-auto mt-6 max-w-7xl space-y-9 sm:mt-8 sm:space-y-11">
         <HomeContinueWatchingCarousel />
 
         <HomeTop10Carousel items={collections.top10} />

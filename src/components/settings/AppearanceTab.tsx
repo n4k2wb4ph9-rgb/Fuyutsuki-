@@ -174,6 +174,35 @@ export function AppearanceTab() {
             }}
           />
         </SettingsRow>
+        <SettingsRow
+          label="Dynamic artwork colors"
+          description="Blend anime artwork colors into the Home, anime, and profile backgrounds."
+        >
+          <SettingsSwitch
+            label="Dynamic artwork colors"
+            checked={settings.dynamicAmbientColors}
+            onChange={(dynamicAmbientColors) => {
+              updateSettings({ dynamicAmbientColors });
+              showToast(
+                dynamicAmbientColors
+                  ? 'Dynamic artwork colors enabled'
+                  : 'Dynamic artwork colors disabled'
+              );
+            }}
+          />
+        </SettingsRow>
+        <SettingsRow
+          label="Full-page ambient backgrounds"
+          description="Extend dynamic artwork colors behind the entire page instead of fading to black."
+        >
+          <SettingsSwitch
+            label="Full-page ambient backgrounds"
+            checked={settings.fullPageAmbientColors}
+            onChange={(fullPageAmbientColors) =>
+              updateSettings({ fullPageAmbientColors })
+            }
+          />
+        </SettingsRow>
       </SettingsSection>
 
       <SettingsSection title="Profile">

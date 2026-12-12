@@ -27,6 +27,7 @@ import { browseAniListAnime, fetchAnimeMovies } from '../api/anilist';
 import type { AnimeEntry } from '../data/mockData';
 import { pickRandomCatalogId } from '../utils/catalog';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import {
   buildContinueWatchingBlocks,
   buildFavoriteGenres,
@@ -460,6 +461,7 @@ export function Profile() {
 
   const heroPortraitUrl = backgroundState.heroImageUrl;
   const heroAmbientBackdrop = backgroundState.ambientBackdropUrl;
+  const dynamicAmbientColors = settings.dynamicAmbientColors;
   const profileAmbientColor = isPublicProfile
     ? ''
     : userProfile.profileAmbientColor || '';
@@ -491,7 +493,7 @@ export function Profile() {
   }, [initialProfilePalette]);
 
   useEffect(() => {
-    if (!heroPortraitUrl || profileAmbientColor) return;
+    if (!dynamicAmbientColors || !heroPortraitUrl || profileAmbientColor) return;
     let cancelled = false;
     extractPaletteFromImageUrl(heroPortraitUrl, backgroundState.initialPalette).then(
       (extracted) => {
@@ -503,7 +505,12 @@ export function Profile() {
     return () => {
       cancelled = true;
     };
-  }, [heroPortraitUrl, profileAmbientColor, initialProfilePalette]);
+  }, [
+    dynamicAmbientColors,
+    heroPortraitUrl,
+    profileAmbientColor,
+    backgroundState.initialPalette,
+  ]);
 
   useEffect(() => {
     writeActiveProfilePalette(palette);
@@ -794,36 +801,21 @@ export function Profile() {
 
   return (
     <div
-      className="relative min-h-screen overflow-x-hidden pb-32 text-white"
+      className="relative isolate min-h-screen overflow-x-hidden pb-32 text-white"
       style={{ background: '#000000' }}
     >
-      <div
-        aria-hidden="true"
-        data-testid="profile-ambient-background"
-        data-full-page={settings.fullPageAmbientColors ? 'true' : 'false'}
-        className={`pointer-events-none z-0 overflow-hidden ${
+      <AmbientColorBackdrop
+        enabled={dynamicAmbientColors}
+        imageUrl={heroAmbientBackdrop}
+        fullPage={settings.fullPageAmbientColors}
+        colorHex={profileAmbientColor || palette.sourceHex}
+        gradient={
           settings.fullPageAmbientColors
-            ? 'fixed inset-0'
-            : 'absolute inset-x-0 top-0 h-[1350px] sm:h-[1450px]'
-        }`}
-      >
-        {heroAmbientBackdrop && (
-          <img
-            src={heroAmbientBackdrop}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 h-full w-full scale-125 object-cover object-top opacity-70 blur-[90px] saturate-[1.45] brightness-[0.42]"
-          />
-        )}
-        <div
-          className="absolute inset-0"
-          style={{
-            background: settings.fullPageAmbientColors
-              ? `linear-gradient(to bottom, rgba(0,0,0,0.12) 0%, ${palette.topGlow}66 20%, ${palette.midGlow}CC 50%, ${palette.bottomBg}F2 78%, ${palette.deepBg} 100%)`
-              : `linear-gradient(to bottom, rgba(0,0,0,0.12) 0%, ${palette.topGlow}55 18%, ${palette.midGlow}CC 48%, ${palette.bottomBg}F2 78%, #000000 100%)`,
-          }}
-        />
-      </div>
+            ? `linear-gradient(to bottom, rgba(0,0,0,0.12) 0%, ${palette.topGlow}66 20%, ${palette.midGlow}CC 50%, ${palette.bottomBg}F2 78%, ${palette.deepBg} 100%)`
+            : `linear-gradient(to bottom, rgba(0,0,0,0.12) 0%, ${palette.topGlow}55 18%, ${palette.midGlow}CC 48%, ${palette.bottomBg}F2 78%, #000000 100%)`
+        }
+        testId="profile-ambient-background"
+      />
       {/* Floating Apple Music Top Controls (`<` left, `[Share | ...]` pill right — IMG_5606 1-to-1) */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-40 bg-gradient-to-b from-black/38 via-black/12 to-transparent">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 pt-[max(env(safe-area-inset-top),0.85rem)] pb-4 sm:px-8 sm:pt-5">
@@ -948,9 +940,9 @@ export function Profile() {
       </header>
 
       {/* 1. HERO HEADER (Seamless dissolve into derived background palette) */}
-<section className="relative overflow-hidden">
+<section className="relative z-10 overflow-hidden">
         {/* Soft full-bleed ambient color atmosphere behind focal art (fades to 0% cleanly before bottom) */}
-        {(backgroundState.bannerPreset || heroAmbientBackdrop) && (
+        {dynamicAmbientColors && (backgroundState.bannerPreset || heroAmbientBackdrop) && (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-[420px] sm:h-[490px]"
@@ -1024,7 +1016,9 @@ export function Profile() {
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-[150px] h-[250px] sm:top-[200px] sm:h-[280px]"
           style={{
-            background: `linear-gradient(to bottom, transparent 0%, ${palette.topGlow}36 32%, ${palette.topGlow}99 64%, ${palette.topGlow}EA 84%, ${palette.topGlow} 100%)`,
+            background: dynamicAmbientColors
+              ? `linear-gradient(to bottom, transparent 0%, ${palette.topGlow}36 32%, ${palette.topGlow}99 64%, ${palette.topGlow}EA 84%, ${palette.topGlow} 100%)`
+              : 'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.6) 58%, #000000 100%)',
           }}
         />
 
@@ -1143,7 +1137,7 @@ export function Profile() {
       </section>
 
       {/* Main Content Sections */}
-      <main className="mx-auto mt-7 max-w-5xl space-y-9 px-4 sm:px-8">
+      <main className="relative z-10 mx-auto mt-7 max-w-5xl space-y-9 px-4 sm:px-8">
         {isPublicProfile && (
           <>
             {externalProfile?.publicDataIncomplete && (

@@ -40,6 +40,7 @@ import {
   deriveTomatometerCardData,
 } from '../utils/detailFormatters';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { DetailHeroSection } from '../components/DetailHeroSection';
 import { DetailStickyHeader } from '../components/DetailStickyHeader';
 import { PersonAvatar } from '../components/PersonAvatar';
@@ -78,7 +79,6 @@ export function DetailPage() {
   >({});
   const [aioMetaResolved, setAioMetaResolved] = useState(false);
   const [backgroundFailed, setBackgroundFailed] = useState(false);
-  const [ambientImgFailed, setAmbientImgFailed] = useState(false);
   const [aioLogoFailed, setAioLogoFailed] = useState(false);
   const [tvdbEpisodes, setTvdbEpisodes] = useState<EpisodeItem[] | null>(null);
   const [stickyHeaderVisible, setStickyHeaderVisible] = useState(false);
@@ -134,7 +134,6 @@ export function DetailPage() {
 
   useEffect(() => {
     setBackgroundFailed(false);
-    setAmbientImgFailed(false);
     setAioLogoFailed(false);
   }, [selectedSeasonNum]);
 
@@ -147,7 +146,6 @@ export function DetailPage() {
     setSeasonAioMetaMap({});
     setAioMetaResolved(false);
     setBackgroundFailed(false);
-    setAmbientImgFailed(false);
     setAioLogoFailed(false);
     setTvdbEpisodes(null);
     setStickyHeaderVisible(false);
@@ -177,7 +175,6 @@ export function DetailPage() {
         if (!mounted || !meta) return;
         setAioMeta(meta);
         setBackgroundFailed(false);
-        setAmbientImgFailed(false);
         setAioLogoFailed(false);
         const mappedSeasons = buildSeasonsFromAioVideos(
           meta.videos,
@@ -460,7 +457,6 @@ export function DetailPage() {
     setOpenEpisodeMenu(null);
     setBackgroundFailed(false);
     setAioLogoFailed(false);
-    setAmbientImgFailed(false);
 
     const targetId = season.id || season.animeId || anime.id;
     seasonFetchAbortRef.current?.abort();
@@ -566,58 +562,21 @@ export function DetailPage() {
     activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl;
   const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
+  const dynamicAmbientColors = settings.dynamicAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
   const playerTargetSeasonNum =
     playerTargetAnimeId !== anime.id ? 1 : activeSeasonNumber;
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-black pb-16 text-white">
-      {/* Feature 1: Dynamic Ambient Background (top fade-to-black by default, or full-page via Setting) */}
-      <div
-        aria-hidden="true"
-        data-testid="detail-ambient-background"
-        data-full-page={fullPageAmbient ? 'true' : 'false'}
-        className={`pointer-events-none z-0 overflow-hidden ${
-          fullPageAmbient
-            ? 'fixed inset-0'
-            : 'absolute inset-x-0 top-0 h-[1350px] sm:h-[1450px]'
-        }`}
-      >
-        {/* Base dominant color atmosphere fallback from anime artTheme */}
-        <div
-          className={`absolute inset-0 bg-gradient-to-b opacity-55 ${anime.artTheme}`}
-        />
-
-        {/* Heavily blurred & darkened hero/poster image with smooth season crossfade */}
-        <AnimatePresence mode="sync" initial={false}>
-          {ambientImageUrl && !ambientImgFailed && (
-            <motion.img
-              key={`ambient-s${activeSeasonNumber}:${ambientImageUrl}`}
-              src={ambientImageUrl}
-              alt=""
-              referrerPolicy="no-referrer"
-              onError={() => setAmbientImgFailed(true)}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className={`absolute inset-0 h-full w-full scale-125 object-cover blur-[90px] saturate-[1.45] ${
-                fullPageAmbient
-                  ? 'object-center brightness-[0.38]'
-                  : 'object-top brightness-[0.42]'
-              }`}
-            />
-          )}
-        </AnimatePresence>
-
-        {/* Smooth vertical gradient overlay (fades to solid #000000 or maintains ambient color) */}
-        <div
-          className="absolute inset-0"
-          style={{
-            background: buildAmbientBackdropGradient(fullPageAmbient),
-          }}
-        />
-      </div>
+      <AmbientColorBackdrop
+        enabled={dynamicAmbientColors}
+        imageUrl={ambientImageUrl}
+        fullPage={fullPageAmbient}
+        colorHex={anime.coverColor || anime.artTheme.accent}
+        gradient={buildAmbientBackdropGradient(fullPageAmbient)}
+        testId="detail-ambient-background"
+      />
 
       {/* Feature 2: Sticky Glassmorphism Header on Scroll */}
       <DetailStickyHeader

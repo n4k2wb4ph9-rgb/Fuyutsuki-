@@ -88,6 +88,7 @@ export interface KeyboardShortcutsMap {
 export interface AppSettingsState {
   theme: ThemePreference;
   compactCards: boolean;
+  dynamicAmbientColors: boolean;
   fullPageAmbientColors: boolean;
   soundEffects: boolean;
   soundVolume: SoundVolumeMode;
@@ -185,6 +186,7 @@ export const DEFAULT_KEYBOARD_SHORTCUTS: KeyboardShortcutsMap = {
 export const DEFAULT_APP_SETTINGS: AppSettingsState = {
   theme: 'dark',
   compactCards: false,
+  dynamicAmbientColors: true,
   fullPageAmbientColors: false,
   soundEffects: true,
   soundVolume: 'normal',
@@ -722,6 +724,14 @@ export function mergeSettingsWithDefaults(saved: unknown): AppSettingsState {
   return {
     ...DEFAULT_APP_SETTINGS,
     ...obj,
+    dynamicAmbientColors:
+      typeof obj.dynamicAmbientColors === 'boolean'
+        ? obj.dynamicAmbientColors
+        : DEFAULT_APP_SETTINGS.dynamicAmbientColors,
+    fullPageAmbientColors:
+      typeof obj.fullPageAmbientColors === 'boolean'
+        ? obj.fullPageAmbientColors
+        : DEFAULT_APP_SETTINGS.fullPageAmbientColors,
     subtitles: {
       ...DEFAULT_SUBTITLE_STYLE,
       ...rawSub,

@@ -22,8 +22,15 @@ test('mergeSettingsWithDefaults preserves defaults when partial or legacy storag
   assert.equal(merged.theme, 'light');
   assert.equal(merged.autoplayNext, false);
   assert.equal(merged.seekStepSeconds, DEFAULT_APP_SETTINGS.seekStepSeconds);
+  assert.equal(merged.dynamicAmbientColors, true);
   assert.equal(merged.subtitles.preset, 'anikura');
   assert.equal(merged.keyboardShortcuts.playPause, 'Space / K');
+});
+
+test('dynamic ambient colors default on and can be disabled persistently', () => {
+  assert.equal(DEFAULT_APP_SETTINGS.dynamicAmbientColors, true);
+  assert.equal(mergeSettingsWithDefaults({ dynamicAmbientColors: false }).dynamicAmbientColors, false);
+  assert.equal(mergeSettingsWithDefaults({ dynamicAmbientColors: 'off' }).dynamicAmbientColors, true);
 });
 
 test('applySubtitlePreset updates font, colors, edge, and background opacity cleanly', () => {

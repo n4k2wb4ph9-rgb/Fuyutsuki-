@@ -140,7 +140,7 @@ export function HomeHeroSection({
   const hasSavedState = inLibrary || Boolean(watchStatus);
 
   return (
-    <section aria-label="Featured Showcase" className="relative w-full overflow-hidden bg-black">
+    <section aria-label="Featured Showcase" className="relative z-10 w-full overflow-hidden bg-black">
       <h1 className="sr-only">Home</h1>
 
       {/* Floating Top-Right Profile Control (paired cleanly with AppSidebar top-left button) */}
