@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate , useParams} from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Award,
@@ -91,6 +91,8 @@ function writeCustomAvatar(url: string) {
 
 export function Profile() {
   const navigate = useNavigate();
+  const { username: routeUsername } = useParams<{ username?: string }>();
+  const isPublicProfile = Boolean(routeUsername?.trim());
   const {
     trendingAnime,
     catalogMap,
@@ -117,6 +119,23 @@ export function Profile() {
     Record<TrackerProvider, LinkedAccountConfig | null>
   >(() => readLinkedAccounts());
   const [externalProfile, setExternalProfile] = useState<ExternalUserProfile | null>(null);
+  useEffect(() => {
+    if (!routeUsername?.trim()) return;
+    const controller = new AbortController();
+    let cancelled = false;
+    (async () => {
+      const al = await fetchAniListPublicProfile(
+        routeUsername.trim(),
+        undefined,
+        controller.signal
+      );
+      if (!cancelled && al) setExternalProfile(al);
+    })();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [routeUsername]);
   const [isSyncing, setIsSyncing] = useState(false);
   const [customAvatarUrl, setCustomAvatarUrl] = useState<string>(
     () => readCustomAvatar() || userProfile.avatarUrl || ''
@@ -1623,10 +1642,8 @@ export function Profile() {
                 whileTap={{ scale: 0.96 }}
                 className="w-[116px] shrink-0 text-center sm:w-[132px]"
               >
-                <a
-                  href={item.profileUrl || (item.animeId ? `/anime/${item.animeId}` : '#')}
-                  target={item.profileUrl ? '_blank' : undefined}
-                  rel={item.profileUrl ? 'noopener noreferrer' : undefined}
+                <Link
+                  to={item.profileUrl?.startsWith('/') ? item.profileUrl : `/u/${encodeURIComponent(item.name)}`}
                   className="group block"
                 >
                   <div className="mx-auto h-28 w-28 overflow-hidden rounded-full bg-black/45 shadow-lg ring-1 ring-white/15 sm:h-32 sm:w-32">
@@ -1647,7 +1664,7 @@ export function Profile() {
                     {item.name}
                   </p>
                   <p className="truncate text-[11px] text-white/60">{item.subtitle}</p>
-                </a>
+                </Link>
               </motion.div>
             ))}
           </div>
