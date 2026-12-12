@@ -29,6 +29,10 @@ export interface ExternalUserProfile {
   about?: string;
   stats: ExternalProfileStats;
   entries?: AnimeEntry[];
+  favorites?: AnimeEntry[];
+  watching?: AnimeEntry[];
+  completed?: AnimeEntry[];
+  planToWatch?: AnimeEntry[];
   statusMap?: Record<string, WatchStatus>;
 }
 
@@ -632,6 +636,46 @@ const ANILIST_USER_PROFILE_QUERY = `
           }
         }
       }
+      favourites {
+        anime(page: 1, perPage: 12) {
+          nodes {
+            id
+            idMal
+            format
+            averageScore
+            title { romaji english native }
+            coverImage { large extraLarge color }
+            bannerImage
+            genres
+            episodes
+            duration
+            seasonYear
+            studios(isMain: true) { nodes { name } }
+          }
+        }
+      }
+      mediaListCollection(type: ANIME, perChunk: 20) {
+        lists {
+          status
+          entries {
+            status
+            media {
+              id
+              idMal
+              format
+              averageScore
+              title { romaji english native }
+              coverImage { large extraLarge color }
+              bannerImage
+              genres
+              episodes
+              duration
+              seasonYear
+              studios(isMain: true) { nodes { name } }
+            }
+          }
+        }
+      }
     }
   }
 `;
@@ -672,10 +716,33 @@ export async function fetchAniListPublicProfile(
       User?: AniListUserPayload;
       Viewer?: AniListUserPayload;
     };
+    errors?: Array<{ message?: string }>;
   };
 
   const user = json.data?.User ?? json.data?.Viewer;
   if (!user) return null;
+  const favorites = (user.favourites?.anime?.nodes ?? [])
+    .map(mapAniListMediaNodeToEntry)
+    .filter((entry): entry is AnimeEntry => Boolean(entry));
+  const entries = new Map<string, AnimeEntry>();
+  const statusMap: Record<string, WatchStatus> = {};
+  const lists = user.mediaListCollection?.lists ?? [];
+  for (const list of lists) {
+    for (const listEntry of list.entries ?? []) {
+      const anime = mapAniListMediaNodeToEntry(listEntry.media);
+      if (!anime) continue;
+      entries.set(anime.id, anime);
+      const status = toLocalWatchStatus(listEntry.status || list.status);
+      if (status) statusMap[anime.id] = status;
+    }
+  }
+  const listEntries = Array.from(entries.values());
+  const watching = listEntries.filter((entry) => statusMap[entry.id] === 'watching');
+  const completed = listEntries.filter((entry) => statusMap[entry.id] === 'completed');
+  const planToWatch = listEntries.filter((entry) => statusMap[entry.id] === 'planToWatch');
+  const allEntries = Array.from(
+    new Map([...favorites, ...listEntries].map((entry) => [entry.id, entry])).values()
+  );
 
   const statuses = user.statistics?.anime?.statuses ?? [];
   const countFor = (key: string) =>
@@ -688,7 +755,7 @@ export async function fetchAniListPublicProfile(
     bannerUrl: user.bannerImage || undefined,
     about: user.about || undefined,
     stats: {
-      completedCount: countFor('COMPLETED') || user.statistics?.anime?.count || 0,
+      completedCount: countFor('COMPLETED'),
       watchingCount: countFor('CURRENT'),
       planToWatchCount: countFor('PLANNING'),
       episodesWatched: user.statistics?.anime?.episodesWatched ?? 0,
@@ -697,6 +764,92 @@ export async function fetchAniListPublicProfile(
         ? Math.round(user.statistics.anime.meanScore)
         : undefined,
       favoriteGenres: user.statistics?.anime?.genres ?? [],
+    },
+    entries: allEntries,
+    favorites,
+    watching,
+    completed,
+    planToWatch,
+    statusMap,
+  };
+}
+
+function toLocalWatchStatus(status?: string | null): WatchStatus | undefined {
+  switch (status?.toUpperCase()) {
+    case 'CURRENT':
+      return 'watching';
+    case 'COMPLETED':
+      return 'completed';
+    case 'PLANNING':
+      return 'planToWatch';
+    case 'PAUSED':
+      return 'paused';
+    case 'DROPPED':
+      return 'dropped';
+    default:
+      return undefined;
+  }
+}
+
+interface AniListMediaNode {
+  id?: number;
+  idMal?: number | null;
+  format?: string | null;
+  averageScore?: number | null;
+  title?: { romaji?: string | null; english?: string | null; native?: string | null } | null;
+  coverImage?: { large?: string | null; extraLarge?: string | null; color?: string | null } | null;
+  bannerImage?: string | null;
+  genres?: string[] | null;
+  episodes?: number | null;
+  duration?: number | null;
+  seasonYear?: number | null;
+  studios?: { nodes?: Array<{ name?: string | null }> } | null;
+}
+
+function mapAniListMediaNodeToEntry(node?: AniListMediaNode | null): AnimeEntry | null {
+  if (!node || typeof node.id !== 'number' || node.id <= 0) return null;
+  const title =
+    node.title?.english?.trim() ||
+    node.title?.romaji?.trim() ||
+    node.title?.native?.trim();
+  if (!title) return null;
+  const genres = (node.genres ?? []).filter((genre): genre is string => Boolean(genre));
+  const studios = node.studios?.nodes?.map((studio) => studio.name).filter(Boolean) ?? [];
+  const format = node.format?.toUpperCase();
+  return {
+    id: String(node.id),
+    anilistId: node.id,
+    malId: node.idMal ?? undefined,
+    title,
+    nativeTitle: node.title?.native || undefined,
+    genre: genres[0] || 'Anime',
+    genres,
+    categoryLabel: genres[0] || 'Anime',
+    releaseYear: node.seasonYear ? String(node.seasonYear) : '',
+    mediaFormat: format === 'MOVIE' ? 'MOVIE' : 'TV',
+    rawFormat: format || undefined,
+    averageScore: node.averageScore ?? undefined,
+    totalEpisodes: node.episodes ?? undefined,
+    episodeDurationMinutes: node.duration ?? undefined,
+    coverColor: node.coverImage?.color || undefined,
+    posterUrl: node.coverImage?.extraLarge || node.coverImage?.large || undefined,
+    bannerImage: node.bannerImage || undefined,
+    heroUrl: node.bannerImage || node.coverImage?.extraLarge || node.coverImage?.large || undefined,
+    studio: studios[0] || '',
+    regionOfOrigin: 'Japan',
+    rating: 'NR',
+    badges: [],
+    synopsis: '',
+    relatedItems: [],
+    relatedIds: [],
+    seasons: [],
+    cast: [],
+    artTheme: {
+      from: '#050A1F',
+      via: '#0E1F47',
+      to: '#000000',
+      accent: node.coverImage?.color || '#0A84FF',
+      motif: 'portal',
     },
   };
 }
@@ -716,6 +869,18 @@ interface AniListUserPayload {
       genres?: Array<{ genre: string; count: number }>;
       statuses?: Array<{ status: string; count: number }>;
     } | null;
+  } | null;
+  favourites?: {
+    anime?: { nodes?: Array<AniListMediaNode | null> } | null;
+  } | null;
+  mediaListCollection?: {
+    lists?: Array<{
+      status?: string | null;
+      entries?: Array<{
+        status?: string | null;
+        media?: AniListMediaNode | null;
+      }> | null;
+    }> | null;
   } | null;
 }
 

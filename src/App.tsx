@@ -298,6 +298,14 @@ function AnimatedRoutes() {
           }
         />
         <Route
+          path="/u/:username"
+          element={
+            <PageTransition>
+              <Profile />
+            </PageTransition>
+          }
+        />
+        <Route
           path="/profile/stats"
           element={
             <PageTransition>
