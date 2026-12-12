@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate , useParams} from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Award,
@@ -60,10 +60,6 @@ import {
   type ProfileColorPalette,
 } from '../utils/profileColor';
 import { useUsernameFont } from '../utils/fontLoader';
-import {
-  fetchActiveAniListUsers,
-  type CommunityAniListUser,
-} from '../utils/communityAccounts';
 
 const PROFILE_AVATAR_STORAGE_KEY = 'anikura_profile_avatar_v1';
 
@@ -146,7 +142,8 @@ function ProfileAnimeShelf({
 export function Profile() {
   const navigate = useNavigate();
   const { username: routeUsername } = useParams<{ username?: string }>();
-  const isPublicProfile = Boolean(routeUsername?.trim());
+  const publicUsername = routeUsername?.trim() || '';
+  const isPublicProfile = Boolean(publicUsername);
   const {
     trendingAnime,
     catalogMap,
@@ -173,35 +170,11 @@ export function Profile() {
     Record<TrackerProvider, LinkedAccountConfig | null>
   >(() => readLinkedAccounts());
   const [externalProfile, setExternalProfile] = useState<ExternalUserProfile | null>(null);
-  useEffect(() => {
-    if (!routeUsername?.trim()) return;
-    const controller = new AbortController();
-    let cancelled = false;
-    (async () => {
-      const al = await fetchAniListPublicProfile(
-        routeUsername.trim(),
-        undefined,
-        controller.signal
-      );
-      if (!cancelled && al) setExternalProfile(al);
-    })();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [routeUsername]);
-  useEffect(() => {
-    if (!externalProfile?.entries?.length) return;
-    registerEntries(externalProfile.entries);
-  }, [externalProfile, registerEntries]);
-
   const [isSyncing, setIsSyncing] = useState(false);
   const [isPublicProfileLoading, setPublicProfileLoading] = useState(
     Boolean(publicUsername)
   );
   const [publicProfileError, setPublicProfileError] = useState(false);
-  const [communityUsers, setCommunityUsers] = useState<CommunityAniListUser[]>([]);
-  const [isCommunityLoading, setCommunityLoading] = useState(false);
   const [customAvatarUrl, setCustomAvatarUrl] = useState<string>(
     () => readCustomAvatar() || userProfile.avatarUrl || ''
   );
@@ -264,23 +237,6 @@ export function Profile() {
 
     return () => controller.abort();
   }, [isPublicProfile, publicUsername, registerEntries]);
-
-  useEffect(() => {
-    if (isPublicProfile) return;
-    const controller = new AbortController();
-    setCommunityLoading(true);
-    fetchActiveAniListUsers(40, controller.signal)
-      .then((users) => {
-        if (!controller.signal.aborted) setCommunityUsers(users);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setCommunityUsers([]);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setCommunityLoading(false);
-      });
-    return () => controller.abort();
-  }, [isPublicProfile]);
 
   // Sync linked providers only for the local owner's profile.
   useEffect(() => {
@@ -402,18 +358,12 @@ export function Profile() {
   const profilePool = isPublicProfile ? externalProfile?.entries ?? [] : combinedPool;
 
   const favoriteEntries = useMemo(() => {
-    if (isPublicProfile && (externalProfile?.favorites?.length || externalProfile?.entries?.length)) {
-      return (externalProfile.favorites?.length
-        ? externalProfile.favorites
-        : externalProfile.entries?.slice(0, 24)) as AnimeEntry[];
-    }
+    if (isPublicProfile) return externalProfile?.favorites ?? [];
     return favoriteIds.map((id) => catalogMap[id]).filter(Boolean) as AnimeEntry[];
   }, [isPublicProfile, externalProfile, favoriteIds, catalogMap]);
 
   const watchingEntries = useMemo(() => {
-    if (isPublicProfile && externalProfile?.watching?.length) {
-      return externalProfile.watching;
-    }
+    if (isPublicProfile) return externalProfile?.watching ?? [];
     return Object.entries(watchStatusMap)
       .filter(([, s]) => s === 'watching')
       .map(([id]) => catalogMap[id])
@@ -421,9 +371,7 @@ export function Profile() {
   }, [isPublicProfile, externalProfile, watchStatusMap, catalogMap]);
 
   const completedEntries = useMemo(() => {
-    if (isPublicProfile && externalProfile?.completed?.length) {
-      return externalProfile.completed;
-    }
+    if (isPublicProfile) return externalProfile?.completed ?? [];
     const tracked = Object.entries(watchStatusMap)
       .filter(([, s]) => s === 'completed')
       .map(([id]) => catalogMap[id])
@@ -436,9 +384,7 @@ export function Profile() {
   }, [isPublicProfile, externalProfile, watchStatusMap, catalogMap, combinedPool]);
 
   const planEntries = useMemo(() => {
-    if (isPublicProfile && externalProfile?.planToWatch?.length) {
-      return externalProfile.planToWatch;
-    }
+    if (isPublicProfile) return externalProfile?.planToWatch ?? [];
     return Object.entries(watchStatusMap)
       .filter(([, s]) => s === 'planToWatch')
       .map(([id]) => catalogMap[id])
@@ -1114,59 +1060,6 @@ export function Profile() {
 
       {/* Main Content Sections */}
       <main className="mx-auto mt-7 max-w-5xl space-y-9 px-4 sm:px-8">
-        {!isPublicProfile && (
-          <section aria-labelledby="profile-accounts-heading">
-            <h2
-              id="profile-accounts-heading"
-              className="mb-3 text-2xl font-extrabold tracking-tight text-white"
-            >
-              Accounts
-            </h2>
-            {communityUsers.length > 0 ? (
-              <div className="scrollbar-hide -mx-4 flex gap-4 overflow-x-auto px-4 pb-3 sm:mx-0 sm:px-0">
-                {communityUsers.map((account) => (
-                  <Link
-                    key={account.id}
-                    to={`/u/${encodeURIComponent(account.username)}`}
-                    className="group w-[92px] shrink-0 text-center"
-                    aria-label={`Open ${account.username}'s AniList profile`}
-                  >
-                    <div className="mx-auto h-[72px] w-[72px] overflow-hidden rounded-full bg-white/10 ring-1 ring-white/15 transition-transform group-hover:scale-105">
-                      {account.avatarUrl ? (
-                        <img
-                          src={account.avatarUrl}
-                          alt=""
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <span className="flex h-full w-full items-center justify-center text-lg font-bold text-white">
-                          {getInitials(account.username)}
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-2 truncate text-xs font-bold text-white">
-                      {account.username}
-                    </p>
-                    <p className="mt-0.5 truncate text-[10px] text-white/60">
-                      {account.animeCount !== undefined
-                        ? `${account.animeCount} anime${account.meanScore ? ` · ★ ${Math.round(account.meanScore)}` : ''}`
-                        : 'AniList member'}
-                    </p>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-white/60">
-                {isCommunityLoading
-                  ? 'Finding active AniList members…'
-                  : 'AniList accounts are temporarily unavailable.'}
-              </p>
-            )}
-          </section>
-        )}
-
         {isPublicProfile && (
           <>
             {externalProfile?.about && (
@@ -1908,56 +1801,63 @@ export function Profile() {
           </div>
         </section>
 
-        {/* 13. SIMILAR TASTES (replaces 'Similar Artists' circular avatar carousel in IMG_5608) */}
-        <section aria-labelledby="profile-similar-heading">
-          <div className="mb-3 flex items-center justify-between">
-            <Link
-              to="/discover"
-              id="profile-similar-heading"
-              className="group inline-flex items-center gap-1 text-2xl font-extrabold tracking-tight text-white hover:text-sky-200"
-            >
-              <span>Accounts</span>
-              <ChevronRight
-                className="h-5 w-5 stroke-[2.5] text-white/55 transition-transform group-hover:translate-x-0.5"
-                aria-hidden="true"
-              />
-            </Link>
-          </div>
-
-          <div className="scrollbar-hide -mx-4 flex gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0">
-            {similarTastes.map((item) => (
-              <motion.div
-                key={item.id}
-                whileTap={{ scale: 0.96 }}
-                className="w-[116px] shrink-0 text-center sm:w-[132px]"
+        {!isPublicProfile && (
+          <section aria-labelledby="profile-similar-heading">
+            <div className="mb-3 flex items-center justify-between">
+              <Link
+                to="/discover"
+                id="profile-similar-heading"
+                className="group inline-flex items-center gap-1 text-2xl font-extrabold tracking-tight text-white hover:text-sky-200"
               >
-                <Link
-                  to={item.profileUrl?.startsWith('/') ? item.profileUrl : `/u/${encodeURIComponent(item.name)}`}
-                  className="group block"
+                <span>Accounts</span>
+                <ChevronRight
+                  className="h-5 w-5 stroke-[2.5] text-white/55 transition-transform group-hover:translate-x-0.5"
+                  aria-hidden="true"
+                />
+              </Link>
+            </div>
+
+            <div className="scrollbar-hide -mx-4 flex gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0">
+              {similarTastes.map((item) => (
+                <motion.div
+                  key={item.id}
+                  whileTap={{ scale: 0.96 }}
+                  className="w-[116px] shrink-0 text-center sm:w-[132px]"
                 >
-                  <div className="mx-auto h-28 w-28 overflow-hidden rounded-full bg-black/45 shadow-lg ring-1 ring-white/15 sm:h-32 sm:w-32">
-                    {item.avatarUrl ? (
-                      <ArtworkDisplay
-                        imageUrl={item.avatarUrl}
-                        alt={item.name}
-                        variant="poster"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0A84FF]/70 to-[#1C1C1E] text-2xl font-black text-white">
-                        {(item.name || '?').slice(0, 1).toUpperCase()}
-                      </div>
-                    )}
-                  </div>
-                  <p className="mt-2 truncate text-xs font-bold text-white">
-                    {item.name}
-                  </p>
-                  <p className="truncate text-[11px] text-white/60">{item.subtitle}</p>
-                </Link>
-              </motion.div>
-            ))}
-          </div>
-        </section>
+                  <Link
+                    to={
+                      item.profileUrl?.startsWith('/')
+                        ? item.profileUrl
+                        : `/u/${encodeURIComponent(item.name)}`
+                    }
+                    className="group block"
+                  >
+                    <div className="mx-auto h-28 w-28 overflow-hidden rounded-full bg-black/45 shadow-lg ring-1 ring-white/15 sm:h-32 sm:w-32">
+                      {item.avatarUrl ? (
+                        <ArtworkDisplay
+                          imageUrl={item.avatarUrl}
+                          alt={item.name}
+                          variant="poster"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0A84FF]/70 to-[#1C1C1E] text-2xl font-black text-white">
+                          {(item.name || '?').slice(0, 1).toUpperCase()}
+                        </div>
+                      )}
+                    </div>
+                    <p className="mt-2 truncate text-xs font-bold text-white">
+                      {item.name}
+                    </p>
+                    <p className="truncate text-[11px] text-white/60">
+                      {item.subtitle}
+                    </p>
+                  </Link>
+                </motion.div>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
 
       {/* INFO MODAL: Anime Stats (Days Watched, Breakdown, Synced Trackers) */}

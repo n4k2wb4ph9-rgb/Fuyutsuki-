@@ -36,10 +36,10 @@ test('fetchActiveAniListUsers deduplicates active profiles and preserves AniList
   try {
     const users = await fetchActiveAniListUsers(40);
     assert.equal(users.length, 1);
-    assert.equal(users[0].username, 'ExactUser');
+    assert.equal(users[0].name, 'ExactUser');
     assert.equal(users[0].avatarUrl, 'https://img.example/user.jpg');
-    assert.equal(users[0].animeCount, 123);
-    assert.equal(users[0].meanScore, 78.4);
+    assert.equal(users[0].subtitle, '123 anime · ★ 78');
+    assert.equal(users[0].profileUrl, '/u/ExactUser');
   } finally {
     globalThis.fetch = previousFetch;
   }

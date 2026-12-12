@@ -806,7 +806,7 @@ const ANILIST_USER_PROFILE_QUERY = `
           }
         }
       }
-      mediaListCollection(type: ANIME) {
+      mediaListCollection(type: ANIME, perChunk: 20) {
         lists {
           name
           status
@@ -846,46 +846,6 @@ const ANILIST_USER_PROFILE_QUERY = `
           statuses {
             status
             count
-          }
-        }
-      }
-      favourites {
-        anime(page: 1, perPage: 12) {
-          nodes {
-            id
-            idMal
-            format
-            averageScore
-            title { romaji english native }
-            coverImage { large extraLarge color }
-            bannerImage
-            genres
-            episodes
-            duration
-            seasonYear
-            studios(isMain: true) { nodes { name } }
-          }
-        }
-      }
-      mediaListCollection(type: ANIME, perChunk: 20) {
-        lists {
-          status
-          entries {
-            status
-            media {
-              id
-              idMal
-              format
-              averageScore
-              title { romaji english native }
-              coverImage { large extraLarge color }
-              bannerImage
-              genres
-              episodes
-              duration
-              seasonYear
-              studios(isMain: true) { nodes { name } }
-            }
           }
         }
       }
@@ -966,6 +926,24 @@ function mapAniListMediaNodeToEntry(media: AniListMediaNode, index: number = 0):
   };
 }
 
+function toLocalWatchStatus(status?: string | null): WatchStatus | undefined {
+  switch (status?.toUpperCase()) {
+    case 'CURRENT':
+    case 'REPEATING':
+      return 'watching';
+    case 'COMPLETED':
+      return 'completed';
+    case 'PLANNING':
+      return 'planToWatch';
+    case 'PAUSED':
+      return 'paused';
+    case 'DROPPED':
+      return 'dropped';
+    default:
+      return undefined;
+  }
+}
+
 export async function fetchAniListPublicProfile(
   username: string,
   token?: string,
@@ -1013,14 +991,18 @@ export async function fetchAniListPublicProfile(
   const user = json.data?.User ?? json.data?.Viewer;
   if (!user) return null;
   const favorites = (user.favourites?.anime?.nodes ?? [])
-    .map(mapAniListMediaNodeToEntry)
+    .map((node) => (node ? mapAniListMediaNodeToEntry(node) : null))
     .filter((entry): entry is AnimeEntry => Boolean(entry));
   const entries = new Map<string, AnimeEntry>();
   const statusMap: Record<string, WatchStatus> = {};
   const lists = user.mediaListCollection?.lists ?? [];
   for (const list of lists) {
+    if (!list) continue;
     for (const listEntry of list.entries ?? []) {
-      const anime = mapAniListMediaNodeToEntry(listEntry.media);
+      if (!listEntry) continue;
+      const anime = listEntry.media
+        ? mapAniListMediaNodeToEntry(listEntry.media)
+        : null;
       if (!anime) continue;
       entries.set(anime.id, anime);
       const status = toLocalWatchStatus(listEntry.status || list.status);
@@ -1039,48 +1021,6 @@ export async function fetchAniListPublicProfile(
   const countFor = (key: string) =>
     statuses.find((s) => s.status === key)?.count ?? 0;
 
-  const favorites: AnimeEntry[] = [];
-  const favNodes = user.favourites?.anime?.nodes ?? [];
-  favNodes.forEach((node, i) => {
-    const entry = node ? mapAniListMediaNodeToEntry(node, i) : null;
-    if (entry) favorites.push(entry);
-  });
-
-  const watching: AnimeEntry[] = [];
-  const completed: AnimeEntry[] = [];
-  const planToWatch: AnimeEntry[] = [];
-  const statusMap: Record<string, WatchStatus> = {};
-  const byId = new Map<string, AnimeEntry>();
-
-  for (const fav of favorites) byId.set(fav.id, fav);
-
-  for (const list of user.mediaListCollection?.lists ?? []) {
-    const listStatus = (list.status || '').toUpperCase();
-    let mappedStatus: WatchStatus | null = null;
-    if (listStatus === 'CURRENT' || listStatus === 'REPEATING') mappedStatus = 'watching';
-    else if (listStatus === 'COMPLETED') mappedStatus = 'completed';
-    else if (listStatus === 'PLANNING') mappedStatus = 'planToWatch';
-    else if (listStatus === 'PAUSED' || listStatus === 'DROPPED') mappedStatus = 'watching';
-
-    for (const row of list.entries ?? []) {
-      const media = row.media;
-      if (!media?.id) continue;
-      const entry = mapAniListMediaNodeToEntry(media);
-      if (!entry) continue;
-      if (!byId.has(entry.id)) byId.set(entry.id, entry);
-      if (mappedStatus) statusMap[entry.id] = mappedStatus;
-      if (mappedStatus === 'watching' && watching.length < 40) watching.push(entry);
-      if (mappedStatus === 'completed' && completed.length < 60) completed.push(entry);
-      if (mappedStatus === 'planToWatch' && planToWatch.length < 40) planToWatch.push(entry);
-    }
-  }
-
-  // Prefer favourites first in combined entries, then lists
-  const entries = [
-    ...favorites,
-    ...Array.from(byId.values()).filter((e) => !favorites.some((f) => f.id === e.id)),
-  ];
-
   return {
     provider: 'anilist',
     username: user.name,
@@ -1098,7 +1038,7 @@ export async function fetchAniListPublicProfile(
         : undefined,
       favoriteGenres: user.statistics?.anime?.genres ?? [],
     },
-    entries,
+    entries: allEntries,
     favorites,
     watching,
     completed,
@@ -1137,18 +1077,6 @@ interface AniListUserPayload {
       genres?: Array<{ genre: string; count: number }>;
       statuses?: Array<{ status: string; count: number }>;
     } | null;
-  } | null;
-  favourites?: {
-    anime?: { nodes?: Array<AniListMediaNode | null> } | null;
-  } | null;
-  mediaListCollection?: {
-    lists?: Array<{
-      status?: string | null;
-      entries?: Array<{
-        status?: string | null;
-        media?: AniListMediaNode | null;
-      }> | null;
-    }> | null;
   } | null;
 }
 
