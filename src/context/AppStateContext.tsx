@@ -47,6 +47,10 @@ import {
   fetchProviderLists,
   type AuthUser,
 } from '../api/authClient';
+import {
+  requestBrowserLandscape,
+  releaseBrowserLandscape,
+} from '../utils/playerControls';
 
 interface PlayerSession {
   animeId: string;
@@ -1012,6 +1016,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       episodeNumber: number = 1,
       resumeSeconds?: number
     ) => {
+      void requestBrowserLandscape(document.documentElement);
       setActivePlayer({
         animeId,
         season,
@@ -1028,6 +1033,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const closePlayer = useCallback(() => {
+    void releaseBrowserLandscape();
     setActivePlayer(null);
   }, []);
 

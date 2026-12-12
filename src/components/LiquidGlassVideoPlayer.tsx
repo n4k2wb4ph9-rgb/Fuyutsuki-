@@ -62,13 +62,6 @@ export function LiquidGlassVideoPlayer() {
     );
   }, [activePlayer, anime]);
 
-  // Extra safeguard ensuring body scroll remains locked while overlay exists
-  useEffect(() => {
-    if (!activePlayer) return;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
-  }, [activePlayer]);
-
   const nextEpisode = episode
     ? episodes.find((ep) => ep.number === episode.number + 1)
     : undefined;

@@ -164,3 +164,34 @@ test('cycleAspectRatio, formatAppleTvClock, and clampSeekSeconds work cleanly', 
   assert.ok(PLAYBACK_SPEED_OPTIONS.includes(1));
 });
 
+test('shouldRotatePortraitStage & computeRotatedScrubPercent handle portrait phones in landscape player', async () => {
+  const { shouldRotatePortraitStage, computeRotatedScrubPercent } = await import(
+    './playerControls'
+  );
+
+  assert.equal(shouldRotatePortraitStage(390, 844), true);
+  assert.equal(shouldRotatePortraitStage(844, 390), false);
+  assert.equal(shouldRotatePortraitStage(1440, 900), false);
+
+  assert.equal(
+    computeRotatedScrubPercent({
+      clientX: 250,
+      clientY: 100,
+      rect: { left: 100, top: 800, width: 300, height: 10 },
+      isRotatedLandscape: false,
+    }),
+    0.5
+  );
+
+  assert.equal(
+    computeRotatedScrubPercent({
+      clientX: 40,
+      clientY: 450,
+      rect: { left: 30, top: 50, width: 10, height: 800 },
+      isRotatedLandscape: true,
+    }),
+    0.5
+  );
+});
+
+

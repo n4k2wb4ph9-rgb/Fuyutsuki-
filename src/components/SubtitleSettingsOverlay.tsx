@@ -87,7 +87,7 @@ export function SubtitleSettingsOverlay({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-3 pt-6 pb-4 sm:px-6 sm:pt-10"
+          className="absolute inset-0 z-50 flex items-start justify-center bg-black/45 px-3 pt-4 pb-3 sm:px-6 sm:pt-8"
           role="dialog"
           aria-modal="true"
           aria-label="Subtitles"
@@ -98,10 +98,10 @@ export function SubtitleSettingsOverlay({
             exit={{ opacity: 0, y: 24, scale: 0.98 }}
             transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[64dvh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-zinc-950/92 text-white shadow-2xl backdrop-blur-xl sm:max-h-[60dvh]"
+            className="@container flex max-h-[68%] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-zinc-950/92 text-white shadow-2xl backdrop-blur-xl sm:max-h-[62%]"
           >
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5 sm:px-6">
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3 sm:px-6">
               <div className="flex items-center gap-3">
                 <h2 className="text-lg font-bold tracking-tight text-white">
                   Subtitles
@@ -123,9 +123,9 @@ export function SubtitleSettingsOverlay({
             </div>
 
             {/* 3-Column Apple TV / VidHub Body */}
-            <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-white/10 overflow-y-auto md:grid-cols-12 md:divide-x md:divide-y-0 md:overflow-hidden">
+            <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-white/10 overflow-y-auto @md:grid-cols-12 @md:divide-x @md:divide-y-0 @md:overflow-hidden">
               {/* Column 1: Languages */}
-              <div className="flex flex-col p-4 md:col-span-3 md:overflow-y-auto">
+              <div className="flex flex-col p-3.5 @md:col-span-3 @md:overflow-y-auto">
                 <p className="mb-2.5 px-2 text-xs font-semibold uppercase tracking-wider text-white/45">
                   Languages
                 </p>
@@ -192,7 +192,7 @@ export function SubtitleSettingsOverlay({
               </div>
 
               {/* Column 2: Subtitles */}
-              <div className="flex flex-col p-4 md:col-span-4 md:overflow-y-auto">
+              <div className="flex flex-col p-3.5 @md:col-span-4 @md:overflow-y-auto">
                 <p className="mb-2.5 px-2 text-xs font-semibold uppercase tracking-wider text-white/45">
                   Subtitles
                 </p>
@@ -251,7 +251,7 @@ export function SubtitleSettingsOverlay({
               </div>
 
               {/* Column 3: Style */}
-              <div className="flex flex-col p-4 md:col-span-5 md:overflow-y-auto">
+              <div className="flex flex-col p-3.5 @md:col-span-5 @md:overflow-y-auto">
                 <div className="mb-2.5 flex items-center justify-between px-1">
                   <p className="text-xs font-semibold uppercase tracking-wider text-white/45">
                     Style
