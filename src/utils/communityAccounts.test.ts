@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchActiveAniListUsers } from './communityAccounts';
+import { createFallbackAnimeEntry } from '../data/mockData';
+import {
+  buildVideoEssays,
+  fetchActiveAniListUsers,
+  fetchRelatedPodcastEpisodes,
+} from './communityAccounts';
 
 test('fetchActiveAniListUsers deduplicates active profiles and preserves AniList usernames', async () => {
   const previousFetch = globalThis.fetch;
@@ -40,6 +45,49 @@ test('fetchActiveAniListUsers deduplicates active profiles and preserves AniList
     assert.equal(users[0].avatarUrl, 'https://img.example/user.jpg');
     assert.equal(users[0].subtitle, '123 anime · ★ 78');
     assert.equal(users[0].profileUrl, '/u/ExactUser');
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('profile podcast recommendations follow the profile anime and use matching Apple episodes', async () => {
+  const anime = {
+    ...createFallbackAnimeEntry('season-test'),
+    title: 'Season Test',
+    posterUrl: 'https://img.example/season-test.jpg',
+  };
+  const previousFetch = globalThis.fetch;
+  let searchTerm = '';
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    searchTerm = url.searchParams.get('term') || '';
+    return new Response(
+      JSON.stringify({
+        results: [
+          {
+            trackId: 7,
+            trackName: `Discussion of ${anime.title}`,
+            collectionName: 'Anime Podcast',
+            artworkUrl600: 'https://img.example/podcast.jpg',
+            trackViewUrl: 'https://podcasts.apple.com/episode/7',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const fallback = buildVideoEssays([anime]);
+    assert.equal(fallback[0].relatedAnimeId, anime.id);
+    assert.match(fallback[0].title, new RegExp(anime.title));
+
+    const episodes = await fetchRelatedPodcastEpisodes([anime]);
+    assert.equal(searchTerm, anime.title);
+    assert.equal(episodes.length, 1);
+    assert.equal(episodes[0].title, `Discussion of ${anime.title}`);
+    assert.equal(episodes[0].relatedAnimeId, anime.id);
+    assert.equal(episodes[0].url, 'https://podcasts.apple.com/episode/7');
   } finally {
     globalThis.fetch = previousFetch;
   }

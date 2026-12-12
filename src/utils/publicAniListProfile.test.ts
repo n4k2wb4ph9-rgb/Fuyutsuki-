@@ -25,7 +25,41 @@ test('fetchAniListPublicProfile maps profile identity, stats, favorites, and lis
   });
 
   globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
-    requests.push(JSON.parse(String(init?.body)) as (typeof requests)[number]);
+    const request = JSON.parse(String(init?.body)) as (typeof requests)[number];
+    requests.push(request);
+    if (/mediaList\(/.test(request.query)) {
+      const status = ['CURRENT', 'REPEATING', 'COMPLETED', 'PLANNING'].find(
+        (candidate) => request.query.includes(`status: ${candidate}`)
+      );
+      const mediaByStatus: Record<string, ReturnType<typeof media>> = {
+        CURRENT: media(2, 'Watching Anime'),
+        REPEATING: media(5, 'Repeating Anime'),
+        COMPLETED: media(3, 'Completed Anime'),
+        PLANNING: media(4, 'Planned Anime'),
+      };
+      return new Response(
+        JSON.stringify({
+          data: {
+            Page: {
+              mediaList: [{ status, media: status ? mediaByStatus[status] : null }],
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (/favourites\s*\{/.test(request.query)) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            User: {
+              favourites: { anime: { nodes: [media(1, 'Favorite Anime')] } },
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
     return new Response(
       JSON.stringify({
         data: {
@@ -49,23 +83,6 @@ test('fetchAniListPublicProfile maps profile identity, stats, favorites, and lis
                 ],
               },
             },
-            favourites: { anime: { nodes: [media(1, 'Favorite Anime')] } },
-            mediaListCollection: {
-              lists: [
-                {
-                  status: 'CURRENT',
-                  entries: [{ status: 'CURRENT', media: media(2, 'Watching Anime') }],
-                },
-                {
-                  status: 'COMPLETED',
-                  entries: [{ status: 'COMPLETED', media: media(3, 'Completed Anime') }],
-                },
-                {
-                  status: 'PLANNING',
-                  entries: [{ status: 'PLANNING', media: media(4, 'Planned Anime') }],
-                },
-              ],
-            },
           },
         },
       }),
@@ -86,18 +103,25 @@ test('fetchAniListPublicProfile maps profile identity, stats, favorites, and lis
     assert.deepEqual(profile.favorites?.map((entry) => [entry.id, entry.title]), [
       ['1', 'Favorite Anime'],
     ]);
-    assert.deepEqual(profile.watching?.map((entry) => entry.id), ['2']);
+    assert.deepEqual(profile.watching?.map((entry) => entry.id).sort(), ['2', '5']);
     assert.deepEqual(profile.completed?.map((entry) => entry.id), ['3']);
     assert.deepEqual(profile.planToWatch?.map((entry) => entry.id), ['4']);
-    assert.deepEqual(profile.entries?.map((entry) => entry.id), ['1', '2', '3', '4']);
-
-    assert.equal(requests.length, 3);
+    assert.deepEqual(profile.entries?.map((entry) => entry.id).sort(), ['1', '2', '3', '4', '5']);
+    assert.equal(requests.length, 6);
     assert.equal(requests[0].variables.name, 'ExactName');
     assert.match(requests[0].query, /statistics\s*\{/);
-    assert.match(requests[1].query, /favourites\s*\{/);
-    assert.match(requests[2].query, /mediaListCollection/);
     assert.doesNotMatch(requests[0].query, /favourites\s*\{/);
     assert.doesNotMatch(requests[0].query, /mediaListCollection/);
+    assert.equal(requests.filter(({ query }) => /favourites\s*\{/.test(query)).length, 1);
+    assert.deepEqual(
+      requests
+        .filter(({ query }) => /mediaList\(/.test(query))
+        .map(({ query }) => ['CURRENT', 'REPEATING', 'COMPLETED', 'PLANNING'].find((status) =>
+          query.includes(`status: ${status}`)
+        ))
+        .sort(),
+      ['COMPLETED', 'CURRENT', 'PLANNING', 'REPEATING']
+    );
   } finally {
     globalThis.fetch = previousFetch;
   }
@@ -106,9 +130,10 @@ test('fetchAniListPublicProfile maps profile identity, stats, favorites, and lis
 test('fetchAniListPublicProfile keeps the profile available when list queries fail', async () => {
   const previousFetch = globalThis.fetch;
   let requests = 0;
-  globalThis.fetch = (async () => {
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
     requests += 1;
-    if (requests > 1) return new Response('', { status: 503 });
+    const { query } = JSON.parse(String(init?.body)) as { query: string };
+    if (!/statistics\s*\{/.test(query)) return new Response('', { status: 503 });
     return new Response(
       JSON.stringify({
         data: {
@@ -132,7 +157,7 @@ test('fetchAniListPublicProfile keeps the profile available when list queries fa
     assert.equal(profile.avatarUrl, 'https://img.example/fantie.jpg');
     assert.deepEqual(profile.entries, []);
     assert.equal(profile.publicDataIncomplete, true);
-    assert.equal(requests, 3);
+    assert.equal(requests, 6);
   } finally {
     globalThis.fetch = previousFetch;
   }

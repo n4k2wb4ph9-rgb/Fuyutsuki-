@@ -5,8 +5,7 @@ import type { SimilarTasteItem, VideoEssayItem } from './profileData';
  * Podcast / essay cards for Profile.
  * Descriptions + artwork come from Apple Podcasts / YouTube channel pages.
  */
-export function buildVideoEssays(_pool: AnimeEntry[]): VideoEssayItem[] {
-  void _pool;
+export function buildVideoEssays(pool: AnimeEntry[]): VideoEssayItem[] {
   const shows: Array<Omit<VideoEssayItem, 'id'>> = [
     {
       episodeBadge: 'Show',
@@ -94,10 +93,93 @@ export function buildVideoEssays(_pool: AnimeEntry[]): VideoEssayItem[] {
     },
   ];
 
-  return shows.map((show, idx) => ({
-    id: `essay-${idx + 1}`,
-    ...show,
-  }));
+  if (pool.length === 0) {
+    return shows.map((show, idx) => ({ id: `essay-${idx + 1}`, ...show }));
+  }
+
+  return pool.slice(0, 6).map((anime, idx) => {
+    const show = shows[idx % shows.length];
+    return {
+      id: `essay-${anime.id}`,
+      ...show,
+      title: `For fans of ${anime.title}`,
+      description: `${show.description} Suggested because ${anime.title} appears in this profile's anime list.`,
+      coverUrl: anime.posterUrl || anime.heroUrl || show.coverUrl,
+      relatedAnimeId: anime.id,
+    };
+  });
+}
+
+interface ApplePodcastEpisode {
+  trackId?: number;
+  trackName?: string;
+  collectionName?: string;
+  artistName?: string;
+  artworkUrl600?: string;
+  artworkUrl160?: string;
+  trackViewUrl?: string;
+  description?: string;
+}
+
+export async function fetchRelatedPodcastEpisodes(
+  anime: AnimeEntry[],
+  signal?: AbortSignal
+): Promise<VideoEssayItem[]> {
+  const recommendations = buildVideoEssays(anime);
+  if (anime.length === 0) return recommendations;
+
+  const matches = await Promise.all(
+    anime.slice(0, 6).map(async (entry, index) => {
+      try {
+        const params = new URLSearchParams({
+          term: entry.title,
+          media: 'podcast',
+          entity: 'podcastEpisode',
+          limit: '5',
+        });
+        const response = await fetch(
+          `https://itunes.apple.com/search?${params.toString()}`,
+          { signal }
+        );
+        if (!response.ok) return null;
+        const payload = (await response.json()) as {
+          results?: ApplePodcastEpisode[];
+        };
+        const episode = payload.results?.find(
+          (result) => result.trackName?.trim() && result.trackViewUrl
+        );
+        if (!episode) return null;
+
+        const fallback = recommendations[index];
+        return {
+          id: `podcast-${episode.trackId ?? entry.id}`,
+          episodeBadge: 'Episode',
+          showName: episode.collectionName || episode.artistName || 'Anime Podcast',
+          title: episode.trackName!,
+          description:
+            episode.description ||
+            `This podcast episode was found while searching for ${entry.title}.`,
+          duration: 'Podcast',
+          url: episode.trackViewUrl,
+          platform: 'Apple Podcasts',
+          coverUrl:
+            episode.artworkUrl600 ||
+            episode.artworkUrl160 ||
+            fallback?.coverUrl,
+          relatedAnimeId: entry.id,
+        } satisfies VideoEssayItem;
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  const unique = new Map<string, VideoEssayItem>();
+  for (const [index, item] of matches.entries()) {
+    const result = item || recommendations[index];
+    if (result && !unique.has(result.id)) unique.set(result.id, result);
+  }
+  return Array.from(unique.values());
 }
 
 /** In-app account chips — routes to /u/:username (same Profile UI). */

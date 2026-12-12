@@ -48,10 +48,12 @@ import {
 import {
   buildSimilarTasteItems,
   buildVideoEssays,
+  fetchRelatedPodcastEpisodes,
   hydrateCommunityUsers,
   fetchActiveAniListUsers,
 } from '../utils/communityAccounts';
 import {
+  deriveProfilePaletteFromHex,
   BANNER_PRESETS,
   extractPaletteFromImageUrl,
   resolveProfileBackgroundState,
@@ -93,9 +95,11 @@ function writeCustomAvatar(url: string) {
 function ProfileAnimeShelf({
   title,
   items,
+  unavailable,
 }: {
   title: string;
   items: AnimeEntry[];
+  unavailable?: boolean;
 }) {
   return (
     <section aria-label={title}>
@@ -132,7 +136,9 @@ function ProfileAnimeShelf({
         </div>
       ) : (
         <p className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-5 text-sm text-white/60">
-          No publicly visible titles in this list.
+          {unavailable
+            ? 'AniList could not load this list right now.'
+            : 'No publicly visible titles in this list.'}
         </p>
       )}
     </section>
@@ -158,6 +164,7 @@ export function Profile() {
     watchHistory,
     watchedEpisodes,
     userProfile,
+    settings,
     updateDisplayName,
     updateUserProfile,
     openPlayer,
@@ -453,6 +460,16 @@ export function Profile() {
 
   const heroPortraitUrl = backgroundState.heroImageUrl;
   const heroAmbientBackdrop = backgroundState.ambientBackdropUrl;
+  const profileAmbientColor = isPublicProfile
+    ? ''
+    : userProfile.profileAmbientColor || '';
+  const initialProfilePalette = useMemo(
+    () =>
+      profileAmbientColor
+        ? deriveProfilePaletteFromHex(profileAmbientColor)
+        : backgroundState.initialPalette,
+    [profileAmbientColor, backgroundState.initialPalette]
+  );
 
   const profileAvatarUrl = isPublicProfile
     ? externalProfile?.avatarUrl || ''
@@ -466,15 +483,15 @@ export function Profile() {
   }, [profileAvatarUrl]);
 
   const [palette, setPalette] = useState<ProfileColorPalette>(
-    () => backgroundState.initialPalette
+    () => initialProfilePalette
   );
 
   useEffect(() => {
-    setPalette(backgroundState.initialPalette);
-  }, [backgroundState.initialPalette]);
+    setPalette(initialProfilePalette);
+  }, [initialProfilePalette]);
 
   useEffect(() => {
-    if (!heroPortraitUrl) return;
+    if (!heroPortraitUrl || profileAmbientColor) return;
     let cancelled = false;
     extractPaletteFromImageUrl(heroPortraitUrl, backgroundState.initialPalette).then(
       (extracted) => {
@@ -486,7 +503,7 @@ export function Profile() {
     return () => {
       cancelled = true;
     };
-  }, [heroPortraitUrl, backgroundState.initialPalette]);
+  }, [heroPortraitUrl, profileAmbientColor, initialProfilePalette]);
 
   useEffect(() => {
     writeActiveProfilePalette(palette);
@@ -592,7 +609,50 @@ export function Profile() {
       .slice(0, 8);
   }, [trackedEntries, catalogMap, combinedPool]);
 
-  const videoEssays = useMemo(() => buildVideoEssays(combinedPool), [combinedPool]);
+  const podcastAnimePool = useMemo(() => {
+    if (!isPublicProfile) {
+      return trackedEntries.length ? trackedEntries : combinedPool;
+    }
+
+    const publicEntries = externalProfile?.entries ?? [];
+    const ranked = [
+      ...watchingEntries,
+      ...completedEntries,
+      ...planEntries,
+      ...favoriteEntries,
+    ];
+    const seen = new Set<string>();
+    return [...ranked, ...publicEntries].filter((anime) => {
+      if (seen.has(anime.id)) return false;
+      seen.add(anime.id);
+      return true;
+    });
+  }, [
+    isPublicProfile,
+    trackedEntries,
+    combinedPool,
+    externalProfile?.entries,
+    watchingEntries,
+    completedEntries,
+    planEntries,
+    favoriteEntries,
+  ]);
+  const [videoEssays, setVideoEssays] = useState(() =>
+    buildVideoEssays(podcastAnimePool)
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    const fallback = buildVideoEssays(podcastAnimePool);
+    setVideoEssays(fallback);
+    fetchRelatedPodcastEpisodes(podcastAnimePool, controller.signal)
+      .then((episodes) => {
+        if (!controller.signal.aborted) setVideoEssays(episodes);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setVideoEssays(fallback);
+      });
+    return () => controller.abort();
+  }, [podcastAnimePool]);
   const similarTastesBase = useMemo(
     () => buildSimilarTasteItems(combinedPool.slice(2)),
     [combinedPool]
@@ -735,11 +795,35 @@ export function Profile() {
   return (
     <div
       className="relative min-h-screen overflow-x-hidden pb-32 text-white"
-      style={{
-        background: `linear-gradient(180deg, ${palette.topGlow} 0px, ${palette.topGlow} 360px, ${palette.midGlow} 820px, ${palette.bottomBg} 1500px, ${palette.deepBg} 100%)`,
-        transition: 'background 450ms ease',
-      }}
+      style={{ background: '#000000' }}
     >
+      <div
+        aria-hidden="true"
+        data-testid="profile-ambient-background"
+        data-full-page={settings.fullPageAmbientColors ? 'true' : 'false'}
+        className={`pointer-events-none z-0 overflow-hidden ${
+          settings.fullPageAmbientColors
+            ? 'fixed inset-0'
+            : 'absolute inset-x-0 top-0 h-[1350px] sm:h-[1450px]'
+        }`}
+      >
+        {heroAmbientBackdrop && (
+          <img
+            src={heroAmbientBackdrop}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 h-full w-full scale-125 object-cover object-top opacity-70 blur-[90px] saturate-[1.45] brightness-[0.42]"
+          />
+        )}
+        <div
+          className="absolute inset-0"
+          style={{
+            background: settings.fullPageAmbientColors
+              ? `linear-gradient(to bottom, rgba(0,0,0,0.12) 0%, ${palette.topGlow}66 20%, ${palette.midGlow}CC 50%, ${palette.bottomBg}F2 78%, ${palette.deepBg} 100%)`
+              : `linear-gradient(to bottom, rgba(0,0,0,0.12) 0%, ${palette.topGlow}55 18%, ${palette.midGlow}CC 48%, ${palette.bottomBg}F2 78%, #000000 100%)`,
+          }}
+        />
+      </div>
       {/* Floating Apple Music Top Controls (`<` left, `[Share | ...]` pill right — IMG_5606 1-to-1) */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-40 bg-gradient-to-b from-black/38 via-black/12 to-transparent">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 pt-[max(env(safe-area-inset-top),0.85rem)] pb-4 sm:px-8 sm:pt-5">
@@ -1083,10 +1167,26 @@ export function Profile() {
                 </p>
               </section>
             )}
-            <ProfileAnimeShelf title="Favorites" items={favoriteEntries} />
-            <ProfileAnimeShelf title="Watching" items={watchingEntries} />
-            <ProfileAnimeShelf title="Completed" items={completedEntries} />
-            <ProfileAnimeShelf title="Plan to Watch" items={planEntries} />
+            <ProfileAnimeShelf
+              title="Favorites"
+              items={favoriteEntries}
+              unavailable={externalProfile?.publicDataIncomplete}
+            />
+            <ProfileAnimeShelf
+              title="Watching"
+              items={watchingEntries}
+              unavailable={externalProfile?.publicDataIncomplete}
+            />
+            <ProfileAnimeShelf
+              title="Completed"
+              items={completedEntries}
+              unavailable={externalProfile?.publicDataIncomplete}
+            />
+            <ProfileAnimeShelf
+              title="Plan to Watch"
+              items={planEntries}
+              unavailable={externalProfile?.publicDataIncomplete}
+            />
           </>
         )}
 

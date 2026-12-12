@@ -832,34 +832,35 @@ const ANILIST_USER_FAVORITES_QUERY = `
   }
 `;
 
-const ANILIST_USER_LISTS_QUERY = `
+const ANILIST_USER_LIST_QUERY = `
   query ($name: String) {
-    User(name: $name) {
-      id
-      mediaListCollection(type: ANIME, perChunk: 12) {
-        lists {
-          status
-          entries {
-            status
-            media {
-              id
-              idMal
-              title { romaji english native }
-              coverImage { large extraLarge color }
-              seasonYear
-              episodes
-              duration
-              averageScore
-              genres
-              format
-              studios(isMain: true) { nodes { name } }
-            }
-          }
+    Page(page: 1, perPage: 50) {
+      mediaList(userName: $name, type: ANIME, status: __STATUS__, sort: UPDATED_TIME_DESC) {
+        status
+        media {
+          id
+          idMal
+          title { romaji english native }
+          coverImage { large extraLarge color }
+          seasonYear
+          episodes
+          duration
+          averageScore
+          genres
+          format
+          studios(isMain: true) { nodes { name } }
         }
       }
     }
   }
 `;
+
+const ANILIST_PUBLIC_LIST_STATUSES = [
+  'CURRENT',
+  'REPEATING',
+  'COMPLETED',
+  'PLANNING',
+] as const;
 
 interface AniListMediaNode {
   id?: number;
@@ -996,6 +997,46 @@ async function fetchAniListUserQuery(
   };
 }
 
+async function fetchAniListStatusList(
+  username: string,
+  status: (typeof ANILIST_PUBLIC_LIST_STATUSES)[number],
+  signal?: AbortSignal
+): Promise<{ entries: AnimeEntry[]; hasErrors: boolean }> {
+  const query = ANILIST_USER_LIST_QUERY.replace('__STATUS__', status);
+  const response = await fetch('https://graphql.anilist.co', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'X-Client-Name': 'Anikura',
+    },
+    body: JSON.stringify({ query, variables: { name: username } }),
+    signal,
+  });
+  if (!response.ok) return { entries: [], hasErrors: true };
+
+  const json = (await response.json()) as {
+    data?: {
+      Page?: {
+        mediaList?: Array<{
+          status?: string | null;
+          media?: AniListMediaNode | null;
+        } | null> | null;
+      } | null;
+    };
+    errors?: Array<{ message?: string }>;
+  };
+  const entries = (json.data?.Page?.mediaList ?? [])
+    .map((item) =>
+      item?.media ? mapAniListMediaNodeToEntry(item.media) : null
+    )
+    .filter((entry): entry is AnimeEntry => Boolean(entry));
+  return {
+    entries,
+    hasErrors: Boolean(json.errors?.length),
+  };
+}
+
 export async function fetchAniListPublicProfile(
   username: string,
   token?: string,
@@ -1013,30 +1054,24 @@ export async function fetchAniListPublicProfile(
   const user = coreResult.user;
   if (!user) return null;
 
-  const [favoritesResult, listsResult] = await Promise.allSettled([
+  const [favoritesResult, ...listResults] = await Promise.allSettled([
     fetchAniListUserQuery(ANILIST_USER_FAVORITES_QUERY, cleanName, token, signal),
-    fetchAniListUserQuery(ANILIST_USER_LISTS_QUERY, cleanName, token, signal),
+    ...ANILIST_PUBLIC_LIST_STATUSES.map((status) =>
+      fetchAniListStatusList(cleanName, status, signal)
+    ),
   ]);
   const favoritesPayload =
     favoritesResult.status === 'fulfilled' ? favoritesResult.value : null;
-  const listsPayload =
-    listsResult.status === 'fulfilled' ? listsResult.value : null;
   const favorites = (favoritesPayload?.user?.favourites?.anime?.nodes ?? [])
     .map((node) => (node ? mapAniListMediaNodeToEntry(node) : null))
     .filter((entry): entry is AnimeEntry => Boolean(entry));
   const entries = new Map<string, AnimeEntry>();
   const statusMap: Record<string, WatchStatus> = {};
-  const lists = listsPayload?.user?.mediaListCollection?.lists ?? [];
-  for (const list of lists) {
-    if (!list) continue;
-    for (const listEntry of list.entries ?? []) {
-      if (!listEntry) continue;
-      const anime = listEntry.media
-        ? mapAniListMediaNodeToEntry(listEntry.media)
-        : null;
-      if (!anime) continue;
+  for (const [index, result] of listResults.entries()) {
+    if (result.status !== 'fulfilled') continue;
+    for (const anime of result.value.entries) {
       entries.set(anime.id, anime);
-      const status = toLocalWatchStatus(listEntry.status || list.status);
+      const status = toLocalWatchStatus(ANILIST_PUBLIC_LIST_STATUSES[index]);
       if (status) statusMap[anime.id] = status;
     }
   }
@@ -1079,8 +1114,10 @@ export async function fetchAniListPublicProfile(
       coreResult.hasErrors ||
       !favoritesPayload?.user ||
       favoritesPayload.hasErrors ||
-      !listsPayload?.user ||
-      listsPayload.hasErrors,
+      listResults.some(
+        (result) =>
+          result.status !== 'fulfilled' || result.value.hasErrors
+      ),
   };
 }
 

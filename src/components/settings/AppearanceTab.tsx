@@ -178,6 +178,31 @@ export function AppearanceTab() {
 
       <SettingsSection title="Profile">
         <SettingsRow
+          label="Profile ambient color"
+          description="Choose the color that fades from your profile banner into the page. Clear it to match the anime artwork."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              aria-label="Profile ambient color"
+              value={userProfile.profileAmbientColor || '#1E628E'}
+              onChange={(event) =>
+                updateUserProfile({ profileAmbientColor: event.target.value })
+              }
+              className="h-10 w-12 cursor-pointer rounded-lg border border-black/15 bg-transparent p-1 dark:border-white/15"
+            />
+            {userProfile.profileAmbientColor && (
+              <button
+                type="button"
+                onClick={() => updateUserProfile({ profileAmbientColor: '' })}
+                className="min-h-[40px] rounded-xl border border-black/15 px-3 text-xs font-medium text-gray-800 hover:bg-black/5 dark:border-white/15 dark:text-white dark:hover:bg-white/10"
+              >
+                Auto
+              </button>
+            )}
+          </div>
+        </SettingsRow>
+        <SettingsRow
           label="Name font"
           description="Choose from 100+ fonts or enter any Google Fonts family name."
         >
