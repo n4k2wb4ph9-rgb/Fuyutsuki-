@@ -1062,6 +1062,14 @@ export function Profile() {
       <main className="mx-auto mt-7 max-w-5xl space-y-9 px-4 sm:px-8">
         {isPublicProfile && (
           <>
+            {externalProfile?.publicDataIncomplete && (
+              <p
+                role="status"
+                className="rounded-xl border border-amber-300/20 bg-amber-300/5 px-4 py-3 text-sm text-amber-100/80"
+              >
+                Some AniList list details could not be loaded. The profile information is available, but lists may be incomplete.
+              </p>
+            )}
             {externalProfile?.about && (
               <section aria-labelledby="public-profile-about-heading">
                 <h2
@@ -1123,29 +1131,31 @@ export function Profile() {
                 </div>
               </Link>
 
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.9 }}
-                onClick={() =>
-                  toggleLibrary(latestReleaseAnime.id, latestReleaseAnime.title)
-                }
-                aria-label={
-                  isInLibrary(latestReleaseAnime.id)
-                    ? `Remove ${latestReleaseAnime.title} from watchlist`
-                    : `Add ${latestReleaseAnime.title} to watchlist`
-                }
-                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                  isInLibrary(latestReleaseAnime.id)
-                    ? 'border-[#38BDF8]/50 bg-[#38BDF8]/25 text-white'
-                    : 'border-white/15 bg-white/14 text-white hover:bg-white/24'
-                }`}
-              >
-                {isInLibrary(latestReleaseAnime.id) ? (
-                  <Check className="h-5 w-5" aria-hidden="true" />
-                ) : (
-                  <Plus className="h-5 w-5" aria-hidden="true" />
-                )}
-              </motion.button>
+              {!isPublicProfile && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.9 }}
+                  onClick={() =>
+                    toggleLibrary(latestReleaseAnime.id, latestReleaseAnime.title)
+                  }
+                  aria-label={
+                    isInLibrary(latestReleaseAnime.id)
+                      ? `Remove ${latestReleaseAnime.title} from watchlist`
+                      : `Add ${latestReleaseAnime.title} to watchlist`
+                  }
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                    isInLibrary(latestReleaseAnime.id)
+                      ? 'border-[#38BDF8]/50 bg-[#38BDF8]/25 text-white'
+                      : 'border-white/15 bg-white/14 text-white hover:bg-white/24'
+                  }`}
+                >
+                  {isInLibrary(latestReleaseAnime.id) ? (
+                    <Check className="h-5 w-5" aria-hidden="true" />
+                  ) : (
+                    <Plus className="h-5 w-5" aria-hidden="true" />
+                  )}
+                </motion.button>
+              )}
             </div>
           </motion.section>
         )}

@@ -4,7 +4,7 @@ import { fetchAniListPublicProfile } from './profileData';
 
 test('fetchAniListPublicProfile maps profile identity, stats, favorites, and list statuses', async () => {
   const previousFetch = globalThis.fetch;
-  let requestBody = '';
+  const requests: Array<{ query: string; variables: { name?: string } }> = [];
   const media = (id: number, title: string) => ({
     id,
     idMal: id + 1000,
@@ -25,7 +25,7 @@ test('fetchAniListPublicProfile maps profile identity, stats, favorites, and lis
   });
 
   globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
-    requestBody = String(init?.body);
+    requests.push(JSON.parse(String(init?.body)) as (typeof requests)[number]);
     return new Response(
       JSON.stringify({
         data: {
@@ -91,10 +91,48 @@ test('fetchAniListPublicProfile maps profile identity, stats, favorites, and lis
     assert.deepEqual(profile.planToWatch?.map((entry) => entry.id), ['4']);
     assert.deepEqual(profile.entries?.map((entry) => entry.id), ['1', '2', '3', '4']);
 
-    const body = JSON.parse(requestBody) as { query: string; variables: { name: string } };
-    assert.match(body.query, /favourites\s*\{/);
-    assert.match(body.query, /mediaListCollection/);
-    assert.equal(body.variables.name, 'ExactName');
+    assert.equal(requests.length, 3);
+    assert.equal(requests[0].variables.name, 'ExactName');
+    assert.match(requests[0].query, /statistics\s*\{/);
+    assert.match(requests[1].query, /favourites\s*\{/);
+    assert.match(requests[2].query, /mediaListCollection/);
+    assert.doesNotMatch(requests[0].query, /favourites\s*\{/);
+    assert.doesNotMatch(requests[0].query, /mediaListCollection/);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('fetchAniListPublicProfile keeps the profile available when list queries fail', async () => {
+  const previousFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = (async () => {
+    requests += 1;
+    if (requests > 1) return new Response('', { status: 503 });
+    return new Response(
+      JSON.stringify({
+        data: {
+          User: {
+            id: 8,
+            name: 'Fantie',
+            avatar: { large: 'https://img.example/fantie.jpg' },
+            bannerImage: null,
+            statistics: { anime: { statuses: [] } },
+          },
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const profile = await fetchAniListPublicProfile('Fantie');
+    assert.ok(profile);
+    assert.equal(profile.username, 'Fantie');
+    assert.equal(profile.avatarUrl, 'https://img.example/fantie.jpg');
+    assert.deepEqual(profile.entries, []);
+    assert.equal(profile.publicDataIncomplete, true);
+    assert.equal(requests, 3);
   } finally {
     globalThis.fetch = previousFetch;
   }
