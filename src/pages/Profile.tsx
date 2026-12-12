@@ -33,9 +33,6 @@ import {
   buildFranchiseCollections,
   buildProfilePlaylists,
   buildProfileTrailers,
-  buildSimilarTasteItems,
-  buildVideoEssays,
-  hydrateCommunityUsers,
   computeProfileStats,
   fetchAniListPublicProfile,
   fetchKitsuPublicProfile,
@@ -48,6 +45,11 @@ import {
   type TrailerCardItem,
   type VideoEssayItem,
 } from '../utils/profileData';
+import {
+  buildSimilarTasteItems,
+  buildVideoEssays,
+  hydrateCommunityUsers,
+} from '../utils/communityAccounts';
 import {
   BANNER_PRESETS,
   extractPaletteFromImageUrl,

@@ -551,7 +551,7 @@ export function buildFavoriteGenres(
     }));
 }
 
-export function buildVideoEssays(pool: AnimeEntry[]): VideoEssayItem[] {
+export function buildVideoEssays_DEPRECATED(pool: AnimeEntry[]): VideoEssayItem[] {
   const spotlight = pool.slice(0, 6);
   // Real anime podcasts / video-essay channels with public episode or show URLs.
   const templates: Array<
@@ -704,7 +704,7 @@ export function buildSimilarTasteItems(pool: AnimeEntry[]): SimilarTasteItem[] {
 }
 
 /** Fetch live AniList avatars / stats for community account chips. */
-export async function hydrateCommunityUsers(
+export async function hydrateCommunityUsers_DEPRECATED(
   users: SimilarTasteItem[],
   signal?: AbortSignal
 ): Promise<SimilarTasteItem[]> {
