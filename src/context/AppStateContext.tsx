@@ -52,6 +52,7 @@ interface PlayerSession {
   animeId: string;
   season: number;
   episodeNumber: number;
+  resumeSeconds?: number;
 }
 
 
@@ -991,6 +992,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setSettingsOpen(false);
   }, []);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (!activePlayer) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, [activePlayer]);
+
   const openPlayer = useCallback(
     (
       animeId: string,
@@ -998,18 +1012,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       episodeNumber: number = 1,
       resumeSeconds?: number
     ) => {
-      const anime = catalogRef.current[animeId];
-      const timeQuery =
-        typeof resumeSeconds === 'number' &&
-        Number.isFinite(resumeSeconds) &&
-        resumeSeconds >= 1
-          ? `&t=${Math.floor(resumeSeconds)}`
-          : '';
-      navigate(`/watch/${animeId}?s=${season}&e=${episodeNumber}${timeQuery}`, {
-        state: anime ? { anime } : undefined,
+      setActivePlayer({
+        animeId,
+        season,
+        episodeNumber,
+        resumeSeconds:
+          typeof resumeSeconds === 'number' &&
+          Number.isFinite(resumeSeconds) &&
+          resumeSeconds >= 1
+            ? Math.floor(resumeSeconds)
+            : undefined,
       });
     },
-    [navigate]
+    []
   );
 
   const closePlayer = useCallback(() => {

@@ -101,3 +101,48 @@ export function resolveLandscapeScreenTap(overlayVisible: boolean): {
   }
   return { nextOverlayVisible: false, shouldScheduleHide: false };
 }
+
+export type VideoAspectRatioMode = 'contain' | 'cover' | 'fill' | '16:9';
+
+export const ASPECT_RATIO_OPTIONS: Array<{
+  id: VideoAspectRatioMode;
+  label: string;
+}> = [
+  { id: 'contain', label: 'Fit' },
+  { id: 'cover', label: 'Fill' },
+  { id: 'fill', label: 'Stretch' },
+  { id: '16:9', label: '16:9' },
+];
+
+export function cycleAspectRatio(
+  current: VideoAspectRatioMode
+): VideoAspectRatioMode {
+  const idx = ASPECT_RATIO_OPTIONS.findIndex((opt) => opt.id === current);
+  if (idx === -1) return 'cover';
+  return ASPECT_RATIO_OPTIONS[(idx + 1) % ASPECT_RATIO_OPTIONS.length].id;
+}
+
+export const PLAYBACK_SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+
+export function formatAppleTvClock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) {
+    return `${hours}:${mins.toString().padStart(2, '0')}:${secs
+      .toString()
+      .padStart(2, '0')}`;
+  }
+  return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+}
+
+export function clampSeekSeconds(targetSeconds: number, durationSeconds: number): number {
+  if (!Number.isFinite(targetSeconds)) return 0;
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+    return Math.max(0, targetSeconds);
+  }
+  return Math.max(0, Math.min(durationSeconds, targetSeconds));
+}
+

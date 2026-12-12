@@ -140,3 +140,27 @@ test('resolveLandscapeScreenTap reveals play/pause briefly and dismisses on seco
     shouldScheduleHide: false,
   });
 });
+
+test('cycleAspectRatio, formatAppleTvClock, and clampSeekSeconds work cleanly', async () => {
+  const {
+    cycleAspectRatio,
+    formatAppleTvClock,
+    clampSeekSeconds,
+    PLAYBACK_SPEED_OPTIONS,
+  } = await import('./playerControls');
+
+  assert.equal(cycleAspectRatio('contain'), 'cover');
+  assert.equal(cycleAspectRatio('cover'), 'fill');
+  assert.equal(cycleAspectRatio('fill'), '16:9');
+  assert.equal(cycleAspectRatio('16:9'), 'contain');
+
+  assert.equal(formatAppleTvClock(0), '00:00');
+  assert.equal(formatAppleTvClock(150), '02:30');
+  assert.equal(formatAppleTvClock(3765), '1:02:45');
+
+  assert.equal(clampSeekSeconds(-10, 120), 0);
+  assert.equal(clampSeekSeconds(145, 120), 120);
+  assert.equal(clampSeekSeconds(42, 120), 42);
+  assert.ok(PLAYBACK_SPEED_OPTIONS.includes(1));
+});
+
