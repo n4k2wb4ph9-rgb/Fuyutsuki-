@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import type { PlayerSubtitleAppearance } from './subtitleParser';
 
 export type SettingsTab =
   | 'account'
@@ -69,6 +70,7 @@ export interface SubtitleStyleSettings {
   heightOffset: number;
   delaySeconds: number;
   previewText: string;
+  playerAppearance?: PlayerSubtitleAppearance;
 }
 
 export interface KeyboardShortcutsMap {
@@ -136,7 +138,16 @@ export interface AccentSwatch {
 export interface SubtitlePresetDefinition {
   id: Exclude<SubtitlePresetId, 'custom'>;
   name: string;
-  patch: Omit<SubtitleStyleSettings, 'preset' | 'heightOffset' | 'delaySeconds' | 'previewText' | 'customFontName' | 'customFontDataUrl'>;
+  patch: Omit<
+    SubtitleStyleSettings,
+    | 'preset'
+    | 'heightOffset'
+    | 'delaySeconds'
+    | 'previewText'
+    | 'customFontName'
+    | 'customFontDataUrl'
+    | 'playerAppearance'
+  >;
 }
 
 export const DEFAULT_PREVIEW_TEXT =
@@ -187,7 +198,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsState = {
   anime4kUpscale: 'off',
   autoplayNext: true,
   autoSkipIntro: false,
-  seekStepSeconds: 5,
+  seekStepSeconds: 10,
   showFillerEpisodes: true,
   subtitlesEnabled: true,
   subtitles: DEFAULT_SUBTITLE_STYLE,

@@ -290,6 +290,14 @@ function AnimatedRoutes() {
           }
         />
         <Route
+          path="/u/:username"
+          element={
+            <PageTransition>
+              <Profile />
+            </PageTransition>
+          }
+        />
+        <Route
           path="/profile"
           element={
             <PageTransition>
@@ -454,7 +462,10 @@ function AppShell() {
   return (
     <div className="app-shell-root min-h-screen bg-black text-white">
       <AppSidebar />
-      <div>
+      <div
+        aria-hidden={Boolean(activePlayer)}
+        className={activePlayer ? 'invisible pointer-events-none select-none' : undefined}
+      >
         <AnimatedRoutes />
       </div>
       {activePlayer && (

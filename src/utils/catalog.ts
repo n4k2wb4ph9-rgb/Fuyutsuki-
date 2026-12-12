@@ -78,20 +78,17 @@ export function getNextHeroIndex(
   return (current - 1 + total) % total;
 }
 
-export function filterHeroBannerItems<T extends { bannerImage?: string | null }>(
-  items: T[],
-  limit: number = 5
-): T[] {
-  if (!Array.isArray(items) || limit <= 0) {
-    return [];
+export function filterHeroBannerItems<
+  T extends {
+    bannerImage?: string | null;
+    heroUrl?: string | null;
+    posterUrl?: string | null;
   }
-  return items
-    .filter(
-      (item) =>
-        typeof item?.bannerImage === 'string' &&
-        item.bannerImage.trim().length > 0
-    )
-    .slice(0, limit);
+>(items: T[], limit: number = 12): T[] {
+  const withArt = items.filter(
+    (item) => Boolean(item.bannerImage || item.heroUrl || item.posterUrl)
+  );
+  return withArt.slice(0, Math.max(1, limit));
 }
 
 export function clampProgress(value: number): number {

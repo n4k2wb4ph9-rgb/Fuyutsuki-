@@ -27,6 +27,7 @@ export function WatchPage() {
     getAnimeById,
     registerEntries,
     settings,
+    updateSubtitles,
     watchHistory,
     recordWatchHistory,
     isEpisodeWatched,
@@ -141,8 +142,14 @@ export function WatchPage() {
       anilistId={id ?? anime.id}
       malId={anime.malId}
       title={anime.title}
+      releaseYear={anime.releaseYear}
+      badges={anime.badges}
       episodeNumber={episodeNum}
-      episodeLabel={`S${seasonNum} E${episodeNum} · ${activeEpisode?.title || `Episode ${episodeNum}`}`}
+      episodeLabel={
+        anime.mediaFormat === 'MOVIE'
+          ? anime.subtitle || 'Feature Film'
+          : `S${seasonNum} E${episodeNum} · ${activeEpisode?.title || `Episode ${episodeNum}`}`
+      }
       posterUrl={activeEpisode?.imageUrl || anime.heroUrl || anime.posterUrl}
       audioMode={audioMode}
       onAudioModeChange={(mode) => {
@@ -160,8 +167,12 @@ export function WatchPage() {
       autoplayNext={settings.autoplayNext}
       subtitlesEnabled={settings.subtitlesEnabled}
       subtitleStyle={settings.subtitles}
+      subtitleAppearance={settings.subtitles.playerAppearance}
+      onSubtitleAppearanceChange={(nextAppearance) =>
+        updateSubtitles({ playerAppearance: nextAppearance })
+      }
       volumeBoost={settings.volumeBoost}
-      seekStepSeconds={settings.seekStepSeconds}
+      seekStepSeconds={settings.seekStepSeconds || 10}
       nextEpisodeLabel={
         nextEpisode ? `Next: EP ${nextEpisode.number}` : undefined
       }
@@ -169,7 +180,7 @@ export function WatchPage() {
         nextEpisode ? () => handleSwitchEpisode(nextEpisode.number) : undefined
       }
       onBack={() => navigate(id ? `/anime/${id}` : '/', { state: { anime } })}
-      backLabel={`Close player and return to ${anime.title}`}
+      backLabel={`Back`}
       isFavorite={isFavorite(anime.id)}
       onToggleFavorite={() => toggleFavorite(anime.id, anime.title)}
       isWatched={isEpisodeWatched(anime.id, seasonNum, episodeNum)}
