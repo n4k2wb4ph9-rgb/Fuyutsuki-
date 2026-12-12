@@ -136,6 +136,11 @@ export function Profile() {
       controller.abort();
     };
   }, [routeUsername]);
+  useEffect(() => {
+    if (!externalProfile?.entries?.length) return;
+    registerEntries(externalProfile.entries);
+  }, [externalProfile, registerEntries]);
+
   const [isSyncing, setIsSyncing] = useState(false);
   const [customAvatarUrl, setCustomAvatarUrl] = useState<string>(
     () => readCustomAvatar() || userProfile.avatarUrl || ''
@@ -286,21 +291,29 @@ export function Profile() {
     return Array.from(map.values());
   }, [trendingAnime, extraTopRated, extraMovies]);
 
-  const favoriteEntries = useMemo(
-    () => favoriteIds.map((id) => catalogMap[id]).filter(Boolean) as AnimeEntry[],
-    [favoriteIds, catalogMap]
-  );
+  const favoriteEntries = useMemo(() => {
+    if (isPublicProfile && (externalProfile?.favorites?.length || externalProfile?.entries?.length)) {
+      return (externalProfile.favorites?.length
+        ? externalProfile.favorites
+        : externalProfile.entries?.slice(0, 24)) as AnimeEntry[];
+    }
+    return favoriteIds.map((id) => catalogMap[id]).filter(Boolean) as AnimeEntry[];
+  }, [isPublicProfile, externalProfile, favoriteIds, catalogMap]);
 
-  const watchingEntries = useMemo(
-    () =>
-      Object.entries(watchStatusMap)
-        .filter(([, s]) => s === 'watching')
-        .map(([id]) => catalogMap[id])
-        .filter(Boolean) as AnimeEntry[],
-    [watchStatusMap, catalogMap]
-  );
+  const watchingEntries = useMemo(() => {
+    if (isPublicProfile && externalProfile?.watching?.length) {
+      return externalProfile.watching;
+    }
+    return Object.entries(watchStatusMap)
+      .filter(([, s]) => s === 'watching')
+      .map(([id]) => catalogMap[id])
+      .filter(Boolean) as AnimeEntry[];
+  }, [isPublicProfile, externalProfile, watchStatusMap, catalogMap]);
 
   const completedEntries = useMemo(() => {
+    if (isPublicProfile && externalProfile?.completed?.length) {
+      return externalProfile.completed;
+    }
     const tracked = Object.entries(watchStatusMap)
       .filter(([, s]) => s === 'completed')
       .map(([id]) => catalogMap[id])
@@ -310,16 +323,17 @@ export function Profile() {
       .sort((a, b) => (b.averageScore ?? 0) - (a.averageScore ?? 0))
       .slice(0, 10);
     return [...tracked, ...highRated.filter((a) => !tracked.some((t) => t.id === a.id))];
-  }, [watchStatusMap, catalogMap, combinedPool]);
+  }, [isPublicProfile, externalProfile, watchStatusMap, catalogMap, combinedPool]);
 
-  const planEntries = useMemo(
-    () =>
-      Object.entries(watchStatusMap)
-        .filter(([, s]) => s === 'planToWatch')
-        .map(([id]) => catalogMap[id])
-        .filter(Boolean) as AnimeEntry[],
-    [watchStatusMap, catalogMap]
-  );
+  const planEntries = useMemo(() => {
+    if (isPublicProfile && externalProfile?.planToWatch?.length) {
+      return externalProfile.planToWatch;
+    }
+    return Object.entries(watchStatusMap)
+      .filter(([, s]) => s === 'planToWatch')
+      .map(([id]) => catalogMap[id])
+      .filter(Boolean) as AnimeEntry[];
+  }, [isPublicProfile, externalProfile, watchStatusMap, catalogMap]);
 
   const trackedEntries = useMemo(() => {
     const ids = new Set<string>([
@@ -357,7 +371,7 @@ export function Profile() {
   const backgroundState = useMemo(
     () =>
       resolveProfileBackgroundState({
-        userBannerSetting: userProfile.bannerUrl,
+        userBannerSetting: isPublicProfile ? undefined : userProfile.bannerUrl,
         externalBannerUrl: externalProfile?.bannerUrl,
         topAnimeHeroUrl: topAnimeForHero?.heroUrl,
         topAnimeBannerImage: topAnimeForHero?.bannerImage,
@@ -379,11 +393,12 @@ export function Profile() {
   const heroPortraitUrl = backgroundState.heroImageUrl;
   const heroAmbientBackdrop = backgroundState.ambientBackdropUrl;
 
-  const profileAvatarUrl =
-    customAvatarUrl ||
-    userProfile.avatarUrl ||
-    externalProfile?.avatarUrl ||
-    '';
+  const profileAvatarUrl = isPublicProfile
+    ? externalProfile?.avatarUrl || ''
+    : customAvatarUrl ||
+      userProfile.avatarUrl ||
+      externalProfile?.avatarUrl ||
+      '';
 
   useEffect(() => {
     setAvatarImgError(false);

@@ -28,7 +28,12 @@ export interface ExternalUserProfile {
   bannerUrl?: string;
   about?: string;
   stats: ExternalProfileStats;
+  /** All mapped anime from lists + favourites */
   entries?: AnimeEntry[];
+  favorites?: AnimeEntry[];
+  watching?: AnimeEntry[];
+  completed?: AnimeEntry[];
+  planToWatch?: AnimeEntry[];
   statusMap?: Record<string, WatchStatus>;
 }
 
@@ -781,13 +786,60 @@ const ANILIST_USER_PROFILE_QUERY = `
       about(asHtml: false)
       avatar { large medium }
       bannerImage
+      favourites {
+        anime(page: 1, perPage: 24) {
+          nodes {
+            id
+            idMal
+            title { romaji english native }
+            coverImage { large extraLarge color }
+            bannerImage
+            seasonYear
+            episodes
+            duration
+            averageScore
+            genres
+            format
+            status
+            studios(isMain: true) { nodes { name } }
+            description(asHtml: false)
+          }
+        }
+      }
+      mediaListCollection(type: ANIME) {
+        lists {
+          name
+          status
+          entries {
+            score
+            progress
+            status
+            media {
+              id
+              idMal
+              title { romaji english native }
+              coverImage { large extraLarge color }
+              bannerImage
+              seasonYear
+              episodes
+              duration
+              averageScore
+              genres
+              format
+              status
+              studios(isMain: true) { nodes { name } }
+              description(asHtml: false)
+            }
+          }
+        }
+      }
       statistics {
         anime {
           count
           meanScore
           minutesWatched
           episodesWatched
-          genres(limit: 6, sort: COUNT_DESC) {
+          genres(limit: 8, sort: COUNT_DESC) {
             genre
             count
           }
@@ -801,6 +853,79 @@ const ANILIST_USER_PROFILE_QUERY = `
   }
 `;
 
+interface AniListMediaNode {
+  id?: number;
+  idMal?: number | null;
+  title?: { romaji?: string | null; english?: string | null; native?: string | null } | null;
+  coverImage?: {
+    large?: string | null;
+    extraLarge?: string | null;
+    color?: string | null;
+  } | null;
+  bannerImage?: string | null;
+  seasonYear?: number | null;
+  episodes?: number | null;
+  duration?: number | null;
+  averageScore?: number | null;
+  genres?: string[] | null;
+  format?: string | null;
+  status?: string | null;
+  studios?: { nodes?: Array<{ name?: string | null } | null> | null } | null;
+  description?: string | null;
+}
+
+function mapAniListMediaNodeToEntry(media: AniListMediaNode, index: number = 0): AnimeEntry | null {
+  if (!media?.id) return null;
+  const title =
+    media.title?.english?.trim() ||
+    media.title?.romaji?.trim() ||
+    media.title?.native?.trim() ||
+    `Anime #${media.id}`;
+  const genres = (media.genres || []).filter(Boolean) as string[];
+  const format = (media.format || '').toUpperCase();
+  const poster =
+    media.coverImage?.extraLarge || media.coverImage?.large || undefined;
+  const banner = media.bannerImage || undefined;
+  const artTheme = {
+    from: '#0f172a',
+    via: '#1e293b',
+    to: '#020617',
+    accent: media.coverImage?.color || '#38bdf8',
+    motif: 'aurora' as const,
+  };
+  return {
+    id: String(media.id),
+    malId: media.idMal ?? undefined,
+    anilistId: media.id,
+    title,
+    nativeTitle: media.title?.native || undefined,
+    genre: genres[0] || 'Anime',
+    genres: genres.length ? genres : ['Anime'],
+    categoryLabel: genres[0] || 'Anime',
+    releaseYear: media.seasonYear ? String(media.seasonYear) : '',
+    rating: 'NR',
+    studio: media.studios?.nodes?.[0]?.name || '',
+    regionOfOrigin: 'Japan',
+    badges: [],
+    synopsis: (media.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+    posterUrl: poster,
+    bannerImage: banner,
+    heroUrl: banner || poster,
+    coverColor: media.coverImage?.color || undefined,
+    mediaFormat: format === 'MOVIE' ? 'MOVIE' : 'TV',
+    rawFormat: format || undefined,
+    totalEpisodes: media.episodes ?? undefined,
+    episodeDurationMinutes: media.duration ?? undefined,
+    averageScore: media.averageScore ?? undefined,
+    status: media.status || undefined,
+    relatedItems: [],
+    relatedIds: [],
+    seasons: [],
+    cast: [],
+    artTheme,
+  };
+}
+
 export async function fetchAniListPublicProfile(
   username: string,
   token?: string,
@@ -809,13 +934,18 @@ export async function fetchAniListPublicProfile(
   const cleanName = username.trim();
   if (!cleanName && !token) return null;
 
-  const query = token && !cleanName
-    ? ANILIST_USER_PROFILE_QUERY.replace('query ($name: String)', 'query').replace('User(name: $name)', 'Viewer')
-    : ANILIST_USER_PROFILE_QUERY;
+  const query =
+    token && !cleanName
+      ? ANILIST_USER_PROFILE_QUERY.replace('query ($name: String)', 'query').replace(
+          'User(name: $name)',
+          'Viewer'
+        )
+      : ANILIST_USER_PROFILE_QUERY;
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
+    'X-Client-Name': 'Anikura',
   };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -846,6 +976,48 @@ export async function fetchAniListPublicProfile(
   const countFor = (key: string) =>
     statuses.find((s) => s.status === key)?.count ?? 0;
 
+  const favorites: AnimeEntry[] = [];
+  const favNodes = user.favourites?.anime?.nodes ?? [];
+  favNodes.forEach((node, i) => {
+    const entry = node ? mapAniListMediaNodeToEntry(node, i) : null;
+    if (entry) favorites.push(entry);
+  });
+
+  const watching: AnimeEntry[] = [];
+  const completed: AnimeEntry[] = [];
+  const planToWatch: AnimeEntry[] = [];
+  const statusMap: Record<string, WatchStatus> = {};
+  const byId = new Map<string, AnimeEntry>();
+
+  for (const fav of favorites) byId.set(fav.id, fav);
+
+  for (const list of user.mediaListCollection?.lists ?? []) {
+    const listStatus = (list.status || '').toUpperCase();
+    let mappedStatus: WatchStatus | null = null;
+    if (listStatus === 'CURRENT' || listStatus === 'REPEATING') mappedStatus = 'watching';
+    else if (listStatus === 'COMPLETED') mappedStatus = 'completed';
+    else if (listStatus === 'PLANNING') mappedStatus = 'planToWatch';
+    else if (listStatus === 'PAUSED' || listStatus === 'DROPPED') mappedStatus = 'watching';
+
+    for (const row of list.entries ?? []) {
+      const media = row.media;
+      if (!media?.id) continue;
+      const entry = mapAniListMediaNodeToEntry(media);
+      if (!entry) continue;
+      if (!byId.has(entry.id)) byId.set(entry.id, entry);
+      if (mappedStatus) statusMap[entry.id] = mappedStatus;
+      if (mappedStatus === 'watching' && watching.length < 40) watching.push(entry);
+      if (mappedStatus === 'completed' && completed.length < 60) completed.push(entry);
+      if (mappedStatus === 'planToWatch' && planToWatch.length < 40) planToWatch.push(entry);
+    }
+  }
+
+  // Prefer favourites first in combined entries, then lists
+  const entries = [
+    ...favorites,
+    ...Array.from(byId.values()).filter((e) => !favorites.some((f) => f.id === e.id)),
+  ];
+
   return {
     provider: 'anilist',
     username: user.name,
@@ -863,6 +1035,12 @@ export async function fetchAniListPublicProfile(
         : undefined,
       favoriteGenres: user.statistics?.anime?.genres ?? [],
     },
+    entries,
+    favorites,
+    watching,
+    completed,
+    planToWatch,
+    statusMap,
   };
 }
 
@@ -872,6 +1050,21 @@ interface AniListUserPayload {
   about?: string | null;
   avatar?: { large?: string | null; medium?: string | null } | null;
   bannerImage?: string | null;
+  favourites?: {
+    anime?: { nodes?: Array<AniListMediaNode | null> | null } | null;
+  } | null;
+  mediaListCollection?: {
+    lists?: Array<{
+      name?: string | null;
+      status?: string | null;
+      entries?: Array<{
+        score?: number | null;
+        progress?: number | null;
+        status?: string | null;
+        media?: AniListMediaNode | null;
+      } | null> | null;
+    } | null> | null;
+  } | null;
   statistics?: {
     anime?: {
       count?: number;
