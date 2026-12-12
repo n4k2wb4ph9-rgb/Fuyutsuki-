@@ -635,7 +635,7 @@ export function buildVideoEssays(pool: AnimeEntry[]): VideoEssayItem[] {
   });
 }
 
-export function buildSimilarTasteItemsexport function buildSimilarTasteItems(pool: AnimeEntry[]): SimilarTasteItem[] {
+export function buildSimilarTasteItems(pool: AnimeEntry[]): SimilarTasteItem[] {
   // Prefer curated real AniList community accounts over anime posters.
   // Avatars resolve live via hydrateCommunityUsers(); this is the offline skeleton.
   const curated: SimilarTasteItem[] = [
