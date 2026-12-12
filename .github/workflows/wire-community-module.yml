@@ -1,0 +1,81 @@
+name: Wire Community Module
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Point Profile at communityAccounts module
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          # Profile.tsx imports
+          p = Path('src/pages/Profile.tsx')
+          t = p.read_text()
+          t = t.replace(
+              "  buildSimilarTasteItems,\n  buildVideoEssays,\n  hydrateCommunityUsers,",
+              "  buildSimilarTasteItems,\n  buildVideoEssays,\n  hydrateCommunityUsers,",
+          )
+          # Switch import source for the three helpers
+          if "from '../utils/communityAccounts'" not in t:
+              t = t.replace(
+                  "from '../utils/profileData';",
+                  "from '../utils/profileData';\nimport {\n  buildSimilarTasteItems,\n  buildVideoEssays,\n  hydrateCommunityUsers,\n} from '../utils/communityAccounts';",
+                  1,
+              )
+              # Remove those three from the profileData import list
+              t = re.sub(
+                  r"\n\s*buildSimilarTasteItems,",
+                  "",
+                  t,
+                  count=1,
+              )
+              t = re.sub(
+                  r"\n\s*buildVideoEssays,",
+                  "",
+                  t,
+                  count=1,
+              )
+              t = re.sub(
+                  r"\n\s*hydrateCommunityUsers,",
+                  "",
+                  t,
+                  count=1,
+              )
+          p.write_text(t)
+          print('Profile imports updated')
+
+          # Neutralize broken functions in profileData so they are not the primary export path
+          pd = Path('src/utils/profileData.ts')
+          pt = pd.read_text()
+          # Fix duplex identifier if present
+          pt = pt.replace(
+              'export function buildSimilarTasteItemsexport function buildSimilarTasteItems',
+              'export function buildSimilarTasteItems_DEPRECATED',
+          )
+          pt = pt.replace(
+              'export function buildVideoEssays(',
+              'export function buildVideoEssays_DEPRECATED(',
+              1,
+          )
+          pt = pt.replace(
+              'export async function hydrateCommunityUsers(',
+              'export async function hydrateCommunityUsers_DEPRECATED(',
+              1,
+          )
+          pd.write_text(pt)
+          print('profileData deprecated broken exports')
+          print('dup left', 'Itemsexport' in pt)
+          PY
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status
+          git commit -m "fix: use communityAccounts module for podcasts and user chips"
+          git push origin HEAD:main
