@@ -55,6 +55,7 @@ import {
   type BannerPresetId,
   type ProfileColorPalette,
 } from '../utils/profileColor';
+import { useUsernameFont } from '../utils/fontLoader';
 
 const PROFILE_AVATAR_STORAGE_KEY = 'anikura_profile_avatar_v1';
 
@@ -107,6 +108,7 @@ export function Profile() {
     openSettings,
     showToast,
   } = useAppState();
+  const { fontStack } = useUsernameFont(userProfile.usernameFont);
 
   const [linkedAccounts, setLinkedAccounts] = useState<
     Record<TrackerProvider, LinkedAccountConfig | null>
@@ -784,7 +786,10 @@ export function Profile() {
           className="relative z-10 mx-auto -mt-28 flex max-w-3xl flex-col items-center px-4 text-center sm:-mt-32"
         >
           {/* Username */}
-          <h1 className="mt-2.5 max-w-full break-words text-4xl font-black uppercase tracking-tight text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.45)] sm:text-5xl md:text-6xl">
+          <h1
+            className="mt-2.5 max-w-full break-words text-4xl font-black uppercase tracking-tight text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.45)] sm:text-5xl md:text-6xl"
+            style={{ fontFamily: fontStack }}
+          >
             {displayUsername}
           </h1>
 

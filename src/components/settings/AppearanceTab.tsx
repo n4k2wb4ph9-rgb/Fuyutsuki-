@@ -6,6 +6,7 @@ import {
   type SoundVolumeMode,
   type ThemePreference,
 } from '../../utils/settingsData';
+import { useUsernameFont } from '../../utils/fontLoader';
 import {
   SettingsRow,
   SettingsSection,
@@ -13,8 +14,28 @@ import {
   SettingsSwitch,
 } from './SettingsPrimitives';
 
+const PROFILE_NAME_FONTS = [
+  { value: '', label: 'System default' },
+  { value: 'Inter', label: 'Inter' },
+  { value: 'Roboto', label: 'Roboto' },
+  { value: 'Open Sans', label: 'Open Sans' },
+  { value: 'Lato', label: 'Lato' },
+  { value: 'Montserrat', label: 'Montserrat' },
+  { value: 'Poppins', label: 'Poppins' },
+  { value: 'Nunito Sans', label: 'Nunito Sans' },
+  { value: 'Playfair Display', label: 'Playfair Display' },
+];
+
 export function AppearanceTab() {
-  const { settings, updateSettings, playUiFeedbackSound, showToast } = useAppState();
+  const {
+    settings,
+    userProfile,
+    updateSettings,
+    updateUserProfile,
+    playUiFeedbackSound,
+    showToast,
+  } = useAppState();
+  const { fontStack } = useUsernameFont(userProfile.usernameFont);
 
   return (
     <div className="space-y-6">
@@ -46,6 +67,35 @@ export function AppearanceTab() {
             }}
           />
         </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection title="Profile">
+        <SettingsRow
+          label="Name font"
+          description="Choose the font used for your name on your profile."
+        >
+          <SettingsSelect
+            label="Profile name font"
+            value={userProfile.usernameFont || ''}
+            options={PROFILE_NAME_FONTS}
+            onChange={(usernameFont) => {
+              updateUserProfile({ usernameFont });
+              showToast(
+                usernameFont
+                  ? `Profile name font set to ${usernameFont}`
+                  : 'Profile name font reset'
+              );
+            }}
+          />
+        </SettingsRow>
+        <div className="px-4 pb-4">
+          <p
+            className="rounded-xl border border-black/10 bg-black/[0.04] px-4 py-3 text-lg font-bold text-gray-900 dark:border-white/10 dark:bg-white/[0.04] dark:text-white"
+            style={{ fontFamily: fontStack }}
+          >
+            Your Profile Name
+          </p>
+        </div>
       </SettingsSection>
 
       {/* Sounds */}
