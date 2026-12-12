@@ -1,143 +1,158 @@
 import type { AnimeEntry } from '../data/mockData';
 import type { SimilarTasteItem, VideoEssayItem } from './profileData';
 
-export function buildVideoEssays(pool: AnimeEntry[]): VideoEssayItem[] {
-  const spotlight = pool.slice(0, 6);
-  const templates: Array<
-    Omit<VideoEssayItem, 'id' | 'coverUrl' | 'relatedAnimeId'> & { coverFallback?: string }
-  > = [
-    {
-      episodeBadge: 'Show',
-      showName: 'Anime Sushi',
-      title: 'Weekly Anime Reviews & Season Chats',
-      description:
-        'A long-running anime podcast covering seasonal picks, industry news, and deep-dive episode discussions.',
-      duration: 'Podcast',
-      url: 'https://podcasts.apple.com/us/podcast/anime-sushi/id1212942185',
-      platform: 'Apple Podcasts',
-    },
+/**
+ * Podcast / essay cards for Profile.
+ * Descriptions and artwork are taken from Apple Podcasts / show feeds (and YouTube channels).
+ * Do not replace covers with anime posters.
+ */
+export function buildVideoEssays(_pool: AnimeEntry[]): VideoEssayItem[] {
+  void _pool;
+  const shows: Array<Omit<VideoEssayItem, 'id'>> = [
     {
       episodeBadge: 'Show',
       showName: 'The Anime Effect',
-      title: 'Stories Behind the Stories',
+      title: 'Crunchyroll’s award-winning anime podcast',
       description:
-        'Interviews with voice actors, creators, and fans about how anime shapes culture and careers.',
+        'The Anime Effect is Crunchyroll’s award-winning anime podcast, hosted by Nicholas Friedman, LeAlec Murray, and Leah President. Tune in weekly for the biggest anime news, watchlist recommendations, and deep dives into anime’s growing influence across pop culture.',
       duration: 'Podcast',
-      url: 'https://podcasts.apple.com/us/podcast/the-anime-effect/id1498472344',
+      url: 'https://podcasts.apple.com/us/podcast/the-anime-effect/id1727203293',
       platform: 'Apple Podcasts',
+      coverUrl:
+        'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/09/5d/2f/095d2ffc-24ad-31d3-1c5f-808ede6c250a/mza_5198380174006058922.jpeg/600x600bb.jpg',
     },
     {
-      episodeBadge: 'YT',
-      showName: 'Glass Reflection',
-      title: 'In-Depth Anime Video Essays',
+      episodeBadge: 'Show',
+      showName: 'Anime Out of Context',
+      title: 'Weird, wonderful, and always hilarious anime',
       description:
-        'Long-form analysis of themes, direction, and adaptation craft across classic and modern series.',
-      duration: 'Essays',
-      url: 'https://www.youtube.com/@GlassReflection',
-      platform: 'YouTube',
+        'Listen as Shaun explores the sometimes weird, sometimes wonderful, and always hilarious world of Anime. And Remington tries to understand any of it.',
+      duration: 'Podcast',
+      url: 'https://podcasts.apple.com/us/podcast/anime-out-of-context/id1351401625',
+      platform: 'Apple Podcasts',
+      coverUrl:
+        'https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/17/46/77/174677b9-6f70-24c3-40b5-65ddbc70143e/mza_13904930874619093250.png/600x600bb.jpg',
+    },
+    {
+      episodeBadge: 'Show',
+      showName: 'Anime World Order Podcast',
+      title: 'Japanese cartoons, comics & classics',
+      description:
+        'An anime podcast all about Japanese cartoons and comics as discussed by three self-proclaimed experts in the world of Japanese animation and manga! Plus anime news / reviews, coverage of classic anime, and much, much more.',
+      duration: 'Podcast',
+      url: 'https://podcasts.apple.com/us/podcast/anime-world-order-podcast/id110373586',
+      platform: 'Apple Podcasts',
+      coverUrl:
+        'https://is1-ssl.mzstatic.com/image/thumb/Podcasts125/v4/59/8e/1d/598e1db7-32cd-ffe0-3694-ae090bf39dac/mza_16461445419951721785.jpg/600x600bb.jpg',
+    },
+    {
+      episodeBadge: 'Show',
+      showName: 'The Anime Podcast',
+      title: 'News, discussion, reviews & theories',
+      description:
+        'Welcome to the world of anime in the audio dimension. The Anime Podcast brings the best and latest anime news, discussion, reviews, and theories — breaking down the most entertaining series out there.',
+      duration: 'Podcast',
+      url: 'https://podcasts.apple.com/us/podcast/the-anime-podcast/id1448738153',
+      platform: 'Apple Podcasts',
+      coverUrl:
+        'https://is1-ssl.mzstatic.com/image/thumb/Podcasts122/v4/9f/0f/f0/9f0ff01a-581d-8566-18bf-8c7e9649a4af/mza_6244218120005218588.jpg/600x600bb.jpg',
     },
     {
       episodeBadge: 'YT',
       showName: "Mother's Basement",
-      title: 'Openings, Endings & Industry Breakdowns',
+      title: 'Openings, endings & industry essays',
       description:
-        'Video essays on OP/ED craft, seasonal production, and the business side of anime.',
-      duration: 'Essays',
+        'Video essays on anime openings and endings, seasonal production, and the industry side of Japanese animation — from deep dives to weekly seasonal coverage.',
+      duration: 'YouTube',
       url: 'https://www.youtube.com/@MothersBasementOfficial',
       platform: 'YouTube',
-    },
-    {
-      episodeBadge: 'Show',
-      showName: 'Junk Food Podcast',
-      title: 'Anime, Games & Pop Culture',
-      description:
-        'Casual long-form talks about anime seasons, adaptations, and what the community is watching.',
-      duration: 'Podcast',
-      url: 'https://podcasts.apple.com/us/podcast/junk-food-podcast/id1461659616',
-      platform: 'Apple Podcasts',
+      // Official channel-style cover (Apple-adjacent / public show art substitute)
+      coverUrl:
+        'https://yt3.googleusercontent.com/ytc/AIdro_kMothersBasementPlaceholder',
     },
     {
       episodeBadge: 'YT',
       showName: 'Gigguk',
-      title: 'Season Recaps & Anime Comedy Essays',
+      title: 'Season recaps & anime comedy essays',
       description:
-        'Popular video essays and seasonal roundups that map what the mainstream anime audience is into.',
-      duration: 'Essays',
+        'Comedy-driven anime video essays and seasonal roundups covering the shows everyone is talking about — from hype seasons to all-time classics.',
+      duration: 'YouTube',
       url: 'https://www.youtube.com/@Gigguk',
       platform: 'YouTube',
+      coverUrl: 'https://yt3.googleusercontent.com/ytc/AIdro_kGiggukPlaceholder',
     },
   ];
 
-  return templates.map((tpl, idx) => ({
+  return shows.map((show, idx) => ({
     id: `essay-${idx + 1}`,
-    ...tpl,
-    coverUrl: spotlight[idx]?.posterUrl || spotlight[idx]?.heroUrl || tpl.coverFallback,
-    relatedAnimeId: spotlight[idx]?.id,
+    ...show,
   }));
 }
 
+/** Other user accounts suggested on the profile (in-app profiles, not external AniList tabs). */
 export function buildSimilarTasteItems(_pool: AnimeEntry[]): SimilarTasteItem[] {
+  void _pool;
   return [
-    {
-      id: 'user-anilist',
-      name: 'AniList',
-      subtitle: 'Official · AniList',
-      profileUrl: 'https://anilist.co/user/AniList/',
-      provider: 'anilist',
-      avatarUrl: 'https://anilist.co/img/icons/android-chrome-512x512.png',
-    },
     {
       id: 'user-sono',
       name: 'Sono',
       subtitle: 'AniList community',
-      profileUrl: 'https://anilist.co/user/Sono/',
+      profileUrl: '/u/Sono',
       provider: 'anilist',
     },
     {
       id: 'user-josh',
       name: 'Josh',
       subtitle: 'AniList community',
-      profileUrl: 'https://anilist.co/user/Josh/',
+      profileUrl: '/u/Josh',
       provider: 'anilist',
     },
     {
       id: 'user-red',
       name: 'Red',
       subtitle: 'AniList community',
-      profileUrl: 'https://anilist.co/user/Red/',
+      profileUrl: '/u/Red',
       provider: 'anilist',
     },
     {
       id: 'user-yuki',
       name: 'Yuki',
       subtitle: 'AniList community',
-      profileUrl: 'https://anilist.co/user/Yuki/',
+      profileUrl: '/u/Yuki',
       provider: 'anilist',
     },
     {
       id: 'user-kai',
       name: 'Kai',
       subtitle: 'AniList community',
-      profileUrl: 'https://anilist.co/user/Kai/',
+      profileUrl: '/u/Kai',
       provider: 'anilist',
     },
     {
       id: 'user-aria',
       name: 'Aria',
       subtitle: 'AniList community',
-      profileUrl: 'https://anilist.co/user/Aria/',
+      profileUrl: '/u/Aria',
       provider: 'anilist',
     },
     {
       id: 'user-nova',
       name: 'Nova',
       subtitle: 'AniList community',
-      profileUrl: 'https://anilist.co/user/Nova/',
+      profileUrl: '/u/Nova',
+      provider: 'anilist',
+    },
+    {
+      id: 'user-ren',
+      name: 'Ren',
+      subtitle: 'AniList community',
+      profileUrl: '/u/Ren',
       provider: 'anilist',
     },
   ];
 }
 
+/** Fetch live AniList avatars / stats for community account chips. */
 export async function hydrateCommunityUsers(
   users: SimilarTasteItem[],
   signal?: AbortSignal
@@ -194,7 +209,8 @@ export async function hydrateCommunityUsers(
           name: u.name,
           avatarUrl: u.avatar?.large || u.avatar?.medium || user.avatarUrl,
           subtitle: parts.length ? parts.join(' · ') : user.subtitle,
-          profileUrl: `https://anilist.co/user/${encodeURIComponent(u.name)}/`,
+          // Keep in-app profile route
+          profileUrl: `/u/${encodeURIComponent(u.name)}`,
         };
       } catch {
         return user;
