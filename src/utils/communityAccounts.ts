@@ -3,8 +3,7 @@ import type { SimilarTasteItem, VideoEssayItem } from './profileData';
 
 /**
  * Podcast / essay cards for Profile.
- * Descriptions and artwork are taken from Apple Podcasts / show feeds (and YouTube channels).
- * Do not replace covers with anime posters.
+ * Descriptions + artwork come from Apple Podcasts / YouTube channel pages.
  */
 export function buildVideoEssays(_pool: AnimeEntry[]): VideoEssayItem[] {
   void _pool;
@@ -60,26 +59,38 @@ export function buildVideoEssays(_pool: AnimeEntry[]): VideoEssayItem[] {
     {
       episodeBadge: 'YT',
       showName: "Mother's Basement",
-      title: 'Openings, endings & industry essays',
+      title: 'Anime & pop culture analysis',
       description:
-        'Video essays on anime openings and endings, seasonal production, and the industry side of Japanese animation — from deep dives to weekly seasonal coverage.',
+        "Geoff Thew makes a living analyzing anime and other pop culture from the comfort of his mother's basement — openings, endings, seasonal breakdowns, and industry essays.",
       duration: 'YouTube',
-      url: 'https://www.youtube.com/@MothersBasementOfficial',
+      url: 'https://www.youtube.com/@MothersBasement',
       platform: 'YouTube',
-      // Official channel-style cover (Apple-adjacent / public show art substitute)
       coverUrl:
-        'https://yt3.googleusercontent.com/ytc/AIdro_kMothersBasementPlaceholder',
+        'https://yt3.googleusercontent.com/ytc/AIdro_mf9reSjYm5GJHCk_cfF6KUHlw978Qt1aKVnp0eMCScaA4=s900-c-k-c0x00ffffff-no-rj',
     },
     {
       episodeBadge: 'YT',
       showName: 'Gigguk',
-      title: 'Season recaps & anime comedy essays',
+      title: 'Anime comedy essays & season recaps',
       description:
-        'Comedy-driven anime video essays and seasonal roundups covering the shows everyone is talking about — from hype seasons to all-time classics.',
+        'Just a guy who likes to talk about Anime and has been doing it for way too long — comedy-driven essays and seasonal roundups.',
       duration: 'YouTube',
       url: 'https://www.youtube.com/@Gigguk',
       platform: 'YouTube',
-      coverUrl: 'https://yt3.googleusercontent.com/ytc/AIdro_kGiggukPlaceholder',
+      coverUrl:
+        'https://yt3.googleusercontent.com/ex06TVdD67trgeP-PKsnz48deASh64ktURCTVJ1i4eIq_U4Px0c0ATNRxCSyiV9jJEyWdH6gtw=s900-c-k-c0x00ffffff-no-rj',
+    },
+    {
+      episodeBadge: 'YT',
+      showName: 'Glass Reflection',
+      title: 'Anime reviews and shorts',
+      description:
+        'A series of Anime reviews and shorts placed on the internet for your enjoyment — thoughtful long-form analysis of direction, theme, and adaptation craft.',
+      duration: 'YouTube',
+      url: 'https://www.youtube.com/@GlassReflection',
+      platform: 'YouTube',
+      coverUrl:
+        'https://yt3.googleusercontent.com/ytc/AIdro_nbw5H-NYzcnJsvLVzPb-NaZhCHeQroNSla7U79iLb7jCw=s900-c-k-c0x00ffffff-no-rj',
     },
   ];
 
@@ -89,70 +100,21 @@ export function buildVideoEssays(_pool: AnimeEntry[]): VideoEssayItem[] {
   }));
 }
 
-/** Other user accounts suggested on the profile (in-app profiles, not external AniList tabs). */
+/** In-app account chips — routes to /u/:username (same Profile UI). */
 export function buildSimilarTasteItems(_pool: AnimeEntry[]): SimilarTasteItem[] {
   void _pool;
   return [
-    {
-      id: 'user-sono',
-      name: 'Sono',
-      subtitle: 'AniList community',
-      profileUrl: '/u/Sono',
-      provider: 'anilist',
-    },
-    {
-      id: 'user-josh',
-      name: 'Josh',
-      subtitle: 'AniList community',
-      profileUrl: '/u/Josh',
-      provider: 'anilist',
-    },
-    {
-      id: 'user-red',
-      name: 'Red',
-      subtitle: 'AniList community',
-      profileUrl: '/u/Red',
-      provider: 'anilist',
-    },
-    {
-      id: 'user-yuki',
-      name: 'Yuki',
-      subtitle: 'AniList community',
-      profileUrl: '/u/Yuki',
-      provider: 'anilist',
-    },
-    {
-      id: 'user-kai',
-      name: 'Kai',
-      subtitle: 'AniList community',
-      profileUrl: '/u/Kai',
-      provider: 'anilist',
-    },
-    {
-      id: 'user-aria',
-      name: 'Aria',
-      subtitle: 'AniList community',
-      profileUrl: '/u/Aria',
-      provider: 'anilist',
-    },
-    {
-      id: 'user-nova',
-      name: 'Nova',
-      subtitle: 'AniList community',
-      profileUrl: '/u/Nova',
-      provider: 'anilist',
-    },
-    {
-      id: 'user-ren',
-      name: 'Ren',
-      subtitle: 'AniList community',
-      profileUrl: '/u/Ren',
-      provider: 'anilist',
-    },
+    { id: 'user-sono', name: 'Sono', subtitle: 'AniList community', profileUrl: '/u/Sono', provider: 'anilist' },
+    { id: 'user-josh', name: 'Josh', subtitle: 'AniList community', profileUrl: '/u/Josh', provider: 'anilist' },
+    { id: 'user-red', name: 'Red', subtitle: 'AniList community', profileUrl: '/u/Red', provider: 'anilist' },
+    { id: 'user-yuki', name: 'Yuki', subtitle: 'AniList community', profileUrl: '/u/Yuki', provider: 'anilist' },
+    { id: 'user-kai', name: 'Kai', subtitle: 'AniList community', profileUrl: '/u/Kai', provider: 'anilist' },
+    { id: 'user-aria', name: 'Aria', subtitle: 'AniList community', profileUrl: '/u/Aria', provider: 'anilist' },
+    { id: 'user-nova', name: 'Nova', subtitle: 'AniList community', profileUrl: '/u/Nova', provider: 'anilist' },
+    { id: 'user-ren', name: 'Ren', subtitle: 'AniList community', profileUrl: '/u/Ren', provider: 'anilist' },
   ];
 }
 
-/** Fetch live AniList avatars / stats for community account chips. */
 export async function hydrateCommunityUsers(
   users: SimilarTasteItem[],
   signal?: AbortSignal
@@ -209,7 +171,6 @@ export async function hydrateCommunityUsers(
           name: u.name,
           avatarUrl: u.avatar?.large || u.avatar?.medium || user.avatarUrl,
           subtitle: parts.length ? parts.join(' · ') : user.subtitle,
-          // Keep in-app profile route
           profileUrl: `/u/${encodeURIComponent(u.name)}`,
         };
       } catch {
