@@ -115,6 +115,93 @@ export function buildSimilarTasteItems(_pool: AnimeEntry[]): SimilarTasteItem[] 
   ];
 }
 
+
+/** Live active AniList users from recent list activity (global feed). */
+export async function fetchActiveAniListUsers(
+  limit: number = 32,
+  signal?: AbortSignal
+): Promise<SimilarTasteItem[]> {
+  const query = `
+    query ($page: Int, $perPage: Int) {
+      Page(page: $page, perPage: $perPage) {
+        activities(type: ANIME_LIST, sort: ID_DESC) {
+          ... on ListActivity {
+            user {
+              id
+              name
+              avatar { large medium }
+              bannerImage
+              statistics {
+                anime {
+                  count
+                  meanScore
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  try {
+    const res = await fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Client-Name': 'Anikura',
+      },
+      body: JSON.stringify({
+        query,
+        variables: { page: 1, perPage: Math.min(Math.max(limit * 3, 30), 50) },
+      }),
+      signal,
+    });
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      data?: {
+        Page?: {
+          activities?: Array<{
+            user?: {
+              id?: number;
+              name?: string;
+              avatar?: { large?: string; medium?: string };
+              bannerImage?: string | null;
+              statistics?: { anime?: { count?: number; meanScore?: number } };
+            } | null;
+          } | null> | null;
+        } | null;
+      };
+    };
+
+    const seen = new Set<string>();
+    const out: SimilarTasteItem[] = [];
+    for (const act of json.data?.Page?.activities ?? []) {
+      const u = act?.user;
+      if (!u?.name || seen.has(u.name.toLowerCase())) continue;
+      seen.add(u.name.toLowerCase());
+      const count = u.statistics?.anime?.count;
+      const mean = u.statistics?.anime?.meanScore;
+      const parts: string[] = [];
+      if (typeof count === 'number') parts.push(`${count} anime`);
+      if (typeof mean === 'number' && mean > 0) parts.push(`★ ${Math.round(mean)}`);
+      out.push({
+        id: `al-${u.id ?? u.name}`,
+        name: u.name,
+        subtitle: parts.length ? parts.join(' · ') : 'Active on AniList',
+        avatarUrl: u.avatar?.large || u.avatar?.medium,
+        profileUrl: `/u/${encodeURIComponent(u.name)}`,
+        provider: 'anilist',
+      });
+      if (out.length >= limit) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export async function hydrateCommunityUsers(
   users: SimilarTasteItem[],
   signal?: AbortSignal

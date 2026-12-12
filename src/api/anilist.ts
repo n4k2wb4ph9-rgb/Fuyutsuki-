@@ -182,6 +182,7 @@ async function runAniListQuery<T>(
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      'X-Client-Name': 'Anikura',
     },
     body: JSON.stringify({ query, variables }),
     signal,
@@ -474,6 +475,30 @@ export async function fetchSequelChain(
 }
 
 // Shared AniList media query for catalog endpoints.
+
+/** Lean trending query — no relations (avoids complexity timeouts / empty heroes). */
+const TRENDING_LEAN_QUERY = `
+  query ($page: Int, $perPage: Int, $sort: [MediaSort]) {
+    Page(page: $page, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, sort: $sort) {
+        id
+        idMal
+        format
+        averageScore
+        title { romaji english native }
+        coverImage { extraLarge large color }
+        bannerImage
+        description(asHtml: false)
+        genres
+        episodes
+        duration
+        seasonYear
+        studios(isMain: true) { nodes { name } }
+      }
+    }
+  }
+`;
+
 const LIST_QUERY = `
   query ($page: Int, $perPage: Int, $sort: [MediaSort], $search: String, $genre: String, $format: MediaFormat, $status: MediaStatus) {
     Page(page: $page, perPage: $perPage) {
@@ -529,7 +554,34 @@ export async function fetchTrendingAnime(
   perPage: number = 20,
   signal?: AbortSignal
 ): Promise<AnimeEntry[]> {
-  return fetchList({ page: 1, perPage, sort: ['TRENDING_DESC'] }, signal);
+  const pageSize = Math.min(Math.max(perPage, 1), 50);
+  const attempt = async (sort: string[]) => {
+    const data = await runAniListQuery<{ Page: { media: AniListMedia[] } }>(
+      TRENDING_LEAN_QUERY,
+      { page: 1, perPage: pageSize, sort },
+      signal
+    );
+    return (data.Page?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i));
+  };
+
+  try {
+    const trending = await attempt(['TRENDING_DESC']);
+    if (trending.length > 0) return trending;
+  } catch {
+    /* fall through */
+  }
+  try {
+    const popular = await attempt(['POPULARITY_DESC']);
+    if (popular.length > 0) return popular;
+  } catch {
+    /* fall through */
+  }
+  // Last resort: heavier LIST_QUERY path
+  try {
+    return await fetchList({ page: 1, perPage: pageSize, sort: ['SCORE_DESC'] }, signal);
+  } catch {
+    return [];
+  }
 }
 
 export async function fetchHeroTrendingAnime(

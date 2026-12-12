@@ -49,6 +49,7 @@ import {
   buildSimilarTasteItems,
   buildVideoEssays,
   hydrateCommunityUsers,
+  fetchActiveAniListUsers,
 } from '../utils/communityAccounts';
 import {
   BANNER_PRESETS,
@@ -532,11 +533,20 @@ export function Profile() {
   useEffect(() => {
     setCommunityUsers(similarTastesBase);
     const controller = new AbortController();
-    hydrateCommunityUsers(similarTastesBase, controller.signal)
-      .then((rows) => {
-        if (!controller.signal.aborted) setCommunityUsers(rows);
-      })
-      .catch(() => {});
+    (async () => {
+      try {
+        const live = await fetchActiveAniListUsers(40, controller.signal);
+        if (controller.signal.aborted) return;
+        if (live.length > 0) {
+          setCommunityUsers(live);
+          return;
+        }
+        const hydrated = await hydrateCommunityUsers(similarTastesBase, controller.signal);
+        if (!controller.signal.aborted) setCommunityUsers(hydrated);
+      } catch {
+        /* keep seed */
+      }
+    })();
     return () => controller.abort();
   }, [similarTastesBase]);
   const similarTastes = communityUsers;
