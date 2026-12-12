@@ -35,6 +35,7 @@ import {
   buildProfileTrailers,
   buildSimilarTasteItems,
   buildVideoEssays,
+  hydrateCommunityUsers,
   computeProfileStats,
   fetchAniListPublicProfile,
   fetchKitsuPublicProfile,
@@ -487,10 +488,22 @@ export function Profile() {
   }, [trackedEntries, catalogMap, combinedPool]);
 
   const videoEssays = useMemo(() => buildVideoEssays(combinedPool), [combinedPool]);
-  const similarTastes = useMemo(
+  const similarTastesBase = useMemo(
     () => buildSimilarTasteItems(combinedPool.slice(2)),
     [combinedPool]
   );
+  const [communityUsers, setCommunityUsers] = useState(similarTastesBase);
+  useEffect(() => {
+    setCommunityUsers(similarTastesBase);
+    const controller = new AbortController();
+    hydrateCommunityUsers(similarTastesBase, controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted) setCommunityUsers(rows);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [similarTastesBase]);
+  const similarTastes = communityUsers;
 
   const connectedProviders = (Object.keys(linkedAccounts) as TrackerProvider[]).filter(
     (p) => Boolean(linkedAccounts[p]?.username || linkedAccounts[p]?.token)
@@ -1551,12 +1564,16 @@ export function Profile() {
                             type="button"
                             onClick={() => {
                               setOpenRowMenuId(null);
-                              setActiveEssay(essay);
+                              if (essay.url) {
+                                window.open(essay.url, '_blank', 'noopener,noreferrer');
+                              } else {
+                                setActiveEssay(essay);
+                              }
                             }}
                             className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
                           >
                             <Play className="h-3.5 w-3.5" />
-                            <span>Open Summary</span>
+                            <span>{essay.url ? 'Open Podcast' : 'Open Summary'}</span>
                           </button>
                           {essay.relatedAnimeId && (
                             <button
@@ -1589,7 +1606,7 @@ export function Profile() {
               id="profile-similar-heading"
               className="group inline-flex items-center gap-1 text-2xl font-extrabold tracking-tight text-white hover:text-sky-200"
             >
-              <span>Similar Tastes</span>
+              <span>Accounts</span>
               <ChevronRight
                 className="h-5 w-5 stroke-[2.5] text-white/55 transition-transform group-hover:translate-x-0.5"
                 aria-hidden="true"
@@ -1604,20 +1621,31 @@ export function Profile() {
                 whileTap={{ scale: 0.96 }}
                 className="w-[116px] shrink-0 text-center sm:w-[132px]"
               >
-                <Link to={`/anime/${item.animeId}`} className="group block">
+                <a
+                  href={item.profileUrl || (item.animeId ? `/anime/${item.animeId}` : '#')}
+                  target={item.profileUrl ? '_blank' : undefined}
+                  rel={item.profileUrl ? 'noopener noreferrer' : undefined}
+                  className="group block"
+                >
                   <div className="mx-auto h-28 w-28 overflow-hidden rounded-full bg-black/45 shadow-lg ring-1 ring-white/15 sm:h-32 sm:w-32">
-                    <ArtworkDisplay
-                      imageUrl={item.avatarUrl}
-                      alt={item.name}
-                      variant="poster"
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
+                    {item.avatarUrl ? (
+                      <ArtworkDisplay
+                        imageUrl={item.avatarUrl}
+                        alt={item.name}
+                        variant="poster"
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0A84FF]/70 to-[#1C1C1E] text-2xl font-black text-white">
+                        {(item.name || '?').slice(0, 1).toUpperCase()}
+                      </div>
+                    )}
                   </div>
                   <p className="mt-2 truncate text-xs font-bold text-white">
                     {item.name}
                   </p>
                   <p className="truncate text-[11px] text-white/60">{item.subtitle}</p>
-                </Link>
+                </a>
               </motion.div>
             ))}
           </div>
@@ -1998,6 +2026,19 @@ export function Profile() {
               <p className="mt-3 text-sm leading-relaxed text-white/75">
                 {activeEssay.description}
               </p>
+              {activeEssay.url && (
+                <a
+                  href={activeEssay.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#0A84FF] px-4 text-sm font-bold text-white"
+                >
+                  <Play className="h-4 w-4" />
+                  {activeEssay.platform
+                    ? `Open on ${activeEssay.platform}`
+                    : 'Open Podcast / Essay'}
+                </a>
+              )}
               {activeEssay.relatedAnimeId && (
                 <div className="mt-5 flex justify-end">
                   <button
