@@ -619,31 +619,24 @@ export async function searchAnime(
     }
   };
 
-  // Primary SEARCH_MATCH pass for each variant (first page)
-  for (const variant of variants) {
-    if (signal?.aborted) break;
-    try {
-      const page1 = await fetchSearchList(
-        { page: 1, perPage: pageSize, sort: ['SEARCH_MATCH'], search: variant },
-        signal
-      );
-      pushAll(page1);
-      if (page1.length >= pageSize) {
-        try {
-          const page2 = await fetchSearchList(
-            { page: 2, perPage: 25, sort: ['SEARCH_MATCH'], search: variant },
-            signal
-          );
-          pushAll(page2);
-        } catch {
-          /* ignore page-2 failures */
-        }
-      }
-    } catch {
-      /* try next variant */
-    }
-    // Enough hits already
-    if (merged.length >= 12) break;
+  // Start with the exact query; only request alternate spellings when it
+  // produces too few matches to avoid extra round trips on normal searches.
+  const primaryResults = await fetchSearchList(
+    { page: 1, perPage: pageSize, sort: ['SEARCH_MATCH'], search: variants[0] },
+    signal
+  ).catch(() => [] as AnimeEntry[]);
+  pushAll(primaryResults);
+
+  if (merged.length < 5 && variants.length > 1 && !signal?.aborted) {
+    const variantResults = await Promise.all(
+      variants.slice(1).map((variant) =>
+        fetchSearchList(
+          { page: 1, perPage: pageSize, sort: ['SEARCH_MATCH'], search: variant },
+          signal
+        ).catch(() => [] as AnimeEntry[])
+      )
+    );
+    for (const items of variantResults) pushAll(items);
   }
 
   // Popularity fallback when still thin

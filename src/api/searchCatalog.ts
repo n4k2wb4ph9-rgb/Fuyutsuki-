@@ -16,6 +16,67 @@ const THEMES: ArtTheme[] = [
   { from: '#120A1A', via: '#2A154A', to: '#000000', accent: '#BF5AF2', motif: 'prism' },
 ];
 
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+export function searchLocalAnime(
+  entries: AnimeEntry[],
+  query: string,
+  limit = 50
+): AnimeEntry[] {
+  const cleanQuery = query.trim();
+  if (!cleanQuery || limit <= 0) return [];
+
+  const normalizedQuery = normalizeSearchText(cleanQuery);
+  if (!normalizedQuery) return [];
+  const matches = new Map<string, { entry: AnimeEntry; rank: number }>();
+  for (const entry of entries) {
+    if (!entry?.id || !entry.title) continue;
+    const titles = [entry.title, entry.nativeTitle || ''];
+    const normalizedTitles = titles.map(normalizeSearchText).filter(Boolean);
+    const titleMatch = normalizedTitles.some((title) => title.includes(normalizedQuery));
+    const titlePrefix = normalizedTitles.some((title) => title.startsWith(normalizedQuery));
+    const metadata = normalizeSearchText(
+      [entry.genre, ...(entry.genres || []), entry.studio].filter(Boolean).join(' ')
+    );
+    if (!titleMatch && !metadata.includes(normalizedQuery)) continue;
+
+    const rank = titlePrefix ? 0 : titleMatch ? 1 : 2;
+    const existing = matches.get(entry.id);
+    if (!existing || rank < existing.rank) matches.set(entry.id, { entry, rank });
+  }
+
+  return Array.from(matches.values())
+    .sort((a, b) => a.rank - b.rank || a.entry.title.localeCompare(b.entry.title))
+    .slice(0, limit)
+    .map(({ entry }) => entry);
+}
+
+export function mergeAnimeSearchResults(
+  ...collections: AnimeEntry[][]
+): AnimeEntry[] {
+  const ids = new Set<string>();
+  const titles = new Set<string>();
+  const merged: AnimeEntry[] = [];
+
+  for (const collection of collections) {
+    for (const entry of collection) {
+      if (!entry?.id || !entry.title || ids.has(entry.id)) continue;
+      const title = normalizeSearchText(entry.title);
+      if (title && titles.has(title)) continue;
+      ids.add(entry.id);
+      if (title) titles.add(title);
+      merged.push(entry);
+    }
+  }
+  return merged;
+}
+
 function themeAt(i: number): ArtTheme {
   return THEMES[i % THEMES.length];
 }
@@ -288,15 +349,23 @@ function normalizeTitleKey(title: string): string {
 export async function searchAnimeEverywhere(
   query: string,
   perPage: number = 50,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onPrimaryResults?: (entries: AnimeEntry[]) => void
 ): Promise<AnimeEntry[]> {
   const clean = query.trim().replace(/\s+/g, ' ');
   if (!clean || clean.length < 2) return [];
 
-  const [anilist, jikan, kitsu] = await Promise.all([
-    searchAniListOnly(clean, perPage, signal).catch(() => [] as AnimeEntry[]),
-    searchJikan(clean, 25, signal),
-    searchKitsu(clean, 20, signal),
+  const anilistPromise = searchAniListOnly(clean, perPage, signal).catch(
+    () => [] as AnimeEntry[]
+  );
+  const jikanPromise = searchJikan(clean, 25, signal);
+  const kitsuPromise = searchKitsu(clean, 20, signal);
+
+  const anilist = await anilistPromise;
+  if (!signal?.aborted) onPrimaryResults?.(anilist);
+  const [jikan, kitsu] = await Promise.all([
+    jikanPromise,
+    kitsuPromise,
   ]);
 
   const byId = new Map<string, AnimeEntry>();
