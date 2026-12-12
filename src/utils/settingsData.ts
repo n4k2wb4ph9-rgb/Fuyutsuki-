@@ -8,6 +8,7 @@ export type SettingsTab =
   | 'preferences';
 
 export type ThemePreference = 'dark' | 'light' | 'system';
+export type ProfileNameFontId = 'sans' | 'serif' | 'mono' | 'rounded' | 'casual' | 'condensed' | 'impact';
 export type SoundVolumeMode = 'normal' | 'quiet' | 'off';
 export type ProfileVisibility = 'public' | 'private';
 export type StreamServerPreference =
@@ -85,6 +86,7 @@ export interface KeyboardShortcutsMap {
 
 export interface AppSettingsState {
   theme: ThemePreference;
+  profileNameFont: ProfileNameFontId;
   compactCards: boolean;
   fullPageAmbientColors: boolean;
   soundEffects: boolean;
@@ -173,6 +175,7 @@ export const DEFAULT_KEYBOARD_SHORTCUTS: KeyboardShortcutsMap = {
 
 export const DEFAULT_APP_SETTINGS: AppSettingsState = {
   theme: 'dark',
+  profileNameFont: 'sans',
   compactCards: false,
   fullPageAmbientColors: false,
   soundEffects: true,

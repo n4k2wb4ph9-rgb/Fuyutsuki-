@@ -3,6 +3,8 @@ import { useAppState } from '../../context/AppStateContext';
 import {
   ACCENT_COLOR_SWATCHES,
   PALETTE_PRESETS,
+  SUBTITLE_FONTS,
+  type ProfileNameFontId,
   type SoundVolumeMode,
   type ThemePreference,
 } from '../../utils/settingsData';
@@ -44,6 +46,20 @@ export function AppearanceTab() {
                   : `Switched to ${theme === 'dark' ? 'Dark' : 'Light'} theme`
               );
             }}
+          />
+        </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection title="Profile">
+        <SettingsRow
+          label="Profile name font"
+          description="Choose the typeface used for your name on your profile page."
+        >
+          <SettingsSelect<ProfileNameFontId>
+            label="Profile name font"
+            value={settings.profileNameFont}
+            options={SUBTITLE_FONTS.map(({ id, name }) => ({ value: id, label: name }))}
+            onChange={(profileNameFont) => updateSettings({ profileNameFont })}
           />
         </SettingsRow>
       </SettingsSection>

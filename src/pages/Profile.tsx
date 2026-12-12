@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { getInitials } from '../utils/libraryData';
+import { SUBTITLE_FONTS } from '../utils/settingsData';
 import { useAppState } from '../context/AppStateContext';
 import { browseAniListAnime, fetchAnimeMovies } from '../api/anilist';
 import type { AnimeEntry } from '../data/mockData';
@@ -101,6 +102,7 @@ export function Profile() {
     watchHistory,
     watchedEpisodes,
     userProfile,
+    settings,
     updateDisplayName,
     updateUserProfile,
     openPlayer,
@@ -784,7 +786,13 @@ export function Profile() {
           className="relative z-10 mx-auto -mt-28 flex max-w-3xl flex-col items-center px-4 text-center sm:-mt-32"
         >
           {/* Username */}
-          <h1 className="mt-2.5 max-w-full break-words text-4xl font-black uppercase tracking-tight text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.45)] sm:text-5xl md:text-6xl">
+          <h1
+            className="mt-2.5 max-w-full break-words text-4xl font-black uppercase tracking-tight text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.45)] sm:text-5xl md:text-6xl"
+            style={{
+              fontFamily:
+                SUBTITLE_FONTS.find((font) => font.id === settings.profileNameFont)?.fontFamily,
+            }}
+          >
             {displayUsername}
           </h1>
 
