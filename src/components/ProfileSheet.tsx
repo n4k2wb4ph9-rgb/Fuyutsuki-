@@ -63,7 +63,10 @@ export function ProfileSheet() {
                 <div>
                   <h2
                     className="text-lg font-bold tracking-tight"
-                    style={{ fontFamily: fontStack }}
+                    style={{
+                      fontFamily: fontStack,
+                      color: userProfile.usernameColor || undefined,
+                    }}
                   >
                     {userProfile.name}
                   </h2>

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Check, Lock } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import {
@@ -24,6 +25,106 @@ const PROFILE_NAME_FONTS = [
   { value: 'Poppins', label: 'Poppins' },
   { value: 'Nunito Sans', label: 'Nunito Sans' },
   { value: 'Playfair Display', label: 'Playfair Display' },
+  { value: 'Abril Fatface', label: 'Abril Fatface' },
+  { value: 'Alegreya', label: 'Alegreya' },
+  { value: 'Alfa Slab One', label: 'Alfa Slab One' },
+  { value: 'Amatic SC', label: 'Amatic SC' },
+  { value: 'Anton', label: 'Anton' },
+  { value: 'Archivo', label: 'Archivo' },
+  { value: 'Archivo Black', label: 'Archivo Black' },
+  { value: 'Arimo', label: 'Arimo' },
+  { value: 'Arvo', label: 'Arvo' },
+  { value: 'Asap', label: 'Asap' },
+  { value: 'Barlow', label: 'Barlow' },
+  { value: 'Barlow Condensed', label: 'Barlow Condensed' },
+  { value: 'Bebas Neue', label: 'Bebas Neue' },
+  { value: 'Bitter', label: 'Bitter' },
+  { value: 'Bodoni Moda', label: 'Bodoni Moda' },
+  { value: 'Bree Serif', label: 'Bree Serif' },
+  { value: 'Cabin', label: 'Cabin' },
+  { value: 'Cairo', label: 'Cairo' },
+  { value: 'Cardo', label: 'Cardo' },
+  { value: 'Catamaran', label: 'Catamaran' },
+  { value: 'Caveat', label: 'Caveat' },
+  { value: 'Chakra Petch', label: 'Chakra Petch' },
+  { value: 'Cinzel', label: 'Cinzel' },
+  { value: 'Comfortaa', label: 'Comfortaa' },
+  { value: 'Cormorant Garamond', label: 'Cormorant Garamond' },
+  { value: 'Crimson Text', label: 'Crimson Text' },
+  { value: 'Dancing Script', label: 'Dancing Script' },
+  { value: 'DM Mono', label: 'DM Mono' },
+  { value: 'DM Sans', label: 'DM Sans' },
+  { value: 'DM Serif Display', label: 'DM Serif Display' },
+  { value: 'Dosis', label: 'Dosis' },
+  { value: 'EB Garamond', label: 'EB Garamond' },
+  { value: 'Exo 2', label: 'Exo 2' },
+  { value: 'Figtree', label: 'Figtree' },
+  { value: 'Fira Code', label: 'Fira Code' },
+  { value: 'Fira Sans', label: 'Fira Sans' },
+  { value: 'Fjalla One', label: 'Fjalla One' },
+  { value: 'Great Vibes', label: 'Great Vibes' },
+  { value: 'Heebo', label: 'Heebo' },
+  { value: 'Hind', label: 'Hind' },
+  { value: 'IBM Plex Mono', label: 'IBM Plex Mono' },
+  { value: 'IBM Plex Sans', label: 'IBM Plex Sans' },
+  { value: 'IBM Plex Serif', label: 'IBM Plex Serif' },
+  { value: 'Inconsolata', label: 'Inconsolata' },
+  { value: 'Josefin Sans', label: 'Josefin Sans' },
+  { value: 'Jost', label: 'Jost' },
+  { value: 'Karla', label: 'Karla' },
+  { value: 'Lobster', label: 'Lobster' },
+  { value: 'Lora', label: 'Lora' },
+  { value: 'Manrope', label: 'Manrope' },
+  { value: 'Merriweather', label: 'Merriweather' },
+  { value: 'Merriweather Sans', label: 'Merriweather Sans' },
+  { value: 'M PLUS Rounded 1c', label: 'M PLUS Rounded 1c' },
+  { value: 'Mulish', label: 'Mulish' },
+  { value: 'Nanum Gothic', label: 'Nanum Gothic' },
+  { value: 'Newsreader', label: 'Newsreader' },
+  { value: 'Noto Sans', label: 'Noto Sans' },
+  { value: 'Noto Sans JP', label: 'Noto Sans JP' },
+  { value: 'Noto Serif', label: 'Noto Serif' },
+  { value: 'Nunito', label: 'Nunito' },
+  { value: 'Orbitron', label: 'Orbitron' },
+  { value: 'Oswald', label: 'Oswald' },
+  { value: 'Outfit', label: 'Outfit' },
+  { value: 'Pacifico', label: 'Pacifico' },
+  { value: 'Permanent Marker', label: 'Permanent Marker' },
+  { value: 'Philosopher', label: 'Philosopher' },
+  { value: 'Plus Jakarta Sans', label: 'Plus Jakarta Sans' },
+  { value: 'PT Sans', label: 'PT Sans' },
+  { value: 'PT Serif', label: 'PT Serif' },
+  { value: 'Quicksand', label: 'Quicksand' },
+  { value: 'Rajdhani', label: 'Rajdhani' },
+  { value: 'Raleway', label: 'Raleway' },
+  { value: 'Red Hat Display', label: 'Red Hat Display' },
+  { value: 'Righteous', label: 'Righteous' },
+  { value: 'Roboto Condensed', label: 'Roboto Condensed' },
+  { value: 'Roboto Mono', label: 'Roboto Mono' },
+  { value: 'Roboto Slab', label: 'Roboto Slab' },
+  { value: 'Rock Salt', label: 'Rock Salt' },
+  { value: 'Rubik', label: 'Rubik' },
+  { value: 'Russo One', label: 'Russo One' },
+  { value: 'Sacramento', label: 'Sacramento' },
+  { value: 'Saira Condensed', label: 'Saira Condensed' },
+  { value: 'Satisfy', label: 'Satisfy' },
+  { value: 'Signika', label: 'Signika' },
+  { value: 'Slabo 27px', label: 'Slabo 27px' },
+  { value: 'Sora', label: 'Sora' },
+  { value: 'Source Code Pro', label: 'Source Code Pro' },
+  { value: 'Source Sans 3', label: 'Source Sans 3' },
+  { value: 'Space Grotesk', label: 'Space Grotesk' },
+  { value: 'Space Mono', label: 'Space Mono' },
+  { value: 'Spectral', label: 'Spectral' },
+  { value: 'Teko', label: 'Teko' },
+  { value: 'Titillium Web', label: 'Titillium Web' },
+  { value: 'Ubuntu', label: 'Ubuntu' },
+  { value: 'Ubuntu Mono', label: 'Ubuntu Mono' },
+  { value: 'Urbanist', label: 'Urbanist' },
+  { value: 'Varela Round', label: 'Varela Round' },
+  { value: 'Work Sans', label: 'Work Sans' },
+  { value: 'Yanone Kaffeesatz', label: 'Yanone Kaffeesatz' },
+  { value: 'Zilla Slab', label: 'Zilla Slab' },
 ];
 
 export function AppearanceTab() {
@@ -36,6 +137,12 @@ export function AppearanceTab() {
     showToast,
   } = useAppState();
   const { fontStack } = useUsernameFont(userProfile.usernameFont);
+  const [customFontName, setCustomFontName] = useState(
+    userProfile.usernameFont || ''
+  );
+  const [isCustomFontEditorOpen, setCustomFontEditorOpen] = useState(
+    () => !PROFILE_NAME_FONTS.some((font) => font.value === userProfile.usernameFont)
+  );
 
   return (
     <div className="space-y-6">
@@ -72,13 +179,26 @@ export function AppearanceTab() {
       <SettingsSection title="Profile">
         <SettingsRow
           label="Name font"
-          description="Choose the font used for your name on your profile."
+          description="Choose from 100+ fonts or enter any Google Fonts family name."
         >
           <SettingsSelect
             label="Profile name font"
-            value={userProfile.usernameFont || ''}
-            options={PROFILE_NAME_FONTS}
+            value={
+              PROFILE_NAME_FONTS.some((font) => font.value === userProfile.usernameFont)
+                ? userProfile.usernameFont || ''
+                : 'custom'
+            }
+            options={[
+              ...PROFILE_NAME_FONTS,
+              { value: 'custom', label: 'Custom Google Font…' },
+            ]}
             onChange={(usernameFont) => {
+              if (usernameFont === 'custom') {
+                setCustomFontName(userProfile.usernameFont || '');
+                setCustomFontEditorOpen(true);
+                return;
+              }
+              setCustomFontEditorOpen(false);
               updateUserProfile({ usernameFont });
               showToast(
                 usernameFont
@@ -88,10 +208,73 @@ export function AppearanceTab() {
             }}
           />
         </SettingsRow>
+        {isCustomFontEditorOpen && (
+          <div className="space-y-2 px-4 pb-4">
+            <label
+              htmlFor="custom-profile-name-font"
+              className="block text-xs font-medium text-gray-700 dark:text-zinc-300"
+            >
+              Google Fonts family name
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="custom-profile-name-font"
+                type="text"
+                value={customFontName}
+                onChange={(event) => setCustomFontName(event.target.value)}
+                maxLength={60}
+                placeholder="e.g. Bebas Neue"
+                className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-black/15 bg-black/5 px-3 text-sm text-gray-900 placeholder:text-gray-500 focus:border-[#0A84FF] focus:outline-none dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:placeholder:text-zinc-500"
+              />
+              <button
+                type="button"
+                disabled={
+                  !/^[\p{L}\p{N} -]+$/u.test(customFontName.trim())
+                }
+                onClick={() => {
+                  const usernameFont = customFontName.trim();
+                  updateUserProfile({ usernameFont });
+                  showToast(`Profile name font set to ${usernameFont}`);
+                }}
+                className="min-h-[40px] rounded-xl bg-gray-900 px-4 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-black"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        )}
+        <SettingsRow
+          label="Name color"
+          description="Pick any color for your profile name."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              aria-label="Profile name color"
+              value={userProfile.usernameColor || '#FFFFFF'}
+              onChange={(event) =>
+                updateUserProfile({ usernameColor: event.target.value })
+              }
+              className="h-10 w-12 cursor-pointer rounded-lg border border-black/15 bg-transparent p-1 dark:border-white/15"
+            />
+            {userProfile.usernameColor && (
+              <button
+                type="button"
+                onClick={() => updateUserProfile({ usernameColor: '' })}
+                className="min-h-[40px] rounded-xl border border-black/15 px-3 text-xs font-medium text-gray-800 hover:bg-black/5 dark:border-white/15 dark:text-white dark:hover:bg-white/10"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </SettingsRow>
         <div className="px-4 pb-4">
           <p
             className="rounded-xl border border-black/10 bg-black/[0.04] px-4 py-3 text-lg font-bold text-gray-900 dark:border-white/10 dark:bg-white/[0.04] dark:text-white"
-            style={{ fontFamily: fontStack }}
+            style={{
+              fontFamily: fontStack,
+              color: userProfile.usernameColor || undefined,
+            }}
           >
             Your Profile Name
           </p>

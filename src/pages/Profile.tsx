@@ -788,7 +788,10 @@ export function Profile() {
           {/* Username */}
           <h1
             className="mt-2.5 max-w-full break-words text-4xl font-black uppercase tracking-tight text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.45)] sm:text-5xl md:text-6xl"
-            style={{ fontFamily: fontStack }}
+            style={{
+              fontFamily: fontStack,
+              color: userProfile.usernameColor || undefined,
+            }}
           >
             {displayUsername}
           </h1>

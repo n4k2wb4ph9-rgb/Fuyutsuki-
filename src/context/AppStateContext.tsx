@@ -73,6 +73,7 @@ export interface UserProfileState {
   avatarUrl?: string;
   bannerUrl?: string;
   usernameFont?: string;
+  usernameColor?: string;
   about?: string;
   location?: string;
   birthday?: string;
@@ -213,6 +214,7 @@ const DEFAULT_PROFILE: UserProfileState = {
   avatarUrl: '',
   bannerUrl: 'meadow',
   usernameFont: '',
+  usernameColor: '',
   about: '',
   location: '',
   birthday: '',
@@ -288,6 +290,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           ? saved.bannerUrl
           : DEFAULT_PROFILE.bannerUrl,
       usernameFont: typeof saved?.usernameFont === 'string' ? saved.usernameFont : '',
+      usernameColor:
+        typeof saved?.usernameColor === 'string' &&
+        /^#[0-9a-fA-F]{6}$/.test(saved.usernameColor)
+          ? saved.usernameColor
+          : '',
       about: typeof saved?.about === 'string' ? saved.about : '',
       location: typeof saved?.location === 'string' ? saved.location : '',
       birthday: typeof saved?.birthday === 'string' ? saved.birthday : '',
