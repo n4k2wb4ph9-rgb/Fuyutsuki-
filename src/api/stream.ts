@@ -61,7 +61,7 @@ export const STREAM_PROVIDER_OPTIONS: Array<{
   id: StreamProviderId;
   label: string;
 }> = [
-  { id: 'auto', label: 'Auto (PenguPlay → Anikoto → Animee → AcuAnime → Torrentio)' },
+  { id: 'auto', label: 'Auto (PenguPlay → Anikoto → Animee → AcuAnime → Torrentio when configured)' },
   { id: 'anikoto', label: 'Anikoto' },
   { id: 'animee', label: 'Animee' },
   { id: 'acuanime', label: 'AcuAnime' },

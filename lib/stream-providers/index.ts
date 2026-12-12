@@ -74,10 +74,17 @@ export function getProviderStatuses() {
 
 export async function warmupProviders(): Promise<void> {
   const anikoto = new AnikotoProvider();
+  const animee = new AnimeeProvider();
   const acuanime = new AcuAnimeProvider();
   const stremio = new StremioProvider();
   const torrentio = new TorrentioProvider();
-  await Promise.allSettled([anikoto.warmup(), acuanime.warmup(), stremio.warmup(), torrentio.warmup()]);
+  await Promise.allSettled([
+    anikoto.warmup(),
+    animee.warmup(),
+    acuanime.warmup(),
+    stremio.warmup(),
+    torrentio.warmup(),
+  ]);
 }
 
 export async function runProviderDiagnostics() {
