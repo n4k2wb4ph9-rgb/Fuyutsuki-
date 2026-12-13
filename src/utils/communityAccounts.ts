@@ -232,7 +232,6 @@ export async function fetchActiveAniListUsers(
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        'X-Client-Name': 'Anikura',
       },
       body: JSON.stringify({
         query,
@@ -313,7 +312,6 @@ export async function hydrateCommunityUsers(
           headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',
-            'X-Client-Name': 'Anikura',
           },
           body: JSON.stringify({ query, variables: { name: user.name } }),
           signal,

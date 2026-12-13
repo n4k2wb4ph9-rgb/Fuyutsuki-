@@ -15,9 +15,9 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
         manifest: {
           id: '/',
-          name: 'Anikura — Apple TV Anime',
-          short_name: 'Anikura',
-          description: 'Apple TV style anime streaming and community club built with AniList and Liquid Glass.',
+          name: 'Fuyu — Anime',
+          short_name: 'Fuyu',
+          description: 'Fuyu anime streaming and community club built with AniList and Liquid Glass.',
           theme_color: '#000000',
           background_color: '#000000',
           display: 'standalone',

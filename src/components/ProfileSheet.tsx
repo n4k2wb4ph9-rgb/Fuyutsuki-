@@ -15,6 +15,8 @@ export function ProfileSheet() {
     watchedEpisodes,
     watchHistory,
     userProfile,
+    isAuthenticated,
+    requestAuth,
     openSettings,
     setAuthOpen,
     signOut,
@@ -32,6 +34,7 @@ export function ProfileSheet() {
 
   const watchedCount =
     Object.values(watchedEpisodes).filter(Boolean).length + watchHistory.length;
+  const displayName = isAuthenticated ? userProfile.name : 'Guest';
 
   return (
     <AnimatePresence>
@@ -51,29 +54,31 @@ export function ProfileSheet() {
             transition={{ duration: 0.2 }}
             role="dialog"
             aria-modal="true"
-            aria-label="Local Profile"
+            aria-label="Account Profile"
             onClick={(e) => e.stopPropagation()}
             className="profile-sheet-clear-glass w-full max-w-sm rounded-3xl p-5 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3.5">
                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-[#0A84FF] to-[#5E5CE6] text-base font-bold tracking-tight text-white">
-                  {userProfile.name.slice(0, 2).toUpperCase()}
+                  {displayName.slice(0, 2).toUpperCase()}
                 </div>
                 <div>
                   <h2
                     className="text-lg font-bold tracking-tight"
                     style={{
-                      fontFamily: fontStack,
-                      color: userProfile.usernameColor || undefined,
+                      fontFamily: isAuthenticated ? fontStack : undefined,
+                      color: isAuthenticated
+                        ? userProfile.usernameColor || undefined
+                        : undefined,
                     }}
                   >
-                    {userProfile.name}
+                    {displayName}
                   </h2>
                   <p className="text-xs text-gray-600 dark:text-gray-400">
-                    {userProfile.signedIn
+                    {isAuthenticated
                       ? `Signed in${userProfile.provider ? ` · ${userProfile.provider}` : ''}`
-                      : 'Saved locally on this device'}
+                      : 'Sign in to access your library & profile'}
                   </p>
                 </div>
               </div>
@@ -87,36 +92,42 @@ export function ProfileSheet() {
               </button>
             </div>
 
-            <div className="mt-5 grid grid-cols-3 gap-2.5">
-              <div className="profile-sheet-glass-tile rounded-2xl p-3.5">
-                <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
-                  <Layers className="h-3.5 w-3.5 text-[#0A84FF]" />
-                  <span>Library</span>
+            {isAuthenticated && (
+              <div className="mt-5 grid grid-cols-3 gap-2.5">
+                <div className="profile-sheet-glass-tile rounded-2xl p-3.5">
+                  <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
+                    <Layers className="h-3.5 w-3.5 text-[#0A84FF]" />
+                    <span>Library</span>
+                  </div>
+                  <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">{libraryIds.length}</p>
                 </div>
-                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">{libraryIds.length}</p>
-              </div>
-              <div className="profile-sheet-glass-tile rounded-2xl p-3.5">
-                <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
-                  <Heart className="h-3.5 w-3.5 text-[#FF2D55]" />
-                  <span>Favorites</span>
+                <div className="profile-sheet-glass-tile rounded-2xl p-3.5">
+                  <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
+                    <Heart className="h-3.5 w-3.5 text-[#FF2D55]" />
+                    <span>Favorites</span>
+                  </div>
+                  <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">{favoriteIds.length}</p>
                 </div>
-                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">{favoriteIds.length}</p>
-              </div>
-              <div className="profile-sheet-glass-tile rounded-2xl p-3.5">
-                <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
-                  <Tv className="h-3.5 w-3.5 text-[#0A84FF]" />
-                  <span>Watched</span>
+                <div className="profile-sheet-glass-tile rounded-2xl p-3.5">
+                  <div className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
+                    <Tv className="h-3.5 w-3.5 text-[#0A84FF]" />
+                    <span>Watched</span>
+                  </div>
+                  <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">{watchedCount}</p>
                 </div>
-                <p className="mt-1.5 text-xl font-bold tabular-nums tracking-tight">{watchedCount}</p>
               </div>
-            </div>
+            )}
 
             <div className="mt-5 flex flex-wrap gap-2.5">
               <button
                 type="button"
                 onClick={() => {
                   setProfileOpen(false);
-                  navigate('/profile');
+                  if (!isAuthenticated) {
+                    requestAuth('/profile');
+                  } else {
+                    navigate('/profile');
+                  }
                 }}
                 className="profile-sheet-glass-control flex-1 min-h-[44px] rounded-2xl px-4 py-2.5 text-xs font-bold"
               >
@@ -126,7 +137,11 @@ export function ProfileSheet() {
                 type="button"
                 onClick={() => {
                   setProfileOpen(false);
-                  navigate('/my');
+                  if (!isAuthenticated) {
+                    requestAuth('/my');
+                  } else {
+                    navigate('/my');
+                  }
                 }}
                 className="profile-sheet-glass-control min-h-[44px] rounded-2xl px-4 py-2.5 text-xs font-semibold"
               >
@@ -136,7 +151,7 @@ export function ProfileSheet() {
                 type="button"
                 onClick={() => {
                   setProfileOpen(false);
-                  openSettings('account');
+                  openSettings();
                 }}
                 aria-label="Open settings"
                 className="profile-sheet-glass-control flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl px-3.5 py-2.5 text-xs font-semibold"
@@ -146,7 +161,7 @@ export function ProfileSheet() {
             </div>
 
             <div className="mt-3">
-              {userProfile.signedIn ? (
+              {isAuthenticated ? (
                 <button
                   type="button"
                   onClick={() => signOut()}

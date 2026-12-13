@@ -48,6 +48,8 @@ export function AppSidebar() {
     openSettings,
     setProfileOpen,
     userProfile,
+    isAuthenticated,
+    requestAuth,
     settings,
     effectiveTheme,
     toggleTheme,
@@ -235,12 +237,22 @@ export function AppSidebar() {
                       type="button"
                       onClick={() => {
                         handleClose();
-                        setProfileOpen(true);
+                        if (!isAuthenticated) {
+                          requestAuth('/profile');
+                        } else {
+                          setProfileOpen(true);
+                        }
                       }}
-                      aria-label={`Open ${userProfile.name} profile`}
+                      aria-label={
+                        isAuthenticated
+                          ? `Open ${userProfile.name} profile`
+                          : 'Sign in to Fuyu'
+                      }
                       className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#0A84FF] to-[#5E5CE6] text-xs font-bold tracking-tight text-white ring-1 ring-white/25 transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                     >
-                      {userProfile.name.slice(0, 2).toUpperCase()}
+                      {isAuthenticated
+                        ? userProfile.name.slice(0, 2).toUpperCase()
+                        : 'IN'}
                     </button>
 
                     <AnimatePresence>
@@ -341,7 +353,18 @@ export function AppSidebar() {
                         <NavLink
                           key={item.to}
                           to={item.to}
-                          onClick={handleClose}
+                          onClick={(e) => {
+                            if (
+                              !isAuthenticated &&
+                              (item.to === '/my' || item.to === '/profile')
+                            ) {
+                              e.preventDefault();
+                              handleClose();
+                              requestAuth(item.to);
+                              return;
+                            }
+                            handleClose();
+                          }}
                           className={`flex min-h-[44px] items-center text-[26px] font-extrabold tracking-tight transition-transform focus-visible:outline-2 focus-visible:outline-[#0A84FF] active:scale-95 sm:text-[30px] ${
                             active ? 'text-[#0A84FF]' : 'text-white hover:text-[#0A84FF]'
                           }`}
@@ -396,7 +419,7 @@ export function AppSidebar() {
                       type="button"
                       onClick={() => {
                         handleClose();
-                        openSettings('account');
+                        openSettings();
                       }}
                       aria-label="Open settings"
                       className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold text-white transition-transform hover:bg-white/20 active:scale-95"

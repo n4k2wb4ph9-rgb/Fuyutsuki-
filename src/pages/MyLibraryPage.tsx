@@ -129,7 +129,7 @@ export function MyLibraryPage() {
       pool,
       playlists,
       watchHistory,
-      userName: aniListUserName || (userProfile.name === 'Profile' ? 'hayase' : userProfile.name),
+      userName: aniListUserName || (userProfile.name === 'Profile' ? 'Fuyu' : userProfile.name),
       limit: 12,
     });
     if (sortMode === 'title') {

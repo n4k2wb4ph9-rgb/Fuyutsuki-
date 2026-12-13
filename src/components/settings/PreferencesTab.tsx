@@ -205,7 +205,7 @@ export function PreferencesTab() {
         {canShowPwaRow && (
           <SettingsRow
             label="Install App"
-            description="Install Anikura as a standalone app on your device."
+            description="Install Fuyu as a standalone app on your device."
           >
             <PWAInstallButton />
           </SettingsRow>
@@ -250,7 +250,7 @@ export function PreferencesTab() {
       {/* Advertise */}
       <SettingsSection title="Advertise">
         <SettingsRow
-          label="Sponsor Anikura"
+          label="Sponsor Fuyu"
           description="Put your brand in front of anime fans: title sponsor, banners and pre-rolls."
         >
           <button
@@ -279,7 +279,7 @@ export function PreferencesTab() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-pink-400" />
-                <h3 className="text-base font-bold">Sponsor Anikura</h3>
+                <h3 className="text-base font-bold">Sponsor Fuyu</h3>
               </div>
               <button
                 type="button"

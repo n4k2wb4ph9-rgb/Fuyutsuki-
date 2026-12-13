@@ -134,6 +134,7 @@ export function AppearanceTab() {
   const {
     settings,
     userProfile,
+    isAuthenticated,
     updateSettings,
     updateUserProfile,
     playUiFeedbackSound,
@@ -221,6 +222,7 @@ export function AppearanceTab() {
         />
       </SettingsSection>
 
+      {isAuthenticated && (
       <SettingsSection title="Profile">
         <SettingsRow
           label="Profile ambient color"
@@ -350,6 +352,7 @@ export function AppearanceTab() {
           </p>
         </div>
       </SettingsSection>
+      )}
 
       <SettingsSection title="Artwork">
         <SettingsRangeSlider
@@ -375,6 +378,7 @@ export function AppearanceTab() {
         </SettingsRow>
       </SettingsSection>
 
+      {isAuthenticated && (
       <SettingsSection title="Profile">
         <SettingsRow
           label="Profile name font"
@@ -388,6 +392,7 @@ export function AppearanceTab() {
           />
         </SettingsRow>
       </SettingsSection>
+      )}
 
       {/* Sounds */}
       <SettingsSection title="Sounds">
@@ -510,7 +515,7 @@ export function AppearanceTab() {
       {/* Accent colour Grid */}
       <SettingsSection
         title="Accent colour"
-        footer="Your name in comments and Community, and your My Anikura stats. Separate from your site theme."
+        footer="Your name in comments and Community, and your My Fuyu stats. Separate from your site theme."
       >
         <div className="grid grid-cols-7 gap-3 p-4 sm:gap-4">
           {ACCENT_COLOR_SWATCHES.map((swatch) => {

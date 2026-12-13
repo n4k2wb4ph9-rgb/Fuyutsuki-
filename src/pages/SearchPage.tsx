@@ -7,6 +7,7 @@ import {
   X,
   MoreHorizontal,
   Delete,
+  User,
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { fetchAnimePostersByIds } from '../api/anilist';
@@ -62,6 +63,7 @@ export function SearchPage() {
     catalogMap,
     registerEntries,
     userProfile,
+    isAuthenticated,
     setProfileOpen,
     isInLibrary,
     toggleLibrary,
@@ -73,7 +75,7 @@ export function SearchPage() {
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [isListeningVoice, setIsListeningVoice] = useState(false);
   const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>(() =>
-    readRecentSearches()
+    isAuthenticated ? readRecentSearches() : []
   );
   const [liveResults, setLiveResults] = useState<{
     query: string;
@@ -84,13 +86,25 @@ export function SearchPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const attemptedPosterIdsRef = useRef<Set<string>>(new Set());
 
-  // Sync recent searches to storage whenever modified
+  // Clear or hydrate recent searches when authentication changes
   useEffect(() => {
-    writeRecentSearches(recentSearches);
-  }, [recentSearches]);
+    if (!isAuthenticated) {
+      setRecentSearches([]);
+      return;
+    }
+    setRecentSearches(readRecentSearches());
+  }, [isAuthenticated]);
 
-  // Hydrate missing posters for default or stored recent items from AniList once
+  // Sync recent searches to storage only while signed in
   useEffect(() => {
+    if (isAuthenticated) {
+      writeRecentSearches(recentSearches);
+    }
+  }, [isAuthenticated, recentSearches]);
+
+  // Hydrate missing posters for stored recent items when signed in
+  useEffect(() => {
+    if (!isAuthenticated || recentSearches.length === 0) return;
     const missingNumericIds = recentSearches
       .filter(
         (item) =>
@@ -121,7 +135,7 @@ export function SearchPage() {
       });
 
     return () => controller.abort();
-  }, [recentSearches]);
+  }, [isAuthenticated, recentSearches]);
 
   // Close row action menus on outside click or Escape; also dismiss search focus on Escape
   useEffect(() => {
@@ -241,19 +255,21 @@ export function SearchPage() {
     posterUrl?: string;
     animeEntry?: AnimeEntry;
   }) => {
-    setRecentSearches((prev) =>
-      upsertRecentSearch(prev, {
-        id: entry.id,
-        title: entry.title,
-        mediaFormat:
-          entry.mediaFormat ||
-          (entry.rawFormat?.toUpperCase() === 'MOVIE' ? 'MOVIE' : 'TV'),
-        rawFormat: entry.rawFormat,
-        releaseYear: entry.releaseYear || '2025',
-        genre: entry.genre || 'Anime',
-        posterUrl: entry.posterUrl,
-      })
-    );
+    if (isAuthenticated) {
+      setRecentSearches((prev) =>
+        upsertRecentSearch(prev, {
+          id: entry.id,
+          title: entry.title,
+          mediaFormat:
+            entry.mediaFormat ||
+            (entry.rawFormat?.toUpperCase() === 'MOVIE' ? 'MOVIE' : 'TV'),
+          rawFormat: entry.rawFormat,
+          releaseYear: entry.releaseYear || '2025',
+          genre: entry.genre || 'Anime',
+          posterUrl: entry.posterUrl,
+        })
+      );
+    }
     setShowKeyboard(false);
     setIsFocused(false);
     navigate(`/anime/${entry.id}`, {
@@ -345,10 +361,14 @@ export function SearchPage() {
           <button
             type="button"
             onClick={() => setProfileOpen(true)}
-            aria-label={`Open ${userProfile.name} profile`}
+            aria-label={isAuthenticated ? `Open ${userProfile.name} profile` : 'Sign in or open account menu'}
             className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-tr from-[#0A84FF] to-[#5E5CE6] text-xs font-bold tracking-wider text-white ring-1 ring-white/20 transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
           >
-            {userProfile.name.slice(0, 2).toUpperCase()}
+            {isAuthenticated ? (
+              userProfile.name.slice(0, 2).toUpperCase()
+            ) : (
+              <User className="h-5 w-5" aria-hidden="true" />
+            )}
           </button>
         </div>
       </div>
@@ -432,6 +452,25 @@ export function SearchPage() {
       <main className="relative z-30 mx-auto max-w-3xl px-5 pt-2 sm:px-8">
         <AnimatePresence mode="wait">
           {!hasQuery ? (
+            !isAuthenticated ? (
+              <motion.section
+                key="guest-search-empty"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                aria-label="Search Anime"
+              >
+                <div className="border-t border-white/10 py-14 text-center">
+                  <p className="text-base font-semibold text-white/80">
+                    Search anime series or movies
+                  </p>
+                  <p className="mt-1 text-sm text-[#8E8E93]">
+                    Log in to save your recent searches across sessions.
+                  </p>
+                </div>
+              </motion.section>
+            ) : (
             <motion.section
               key="recent-searched-list"
               initial={{ opacity: 0, y: 6 }}
@@ -579,6 +618,7 @@ export function SearchPage() {
                 </ul>
               )}
             </motion.section>
+            )
           ) : (
             <motion.section
               key="active-search-results"

@@ -60,6 +60,10 @@ import {
   requestBrowserLandscape,
   releaseBrowserLandscape,
 } from '../utils/playerControls';
+import {
+  clearCachedUserStorage,
+  hasAuthenticatedSession,
+} from '../utils/authFlow';
 
 interface PlayerSession {
   animeId: string;
@@ -130,6 +134,10 @@ interface AppStateContextValue {
   aniListFavorites: AnimeEntry[];
   aniListUserName: string;
   aniListSyncStatus: 'idle' | 'loading' | 'loaded' | 'error';
+  currentUser: AuthUser | null;
+  isAuthenticated: boolean;
+  isAuthChecking: boolean;
+  requestAuth: (redirectTo?: string, onAuthenticated?: () => void) => void;
   updateDisplayName: (name: string) => void;
   settings: AppSettingsState;
   effectiveTheme: 'dark' | 'light';
@@ -260,7 +268,7 @@ function mapAuthenticatedAniListEntry(
 
 const DEFAULT_PROFILE: UserProfileState = {
   name: 'Profile',
-  handle: 'anikura_member',
+  handle: 'fuyu_member',
   email: undefined,
   avatarUrl: '',
   bannerUrl: 'meadow',
@@ -298,19 +306,37 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [isLiveAniList, setIsLiveAniList] = useState<boolean>(false);
   const [catalogMap, setCatalogMap] = useState<Record<string, AnimeEntry>>(ANIME_CATALOG);
 
+  const [hasInitialToken] = useState<boolean>(() => Boolean(getStoredAuthToken()));
+  const [hasOAuthCallback] = useState<boolean>(() => {
+    try {
+      return (
+        typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search).has('auth_code')
+      );
+    } catch {
+      return false;
+    }
+  });
+
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [isAuthChecking, setIsAuthChecking] = useState<boolean>(
+    () => hasInitialToken || hasOAuthCallback
+  );
+
   const [libraryIds, setLibraryIds] = useState<string[]>(() =>
-    readStringArray(STORAGE_KEYS.library)
+    hasInitialToken ? readStringArray(STORAGE_KEYS.library) : []
   );
   const [watchStatusMap, setWatchStatusMap] = useState<Record<string, WatchStatus>>(() =>
-    readRecord<WatchStatus>(STORAGE_KEYS.watchStatus)
+    hasInitialToken ? readRecord<WatchStatus>(STORAGE_KEYS.watchStatus) : {}
   );
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() =>
-    readStringArray(STORAGE_KEYS.favorites)
+    hasInitialToken ? readStringArray(STORAGE_KEYS.favorites) : []
   );
   const [followingIds, setFollowingIds] = useState<string[]>(() =>
-    readStringArray(STORAGE_KEYS.following)
+    hasInitialToken ? readStringArray(STORAGE_KEYS.following) : []
   );
   const [watchHistory, setWatchHistory] = useState<WatchHistoryRecord[]>(() => {
+    if (!hasInitialToken) return [];
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.history);
       if (raw !== null) {
@@ -322,9 +348,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return [];
   });
   const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, boolean>>(() =>
-    readRecord<boolean>(STORAGE_KEYS.watched)
+    hasInitialToken ? readRecord<boolean>(STORAGE_KEYS.watched) : {}
   );
   const [userProfile, setUserProfile] = useState<UserProfileState>(() => {
+    if (!hasInitialToken) {
+      return { ...DEFAULT_PROFILE };
+    }
     const saved = readStorage<Partial<UserProfileState>>(STORAGE_KEYS.profile, DEFAULT_PROFILE);
     return {
       name:
@@ -393,8 +422,81 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const [activePlayer, setActivePlayer] = useState<PlayerSession | null>(null);
   const [isProfileOpen, setProfileOpen] = useState<boolean>(false);
-  const [isAuthOpen, setAuthOpen] = useState<boolean>(false);
+  const [isAuthOpen, setAuthOpenState] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const pendingAuthPathRef = useRef<string | null>(null);
+  const pendingAuthActionRef = useRef<(() => void) | null>(null);
+
+  const isAuthenticated = hasAuthenticatedSession({
+    signedIn: userProfile.signedIn,
+    hasToken: Boolean(currentUser && getStoredAuthToken()),
+    hasVerifiedUser: Boolean(currentUser),
+  });
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  isAuthenticatedRef.current = isAuthenticated;
+
+  const setAuthOpen = useCallback((open: boolean) => {
+    setAuthOpenState(open);
+    if (!open && !isAuthenticatedRef.current) {
+      pendingAuthPathRef.current = null;
+      pendingAuthActionRef.current = null;
+    }
+  }, []);
+
+  const requestAuth = useCallback(
+    (redirectTo?: string, onAuthenticated?: () => void) => {
+      pendingAuthPathRef.current = redirectTo || null;
+      pendingAuthActionRef.current = onAuthenticated || null;
+      setAuthOpenState(true);
+    },
+    []
+  );
+
+  const flushPendingAuthIntent = useCallback(() => {
+    const targetPath = pendingAuthPathRef.current;
+    const action = pendingAuthActionRef.current;
+    pendingAuthPathRef.current = null;
+    pendingAuthActionRef.current = null;
+    if (action) {
+      action();
+    } else if (targetPath) {
+      const currentFull =
+        typeof window !== 'undefined'
+          ? `${window.location.pathname}${window.location.search}`
+          : '';
+      if (targetPath !== currentFull) {
+        navigate(targetPath);
+      }
+    }
+  }, [navigate]);
+
+  const clearAllUserSessionData = useCallback(() => {
+    setStoredAuthToken(null);
+    clearCachedUserStorage();
+    setCurrentUser(null);
+    setUserProfile({ ...DEFAULT_PROFILE });
+    setLibraryIds([]);
+    setWatchStatusMap({});
+    setFavoriteIds([]);
+    setFollowingIds([]);
+    setWatchHistory([]);
+    setWatchedEpisodes({});
+    setAniListLists([]);
+    setAniListFavorites([]);
+    setAniListUserName('');
+    setAniListSyncStatus('idle');
+    setSettingsOpen(false);
+    setProfileOpen(false);
+    pendingAuthPathRef.current = null;
+    pendingAuthActionRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (!hasInitialToken && !hasOAuthCallback) {
+      clearCachedUserStorage();
+    }
+  }, [hasInitialToken, hasOAuthCallback]);
 
   const registerEntries = useCallback((entries: AnimeEntry[]) => {
     if (!entries.length) return;
@@ -450,14 +552,28 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     };
   }, [registerEntries, trendingRefreshKey]);
 
-  useEffect(() => writeStorage(STORAGE_KEYS.library, libraryIds), [libraryIds]);
-  useEffect(() => writeStorage(STORAGE_KEYS.watchStatus, watchStatusMap), [watchStatusMap]);
-  useEffect(() => writeStorage(STORAGE_KEYS.favorites, favoriteIds), [favoriteIds]);
-  useEffect(() => writeStorage(STORAGE_KEYS.following, followingIds), [followingIds]);
-  useEffect(() => writeStorage(STORAGE_KEYS.history, watchHistory), [watchHistory]);
+  useEffect(() => {
+    if (isAuthenticated) writeStorage(STORAGE_KEYS.library, libraryIds);
+  }, [isAuthenticated, libraryIds]);
+  useEffect(() => {
+    if (isAuthenticated) writeStorage(STORAGE_KEYS.watchStatus, watchStatusMap);
+  }, [isAuthenticated, watchStatusMap]);
+  useEffect(() => {
+    if (isAuthenticated) writeStorage(STORAGE_KEYS.favorites, favoriteIds);
+  }, [isAuthenticated, favoriteIds]);
+  useEffect(() => {
+    if (isAuthenticated) writeStorage(STORAGE_KEYS.following, followingIds);
+  }, [isAuthenticated, followingIds]);
+  useEffect(() => {
+    if (isAuthenticated) writeStorage(STORAGE_KEYS.history, watchHistory);
+  }, [isAuthenticated, watchHistory]);
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === STORAGE_KEYS.history) {
+        if (!isAuthenticatedRef.current) {
+          setWatchHistory([]);
+          return;
+        }
         try {
           setWatchHistory(
             e.newValue ? normalizeWatchHistoryList(JSON.parse(e.newValue)) : []
@@ -470,8 +586,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
-  useEffect(() => writeStorage(STORAGE_KEYS.watched, watchedEpisodes), [watchedEpisodes]);
-  useEffect(() => writeStorage(STORAGE_KEYS.profile, userProfile), [userProfile]);
+  useEffect(() => {
+    if (isAuthenticated) writeStorage(STORAGE_KEYS.watched, watchedEpisodes);
+  }, [isAuthenticated, watchedEpisodes]);
+  useEffect(() => {
+    if (isAuthenticated) writeStorage(STORAGE_KEYS.profile, userProfile);
+  }, [isAuthenticated, userProfile]);
   useEffect(() => {
     writeStorage(STORAGE_KEYS.settings, settings);
     const root = document.documentElement;
@@ -566,6 +686,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       opts?: { importLists?: boolean }
     ) {
       setStoredAuthToken(token);
+      setCurrentUser(user);
       let mergedProfile: UserProfileState = {
         name: user.name || user.email.split('@')[0] || 'User',
         email: user.email.includes('@oauth.local') ? undefined : user.email,
@@ -713,41 +834,58 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           clean.searchParams.delete('provider');
           clean.searchParams.delete('import_lists');
           window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
-          if (oauthCode) {
-            const exchange = await exchangeOAuthCode(oauthCode);
-            if (!exchange.ok) {
-              showToast('Sign-in failed. Try again.');
-              return;
+          const exchange = await exchangeOAuthCode(oauthCode);
+          if (!exchange.ok) {
+            if (!cancelled) {
+              clearAllUserSessionData();
+              setIsAuthChecking(false);
             }
-            oauthToken = exchange.token;
+            showToast('Sign-in failed. Try again.');
+            return;
           }
+          oauthToken = exchange.token;
           const user = await fetchAuthMe(oauthToken);
           if (cancelled) return;
           if (user && oauthToken) {
             await applyUserSession(user, oauthToken, { importLists });
+            setIsAuthChecking(false);
+            flushPendingAuthIntent();
             return;
           }
+          clearAllUserSessionData();
+          setIsAuthChecking(false);
           showToast('Sign-in failed. Try again.');
+          return;
         }
       } catch {
         // ignore
       }
 
-      const token = getStoredAuthToken();
-      if (!token) return;
-      const user = await fetchAuthMe(token);
-      if (cancelled) return;
-      if (!user) {
-        setStoredAuthToken(null);
-        return;
-      }
-      await applyUserSession(user, token);
+        const token = getStoredAuthToken();
+        if (!token) {
+          if (!cancelled) {
+            clearAllUserSessionData();
+            setIsAuthChecking(false);
+          }
+          return;
+        }
+        const user = await fetchAuthMe(token);
+        if (cancelled) return;
+        if (!user) {
+          clearAllUserSessionData();
+          setIsAuthChecking(false);
+          return;
+        }
+        await applyUserSession(user, token);
+        if (!cancelled) {
+          setIsAuthChecking(false);
+        }
     }
     void restoreSession();
     return () => {
       cancelled = true;
     };
-  }, [showToast]);
+  }, [clearAllUserSessionData, flushPendingAuthIntent, showToast]);
 
   const catalogRef = React.useRef(catalogMap);
   catalogRef.current = catalogMap;
@@ -763,6 +901,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const toggleLibrary = useCallback(
     (animeId: string, title?: string) => {
+      if (!isAuthenticatedRef.current) {
+        showToast('Sign in to save anime to your library');
+        requestAuth();
+        return;
+      }
       setLibraryIds((prev) => {
         const exists = prev.includes(animeId);
         const next = toggleLibraryId(prev, animeId);
@@ -772,7 +915,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     },
-    [showToast]
+    [requestAuth, showToast]
   );
 
   const isInLibrary = useCallback(
@@ -782,6 +925,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const setWatchStatus = useCallback(
     (animeId: string, status: WatchStatus | null, title?: string) => {
+      if (!isAuthenticatedRef.current) {
+        showToast('Sign in to update your watch list');
+        requestAuth();
+        return;
+      }
       setWatchStatusMap((prev) => setAnimeWatchStatus(prev, animeId, status));
       if (status) {
         setLibraryIds((prev) => (prev.includes(animeId) ? prev : [animeId, ...prev]));
@@ -794,7 +942,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         showToast(title ? `Removed ${title} from status list` : 'Removed from list');
       }
     },
-    [showToast]
+    [requestAuth, showToast]
   );
 
   const getWatchStatus = useCallback(
@@ -804,6 +952,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const toggleFavorite = useCallback(
     (animeId: string, title?: string) => {
+      if (!isAuthenticatedRef.current) {
+        showToast('Sign in to save favorites');
+        requestAuth();
+        return;
+      }
       setFavoriteIds((prev) => {
         const exists = prev.includes(animeId);
         const next = toggleLibraryId(prev, animeId);
@@ -815,7 +968,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     },
-    [showToast]
+    [requestAuth, showToast]
   );
 
   const isFavorite = useCallback(
@@ -825,6 +978,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const toggleFollow = useCallback(
     (animeId: string, title?: string) => {
+      if (!isAuthenticatedRef.current) {
+        showToast('Sign in to follow series');
+        requestAuth();
+        return;
+      }
       setFollowingIds((prev) => {
         const exists = prev.includes(animeId);
         const next = toggleLibraryId(prev, animeId);
@@ -836,7 +994,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     },
-    [showToast]
+    [requestAuth, showToast]
   );
 
   const isFollowing = useCallback(
@@ -846,6 +1004,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const recordWatchHistory = useCallback(
     (entry: Omit<WatchHistoryRecord, 'watchedAt'>) => {
+      if (!isAuthenticatedRef.current) return;
       setWatchHistory((prev) => {
         const next = upsertWatchHistory(prev, { ...entry, watchedAt: Date.now() });
         writeStorage(STORAGE_KEYS.history, next);
@@ -859,7 +1018,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     (animeId: string, season: number, episodeNumber: number) => {
       setWatchHistory((prev) => {
         const next = removeWatchHistoryEntry(prev, animeId, season, episodeNumber);
-        writeStorage(STORAGE_KEYS.history, next);
+        if (isAuthenticatedRef.current) {
+          writeStorage(STORAGE_KEYS.history, next);
+        }
         return next;
       });
       showToast('Removed from Watch History');
@@ -868,13 +1029,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const clearWatchHistory = useCallback(() => {
-    writeStorage(STORAGE_KEYS.history, []);
+    if (isAuthenticatedRef.current) {
+      writeStorage(STORAGE_KEYS.history, []);
+    }
     setWatchHistory([]);
     showToast('Cleared Watch History');
   }, [showToast]);
 
   const toggleEpisodeWatched = useCallback(
     (animeId: string, season: number, episodeNumber: number) => {
+      if (!isAuthenticatedRef.current) {
+        showToast('Sign in to track watched episodes');
+        requestAuth();
+        return;
+      }
       const key = `${animeId}:s${season}:e${episodeNumber}`;
       setWatchedEpisodes((prev) => {
         const nextVal = !prev[key];
@@ -886,7 +1054,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         return { ...prev, [key]: nextVal };
       });
     },
-    [showToast]
+    [requestAuth, showToast]
   );
 
   const isEpisodeWatched = useCallback(
@@ -897,6 +1065,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const updateDisplayName = useCallback(
     (name: string) => {
+      if (!isAuthenticatedRef.current) return;
       const clean = name.trim() || DEFAULT_PROFILE.name;
       setUserProfile((prev) => {
         const next = { ...prev, name: clean };
@@ -947,10 +1116,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const applyEmailSession = useCallback(
-    (user: { name: string; email: string }, token: string) => {
+    (user: AuthUser, token: string) => {
       setStoredAuthToken(token);
+      setCurrentUser(user);
       const next: UserProfileState = {
+        ...DEFAULT_PROFILE,
         name: user.name || user.email.split('@')[0] || 'User',
+        handle: (user.name || user.email.split('@')[0] || 'fuyu_member')
+          .toLowerCase()
+          .replace(/[^a-z0-9_.-]/g, '_'),
         email: user.email,
         provider: 'email',
         signedIn: true,
@@ -958,6 +1132,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       };
       setUserProfile(next);
       writeStorage(STORAGE_KEYS.profile, next);
+      isAuthenticatedRef.current = true;
     },
     []
   );
@@ -970,8 +1145,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       }
       applyEmailSession(result.user, result.token);
       showToast('Account created — signed in');
+      flushPendingAuthIntent();
     },
-    [applyEmailSession, showToast]
+    [applyEmailSession, flushPendingAuthIntent, showToast]
   );
 
   const signInWithEmail = useCallback(
@@ -982,8 +1158,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       }
       applyEmailSession(result.user, result.token);
       showToast('Signed in');
+      flushPendingAuthIntent();
     },
-    [applyEmailSession, showToast]
+    [applyEmailSession, flushPendingAuthIntent, showToast]
   );
 
   const signInWithKitsu = useCallback(
@@ -991,9 +1168,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       const result = await apiLoginKitsu(input);
       if (!result.ok) throw new Error(result.error);
       setStoredAuthToken(result.token);
+      setCurrentUser(result.user);
       const next: UserProfileState = {
-        ...userProfile,
-        name: result.user.name || userProfile.name || 'Kitsu User',
+        ...DEFAULT_PROFILE,
+        name: result.user.name || 'Kitsu User',
+        handle: (result.user.name || 'kitsu_user')
+          .toLowerCase()
+          .replace(/[^a-z0-9_.-]/g, '_'),
         email: result.user.email.includes('@oauth.local') ? undefined : result.user.email,
         provider: 'kitsu',
         signedIn: true,
@@ -1001,6 +1182,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       };
       setUserProfile(next);
       writeStorage(STORAGE_KEYS.profile, next);
+      isAuthenticatedRef.current = true;
       const lists = await fetchProviderLists('kitsu', result.token);
       if (lists.ok) {
         setWatchStatusMap((prev) => {
@@ -1018,23 +1200,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       } else {
         showToast('Signed in with Kitsu (list import skipped)');
       }
+      flushPendingAuthIntent();
     },
-    [showToast, userProfile]
+    [flushPendingAuthIntent, showToast]
   );
 
   const signOut = useCallback(async () => {
     const token = getStoredAuthToken();
-    await logoutRemote(token);
-    setStoredAuthToken(null);
-    setAniListLists([]);
-    setAniListFavorites([]);
-    setAniListUserName('');
-    setAniListSyncStatus('idle');
-    const next: UserProfileState = { name: 'Profile', signedIn: false };
-    setUserProfile(next);
-    writeStorage(STORAGE_KEYS.profile, next);
-    showToast('Signed out');
-  }, [showToast]);
+    try {
+      await logoutRemote(token);
+    } finally {
+      clearAllUserSessionData();
+      showToast('Signed out');
+    }
+  }, [clearAllUserSessionData, showToast]);
 
 
   const playUiFeedbackSound = useCallback(() => {
@@ -1066,6 +1245,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, [settings.soundEffects, settings.soundVolume]);
 
   const updateUserProfile = useCallback((partial: Partial<UserProfileState>) => {
+    if (!isAuthenticatedRef.current) return;
     setUserProfile((prev) => {
       const next = { ...prev, ...partial };
       writeStorage(STORAGE_KEYS.profile, next);
@@ -1114,7 +1294,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, [showToast]);
 
   const clearAppCache = useCallback(() => {
-    writeStorage(STORAGE_KEYS.history, []);
+    if (isAuthenticatedRef.current) {
+      writeStorage(STORAGE_KEYS.history, []);
+    } else {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.history);
+      } catch {
+        // Ignore storage errors
+      }
+    }
     setWatchHistory([]);
     showToast('Cleared playback watch cache');
   }, [showToast]);
@@ -1126,8 +1314,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const openSettings = useCallback((tab: SettingsTab = 'account') => {
-    setSettingsTab(tab);
+  const openSettings = useCallback((tab?: SettingsTab) => {
+    const targetTab: SettingsTab =
+      tab ?? (isAuthenticatedRef.current ? 'account' : 'appearance');
+    setSettingsTab(targetTab);
     setSettingsOpen(true);
   }, []);
 
@@ -1219,6 +1409,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         aniListFavorites,
         aniListUserName,
         aniListSyncStatus,
+        currentUser,
+        isAuthenticated,
+        isAuthChecking,
+        requestAuth,
         updateDisplayName,
         settings,
         effectiveTheme,

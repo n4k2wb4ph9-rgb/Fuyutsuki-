@@ -14,6 +14,7 @@ import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { ProtectedRoute } from './components/ProtectedRoute';
 
 const LiquidGlassVideoPlayer = React.lazy(() =>
   import('./components/LiquidGlassVideoPlayer').then((module) => ({
@@ -223,25 +224,31 @@ function AnimatedRoutes() {
         <Route
           path="/my"
           element={
-            <PageTransition>
-              <MyLibraryPage />
-            </PageTransition>
+            <ProtectedRoute sectionName="saved library">
+              <PageTransition>
+                <MyLibraryPage />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
         <Route
           path="/library"
           element={
-            <PageTransition>
-              <MyLibraryPage />
-            </PageTransition>
+            <ProtectedRoute sectionName="saved library">
+              <PageTransition>
+                <MyLibraryPage />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
         <Route
           path="/library/lists"
           element={
-            <PageTransition>
-              <LibraryListsPage />
-            </PageTransition>
+            <ProtectedRoute sectionName="library lists">
+              <PageTransition>
+                <LibraryListsPage />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
         <Route
@@ -251,9 +258,11 @@ function AnimatedRoutes() {
         <Route
           path="/library/studios"
           element={
-            <PageTransition>
-              <LibraryStudiosPage />
-            </PageTransition>
+            <ProtectedRoute sectionName="library studios">
+              <PageTransition>
+                <LibraryStudiosPage />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
         <Route
@@ -263,9 +272,11 @@ function AnimatedRoutes() {
         <Route
           path="/library/series"
           element={
-            <PageTransition>
-              <LibrarySeriesPage />
-            </PageTransition>
+            <ProtectedRoute sectionName="library series">
+              <PageTransition>
+                <LibrarySeriesPage />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
         <Route
@@ -275,9 +286,11 @@ function AnimatedRoutes() {
         <Route
           path="/library/episodes"
           element={
-            <PageTransition>
-              <LibraryEpisodesPage />
-            </PageTransition>
+            <ProtectedRoute sectionName="library episodes">
+              <PageTransition>
+                <LibraryEpisodesPage />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
         <Route
@@ -287,9 +300,11 @@ function AnimatedRoutes() {
         <Route
           path="/library/downloaded"
           element={
-            <PageTransition>
-              <LibraryDownloadedPage />
-            </PageTransition>
+            <ProtectedRoute sectionName="downloaded anime">
+              <PageTransition>
+                <LibraryDownloadedPage />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
         <Route
@@ -303,42 +318,52 @@ function AnimatedRoutes() {
         <Route
           path="/profile"
           element={
-            <PageTransition>
-              <Profile />
-            </PageTransition>
+            <ProtectedRoute sectionName="profile">
+              <PageTransition>
+                <Profile />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
 
         <Route
           path="/profile/stats"
           element={
-            <PageTransition>
-              <ProfileStatsPage />
-            </PageTransition>
+            <ProtectedRoute sectionName="watch statistics">
+              <PageTransition>
+                <ProfileStatsPage />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
         <Route
           path="/profile/bio"
           element={
-            <PageTransition>
-              <ProfileBioPage />
-            </PageTransition>
+            <ProtectedRoute sectionName="profile bio">
+              <PageTransition>
+                <ProfileBioPage />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
         <Route
           path="/profile/top-anime"
           element={
-            <PageTransition>
-              <TopAnimePage />
-            </PageTransition>
+            <ProtectedRoute sectionName="top anime">
+              <PageTransition>
+                <TopAnimePage />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
         <Route
           path="/profile/playlist/:id"
           element={
-            <PageTransition>
-              <PlaylistDetailPage />
-            </PageTransition>
+            <ProtectedRoute sectionName="playlist">
+              <PageTransition>
+                <PlaylistDetailPage />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
         <Route

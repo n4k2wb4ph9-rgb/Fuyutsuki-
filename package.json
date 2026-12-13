@@ -3,12 +3,14 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "engines": { "node": ">=20.19.0" },
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "dev": "tsx server.ts",
     "test": "node --import tsx --test lib/*.test.ts lib/**/*.test.ts src/**/*.test.ts",
     "start": "tsx server.ts",
-    "prebuild": "node -e \"const fs=require('fs');const need=['src/types/anime.ts','src/data/mockData.ts'];for (const f of need){if(!fs.existsSync(f)){console.error('FATAL: missing '+f);process.exit(1)}}\"",
+    "prebuild": "node scripts/prebuild.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",

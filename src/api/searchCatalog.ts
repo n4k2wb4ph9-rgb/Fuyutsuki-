@@ -98,7 +98,6 @@ async function anilistIdFromMal(
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        'X-Client-Name': 'Anikura',
       },
       body: JSON.stringify({ query, variables: { mal: malId } }),
       signal,
