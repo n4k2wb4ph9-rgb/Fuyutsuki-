@@ -85,8 +85,9 @@ export function filterHeroBannerItems<
     posterUrl?: string | null;
   }
 >(items: T[], limit: number = 12): T[] {
+  const hasArt = (value?: string | null) => Boolean(value && value.trim());
   const withArt = items.filter(
-    (item) => Boolean(item.bannerImage || item.heroUrl || item.posterUrl)
+    (item) => hasArt(item.bannerImage) || hasArt(item.heroUrl) || hasArt(item.posterUrl)
   );
   return withArt.slice(0, Math.max(1, limit));
 }
