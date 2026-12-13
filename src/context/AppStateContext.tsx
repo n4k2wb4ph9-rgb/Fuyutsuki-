@@ -52,10 +52,16 @@ import {
   setStoredAuthToken,
   fetchAniListLists,
   fetchProviderLists,
+  type AniListListsSuccess,
   type AniListMediaSummary,
   type AniListUserList,
   type AuthUser,
 } from '../api/authClient';
+import {
+  clearAniListListsCache,
+  readAniListListsCache,
+  writeAniListListsCache,
+} from '../utils/anilistCache';
 import {
   requestBrowserLandscape,
   releaseBrowserLandscape,
@@ -474,6 +480,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const clearAllUserSessionData = useCallback(() => {
     setStoredAuthToken(null);
     clearCachedUserStorage();
+    clearAniListListsCache();
     setCurrentUser(null);
     setUserProfile({ ...DEFAULT_PROFILE });
     setLibraryIds([]);
@@ -680,6 +687,100 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       return 'email';
     }
 
+    function applyAniListListsData(result: AniListListsSuccess, fallbackUserName: string) {
+      const mappedFavorites = result.favorites
+        .map((entry, index) => mapAuthenticatedAniListEntry(entry, index))
+        .filter((entry): entry is AnimeEntry => Boolean(entry));
+      const mappedCatalog = new Map<string, AnimeEntry>(
+        mappedFavorites.map((entry) => [entry.id, entry])
+      );
+      let catalogIndex = result.favorites.length;
+      for (const list of result.lists) {
+        for (const entry of list.entries) {
+          const mapped = mapAuthenticatedAniListEntry(entry, catalogIndex++);
+          if (mapped) mappedCatalog.set(mapped.id, mapped);
+        }
+      }
+
+      setAniListLists(result.lists);
+      setAniListFavorites(mappedFavorites);
+      setAniListUserName(result.username || fallbackUserName);
+      registerEntries(Array.from(mappedCatalog.values()));
+
+      if (result.entries.length) {
+        setWatchStatusMap((prev) => {
+          const merged = { ...prev };
+          for (const entry of result.entries) {
+            const status = entry.status as WatchStatus;
+            if (
+              status === 'watching' ||
+              status === 'planToWatch' ||
+              status === 'completed' ||
+              status === 'dropped' ||
+              status === 'paused'
+            ) {
+              merged[entry.animeId] = status;
+            }
+          }
+          return merged;
+        });
+        setLibraryIds((prev) =>
+          Array.from(new Set([...prev, ...result.entries.map((entry) => entry.animeId)]))
+        );
+      }
+    }
+
+    async function refreshAniListLists(
+      token: string,
+      cacheIdentity: string,
+      fallbackUserName: string,
+      hasCachedLists: boolean,
+      showImportToast: boolean
+    ) {
+      let listResult: Awaited<ReturnType<typeof fetchAniListLists>>;
+      try {
+        listResult = await fetchAniListLists(token);
+      } catch {
+        if (cancelled || getStoredAuthToken() !== token) return;
+        setAniListSyncStatus(hasCachedLists ? 'loaded' : 'error');
+        if (showImportToast) {
+          showToast(
+            hasCachedLists
+              ? 'Signed in with AniList (showing saved lists)'
+              : 'Signed in with AniList (list import skipped)'
+          );
+        }
+        return;
+      }
+      if (cancelled || getStoredAuthToken() !== token) return;
+      if (listResult.ok) {
+        writeAniListListsCache(cacheIdentity, listResult);
+        applyAniListListsData(listResult, fallbackUserName);
+        setAniListSyncStatus('loaded');
+        if (showImportToast) {
+          showToast(
+            listResult.count
+              ? `Imported ${listResult.count} titles from AniList`
+              : 'Signed in with AniList'
+          );
+        }
+        return;
+      }
+
+      setAniListSyncStatus(hasCachedLists ? 'loaded' : 'error');
+      if (!hasCachedLists) {
+        setAniListLists([]);
+        setAniListFavorites([]);
+      }
+      if (showImportToast) {
+        showToast(
+          hasCachedLists
+            ? 'Signed in with AniList (showing saved lists)'
+            : 'Signed in with AniList (list import skipped)'
+        );
+      }
+    }
+
     async function applyUserSession(
       user: AuthUser,
       token: string,
@@ -705,67 +806,25 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       const next = mergedProfile;
 
       if (next.provider === 'anilist') {
-        setAniListLists([]);
-        setAniListFavorites([]);
-        setAniListUserName(next.name);
-        setAniListSyncStatus('loading');
-
-        const listResult = await fetchAniListLists(token);
-        if (cancelled) return;
-        setAniListSyncStatus(listResult.ok ? 'loaded' : 'error');
-        if (listResult.ok) {
-          const mappedFavorites = listResult.favorites
-            .map((entry, index) => mapAuthenticatedAniListEntry(entry, index))
-            .filter((entry): entry is AnimeEntry => Boolean(entry));
-          const mappedCatalog = new Map<string, AnimeEntry>(
-            mappedFavorites.map((entry) => [entry.id, entry])
-          );
-          let catalogIndex = listResult.favorites.length;
-          for (const list of listResult.lists) {
-            for (const entry of list.entries) {
-              const mapped = mapAuthenticatedAniListEntry(entry, catalogIndex++);
-              if (mapped) mappedCatalog.set(mapped.id, mapped);
-            }
-          }
-
-          setAniListLists(listResult.lists);
-          setAniListFavorites(mappedFavorites);
-          setAniListUserName(listResult.username || next.name);
-          registerEntries(Array.from(mappedCatalog.values()));
-
-          if (listResult.entries.length) {
-            setWatchStatusMap((prev) => {
-              const merged = { ...prev };
-              for (const entry of listResult.entries) {
-                const status = entry.status as WatchStatus;
-                if (
-                  status === 'watching' ||
-                  status === 'planToWatch' ||
-                  status === 'completed' ||
-                  status === 'dropped' ||
-                  status === 'paused'
-                ) {
-                  merged[entry.animeId] = status;
-                }
-              }
-              return merged;
-            });
-            setLibraryIds((prev) =>
-              Array.from(new Set([...prev, ...listResult.entries.map((entry) => entry.animeId)]))
-            );
-          }
-          if (opts?.importLists) {
-            showToast(
-              listResult.count
-                ? `Imported ${listResult.count} titles from AniList`
-                : 'Signed in with AniList'
-            );
-          }
+        const cacheIdentity = user.name.trim() || user.externalId || user.id;
+        const cachedLists = readAniListListsCache(cacheIdentity);
+        if (cachedLists) {
+          applyAniListListsData(cachedLists, next.name);
         } else {
           setAniListLists([]);
           setAniListFavorites([]);
-          if (opts?.importLists) showToast('Signed in with AniList (list import skipped)');
+          setAniListUserName(next.name);
         }
+        setAniListSyncStatus('loading');
+
+        // Render the cache first; the authenticated refresh runs without blocking route display.
+        void refreshAniListLists(
+          token,
+          cacheIdentity,
+          next.name,
+          Boolean(cachedLists),
+          Boolean(opts?.importLists)
+        );
         return;
       }
 
