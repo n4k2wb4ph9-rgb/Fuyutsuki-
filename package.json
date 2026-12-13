@@ -3,12 +3,14 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "engines": { "node": ">=20.19.0" },
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "dev": "tsx server.ts",
     "test": "node --import tsx --test lib/*.test.ts lib/**/*.test.ts src/**/*.test.ts",
     "start": "tsx server.ts",
-    "prebuild": "node -e \"const fs=require('fs');const anime='src/types/anime.ts';const mock='src/data/mockData.ts';if(!fs.existsSync(anime)){console.error('FATAL: missing '+anime);process.exit(1)}fs.mkdirSync('src/data',{recursive:true});if(!fs.existsSync(mock)){fs.writeFileSync(mock,'/** Auto-restored barrel. DO NOT DELETE. */\\nexport * from \\('../types/anime\\');\\nexport { default } from \\('../types/anime\\');\\n');console.log('prebuild: restored '+mock)}\"",
+    "prebuild": "node scripts/prebuild.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
