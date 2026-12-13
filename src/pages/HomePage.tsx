@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAppState } from '../context/AppStateContext';
 import { HomeHeroSection } from '../components/HomeHeroSection';
+import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { HomeSpotlightCarousel } from '../components/HomeSpotlightCarousel';
 import {
   HomeContinueWatchingCarousel,
@@ -16,6 +17,7 @@ import {
 } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import type { AnimeEntry } from '../data/mockData';
+import { ALL_ANIME_LIST } from '../data/mockData';
 
 const HOME_GENRES = ['Comedy', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
@@ -35,6 +37,7 @@ export function HomePage() {
     isLoadingTrending,
     reloadTrending,
     registerEntries,
+    settings,
   } = useAppState();
 
   useEffect(() => {
@@ -91,9 +94,14 @@ export function HomePage() {
     return () => controller.abort();
   }, [registerEntries]);
 
-  // Curated hero deck — banners first, then heroUrl fallbacks
+  // Curated hero deck — banners first, then heroUrl fallbacks, then ALL_ANIME_LIST fallback
   const heroItems = useMemo(() => {
-    const source = heroAnime.length > 0 ? heroAnime : trendingAnime;
+    const source =
+      heroAnime.length > 0
+        ? heroAnime
+        : trendingAnime.length > 0
+        ? trendingAnime
+        : ALL_ANIME_LIST;
     const withBanner = source.filter(
       (a) => typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0
     );
@@ -103,8 +111,15 @@ export function HomePage() {
         typeof a.heroUrl === 'string' &&
         a.heroUrl.trim().length > 0
     );
-    const pool = [...withBanner, ...withHero].slice(0, 12);
-    return pool.slice(0, Math.min(7, pool.length));
+    const withPoster = source.filter(
+      (a) =>
+        !(typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0) &&
+        !(typeof a.heroUrl === 'string' && a.heroUrl.trim().length > 0) &&
+        typeof a.posterUrl === 'string' &&
+        a.posterUrl.trim().length > 0
+    );
+    const pool = [...withBanner, ...withHero, ...withPoster, ...source].slice(0, 12);
+    return pool.length > 0 ? pool.slice(0, Math.min(7, pool.length)) : ALL_ANIME_LIST.slice(0, 5);
   }, [heroAnime, trendingAnime]);
 
   const safeHeroIndex =
@@ -183,7 +198,15 @@ export function HomePage() {
   );
 
   return (
-    <div className="min-h-screen bg-black pb-16 text-white">
+    <div className="relative isolate min-h-screen bg-black pb-16 text-white">
+      <AmbientColorBackdrop
+        enabled={settings.dynamicAmbientColors}
+        imageUrl={effectiveHeroBackdropUrl}
+        fullPage={settings.fullPageAmbientColors}
+        colorHex={activeAnime?.coverColor || activeAnime?.artTheme.accent}
+        intensity={settings.ambientColorIntensity}
+        testId="home-ambient-background"
+      />
       <HomeHeroSection
         heroItems={heroItems}
         safeHeroIndex={safeHeroIndex}
@@ -199,7 +222,7 @@ export function HomePage() {
         onRetryCatalog={reloadTrending}
       />
 
-      <main className="mx-auto mt-6 max-w-7xl space-y-9 sm:mt-8 sm:space-y-11">
+      <main className="relative z-10 mx-auto mt-6 max-w-7xl space-y-9 sm:mt-8 sm:space-y-11">
         <HomeContinueWatchingCarousel />
 
         <HomeTop10Carousel items={collections.top10} />

@@ -47,7 +47,7 @@ export default defineConfig(() => {
           navigateFallbackDenylist: [/^\/api\//],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),
@@ -71,9 +71,30 @@ export default defineConfig(() => {
       },
     ],
     resolve: {
+      dedupe: [
+        'react',
+        'react-dom',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'react-router-dom',
+        'framer-motion',
+      ],
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'react-router-dom',
+        'framer-motion',
+        'lucide-react',
+        'hls.js',
+      ],
     },
     server: {
       // Permit Arena's proxied preview host while keeping the allowlist scoped to

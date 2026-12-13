@@ -202,7 +202,7 @@ describe('profileData pure helpers', () => {
     assert.equal(playlists[0].kicker, 'Essentials');
 
     const similar = buildSimilarTasteItems(SAMPLE_ANIME);
-    assert.equal(similar.length, 3);
+    assert.equal(similar.length, 8);
 
     const palette = deriveDynamicProfilePalette('#bf5af2');
     assert.equal(palette.accentHex, '#BF5AF2');

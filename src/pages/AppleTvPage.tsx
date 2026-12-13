@@ -6,10 +6,16 @@ import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { HeroTitle } from '../components/HeroTitle';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
+import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 
 export function AppleTvPage() {
-  const { trendingAnime, openPlayer, isLoadingTrending, reloadTrending } =
-    useAppState();
+  const {
+    trendingAnime,
+    openPlayer,
+    isLoadingTrending,
+    reloadTrending,
+    settings,
+  } = useAppState();
   const tvShows = trendingAnime.filter((item) => item.mediaFormat !== 'MOVIE');
   const list = tvShows.length > 0 ? tvShows : trendingAnime;
   const featured = list[0];
@@ -60,7 +66,15 @@ export function AppleTvPage() {
     featured?.posterUrl;
 
   return (
-    <div className="min-h-screen pb-16">
+    <div className="relative isolate min-h-screen pb-16 text-white">
+      <AmbientColorBackdrop
+        enabled={settings.dynamicAmbientColors}
+        imageUrl={featuredBackdropUrl}
+        fullPage={settings.fullPageAmbientColors}
+        colorHex={featured?.coverColor || featured?.artTheme?.accent}
+        intensity={settings.ambientColorIntensity}
+        testId="tv-ambient-background"
+      />
       <header className="mx-auto flex max-w-7xl items-center justify-between pt-5 pr-5 pb-4 pl-[72px] sm:pt-6 sm:pr-8 min-[1400px]:pl-8">
         <div className="flex items-center gap-2.5">
           <Tv className="h-7 w-7 text-gray-900 dark:text-white" aria-hidden="true" />

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Tv, Layers, Heart, Settings, LogIn, LogOut } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
+import { useUsernameFont } from '../utils/fontLoader';
 
 export function ProfileSheet() {
   const navigate = useNavigate();
@@ -18,6 +19,7 @@ export function ProfileSheet() {
     setAuthOpen,
     signOut,
   } = useAppState();
+  const { fontStack } = useUsernameFont(userProfile.usernameFont);
 
   useEffect(() => {
     if (!isProfileOpen) return;
@@ -59,7 +61,15 @@ export function ProfileSheet() {
                   {userProfile.name.slice(0, 2).toUpperCase()}
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold tracking-tight">{userProfile.name}</h2>
+                  <h2
+                    className="text-lg font-bold tracking-tight"
+                    style={{
+                      fontFamily: fontStack,
+                      color: userProfile.usernameColor || undefined,
+                    }}
+                  >
+                    {userProfile.name}
+                  </h2>
                   <p className="text-xs text-gray-600 dark:text-gray-400">
                     {userProfile.signedIn
                       ? `Signed in${userProfile.provider ? ` · ${userProfile.provider}` : ''}`

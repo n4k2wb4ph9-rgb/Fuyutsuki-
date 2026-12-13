@@ -289,7 +289,10 @@ export function ProfileBioPage() {
         >
           <h1
             className="break-words text-4xl font-black tracking-tight text-white sm:text-5xl"
-            style={{ fontFamily: fontStack }}
+            style={{
+              fontFamily: fontStack,
+              color: userProfile.usernameColor || undefined,
+            }}
           >
             {displayUsername}
           </h1>

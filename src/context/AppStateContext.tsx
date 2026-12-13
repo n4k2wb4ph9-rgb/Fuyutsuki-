@@ -49,11 +49,16 @@ import {
   fetchProviderLists,
   type AuthUser,
 } from '../api/authClient';
+import {
+  requestBrowserLandscape,
+  releaseBrowserLandscape,
+} from '../utils/playerControls';
 
 interface PlayerSession {
   animeId: string;
   season: number;
   episodeNumber: number;
+  resumeSeconds?: number;
 }
 
 
@@ -74,7 +79,9 @@ export interface UserProfileState {
   email?: string;
   avatarUrl?: string;
   bannerUrl?: string;
+  profileAmbientColor?: string;
   usernameFont?: string;
+  usernameColor?: string;
   about?: string;
   location?: string;
   birthday?: string;
@@ -214,7 +221,9 @@ const DEFAULT_PROFILE: UserProfileState = {
   email: undefined,
   avatarUrl: '',
   bannerUrl: 'meadow',
+  profileAmbientColor: '',
   usernameFont: '',
+  usernameColor: '',
   about: '',
   location: '',
   birthday: '',
@@ -289,7 +298,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         typeof saved?.bannerUrl === 'string' && saved.bannerUrl.trim()
           ? saved.bannerUrl
           : DEFAULT_PROFILE.bannerUrl,
+      profileAmbientColor:
+        typeof saved?.profileAmbientColor === 'string' &&
+        /^#[0-9a-fA-F]{6}$/.test(saved.profileAmbientColor)
+          ? saved.profileAmbientColor
+          : '',
       usernameFont: typeof saved?.usernameFont === 'string' ? saved.usernameFont : '',
+      usernameColor:
+        typeof saved?.usernameColor === 'string' &&
+        /^#[0-9a-fA-F]{6}$/.test(saved.usernameColor)
+          ? saved.usernameColor
+          : '',
       about: typeof saved?.about === 'string' ? saved.about : '',
       location: typeof saved?.location === 'string' ? saved.location : '',
       birthday: typeof saved?.birthday === 'string' ? saved.birthday : '',
@@ -432,6 +451,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
     // Accent + palette CSS variables for Liquid Glass surfaces
     root.style.setProperty('--anikura-accent', settings.accentColor || '#FFFFFF');
+    root.style.setProperty('--anikura-ambient-intensity', String((settings.ambientColorIntensity ?? 55) / 100));
     root.style.setProperty('--anikura-accent-rgb', hexToRgbCss(settings.accentColor || '#FFFFFF'));
     const selectedPalette = PALETTE_PRESETS.find((palette) => palette.id === settings.palette);
     root.style.setProperty('--anikura-palette-color', selectedPalette?.dotColor || settings.accentColor || '#F472B6');
@@ -1007,6 +1027,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setSettingsOpen(false);
   }, []);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (!activePlayer) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, [activePlayer]);
+
   const openPlayer = useCallback(
     (
       animeId: string,
@@ -1014,21 +1047,24 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       episodeNumber: number = 1,
       resumeSeconds?: number
     ) => {
-      const anime = catalogRef.current[animeId];
-      const timeQuery =
-        typeof resumeSeconds === 'number' &&
-        Number.isFinite(resumeSeconds) &&
-        resumeSeconds >= 1
-          ? `&t=${Math.floor(resumeSeconds)}`
-          : '';
-      navigate(`/watch/${animeId}?s=${season}&e=${episodeNumber}${timeQuery}`, {
-        state: anime ? { anime } : undefined,
+      void requestBrowserLandscape(document.documentElement);
+      setActivePlayer({
+        animeId,
+        season,
+        episodeNumber,
+        resumeSeconds:
+          typeof resumeSeconds === 'number' &&
+          Number.isFinite(resumeSeconds) &&
+          resumeSeconds >= 1
+            ? Math.floor(resumeSeconds)
+            : undefined,
       });
     },
-    [navigate]
+    []
   );
 
   const closePlayer = useCallback(() => {
+    void releaseBrowserLandscape();
     setActivePlayer(null);
   }, []);
 

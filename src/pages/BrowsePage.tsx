@@ -4,11 +4,13 @@ import { motion } from 'framer-motion';
 import { Search as SearchIcon, Mic, X } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { APPLE_TV_GENRE_CATEGORIES } from '../utils/genreData';
 
 export function BrowsePage() {
   const navigate = useNavigate();
-  const { trendingAnime, heroAnime, userProfile, setProfileOpen } = useAppState();
+  const { trendingAnime, heroAnime, userProfile, setProfileOpen, settings } =
+    useAppState();
   const [query, setQuery] = useState('');
 
   const userInitials = useMemo(() => {
@@ -72,8 +74,22 @@ export function BrowsePage() {
     }
   };
 
+  const featuredTop = trendingAnime[0] || heroAnime[0];
+  const featuredTopUrl =
+    featuredTop?.bannerImage || featuredTop?.heroUrl || featuredTop?.posterUrl;
+  const featuredTopColor =
+    featuredTop?.coverColor || featuredTop?.artTheme?.accent;
+
   return (
-    <div className="min-h-screen bg-black pb-28 text-white">
+    <div className="relative isolate min-h-screen bg-black pb-28 text-white">
+      <AmbientColorBackdrop
+        enabled={settings.dynamicAmbientColors}
+        imageUrl={featuredTopUrl}
+        fullPage={settings.fullPageAmbientColors}
+        colorHex={featuredTopColor}
+        intensity={settings.ambientColorIntensity}
+        testId="browse-ambient-background"
+      />
       {/* Sticky Top Header matching Apple TV Search/Browse (IMG_5590 1-to-1) */}
       <header className="sticky top-0 z-30 flex flex-col gap-3.5 bg-black/92 px-4 pt-4 pb-3.5 backdrop-blur-2xl sm:px-8 sm:pt-6">
         <div className="flex items-center justify-between">

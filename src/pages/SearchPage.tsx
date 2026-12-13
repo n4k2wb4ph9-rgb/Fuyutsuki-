@@ -10,7 +10,11 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { fetchAnimePostersByIds } from '../api/anilist';
-import { searchAnimeEverywhere as searchAnime } from '../api/searchCatalog';
+import {
+  mergeAnimeSearchResults,
+  searchAnimeEverywhere as searchAnime,
+  searchLocalAnime,
+} from '../api/searchCatalog';
 import type { AnimeEntry } from '../data/mockData';
 import { groupSequelsForSearch } from '../utils/searchGrouping';
 import {
@@ -71,7 +75,10 @@ export function SearchPage() {
   const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>(() =>
     readRecentSearches()
   );
-  const [liveResults, setLiveResults] = useState<AnimeEntry[] | null>(null);
+  const [liveResults, setLiveResults] = useState<{
+    query: string;
+    entries: AnimeEntry[];
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -164,9 +171,10 @@ export function SearchPage() {
       return;
     }
 
-    // Ignore 1-char noise (AniList is noisy under that)
+    // Keep local title matches available for short queries; remote search
+    // providers need at least two characters to return useful results.
     if (trimmed.length < 2) {
-      setLiveResults([]);
+      setLiveResults({ query: trimmed, entries: [] });
       setIsLoading(false);
       return;
     }
@@ -175,21 +183,26 @@ export function SearchPage() {
     setIsLoading(true);
     const timer = window.setTimeout(async () => {
       try {
-        const res = await searchAnime(trimmed, 50, controller.signal);
-        if (!controller.signal.aborted) {
-          registerEntries(res);
-          setLiveResults(res);
-        }
+        const res = await searchAnime(trimmed, 50, controller.signal, (primary) => {
+          if (controller.signal.aborted) return;
+          registerEntries(primary);
+          setLiveResults({ query: trimmed, entries: primary });
+        });
+        if (controller.signal.aborted) return;
+        registerEntries(res);
+        setLiveResults({ query: trimmed, entries: res });
       } catch (err) {
         if (!controller.signal.aborted) {
           // Keep prior results if any; otherwise empty list (not null) so UI shows "No Results".
-          setLiveResults((prev) => (prev && prev.length > 0 ? prev : []));
+          setLiveResults((prev) =>
+            prev?.query === trimmed ? prev : { query: trimmed, entries: [] }
+          );
           console.warn('[search]', err);
         }
       } finally {
         if (!controller.signal.aborted) setIsLoading(false);
       }
-    }, 320);
+    }, 120);
 
     return () => {
       window.clearTimeout(timer);
@@ -198,28 +211,18 @@ export function SearchPage() {
   }, [query, registerEntries]);
 
   const activeResults = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    if (liveResults && liveResults.length > 0) {
-      // Prefer AniList hits; light sequel grouping without dropping unique titles.
-      return groupSequelsForSearch(liveResults);
-    }
-    // While loading, avoid flashing thin local-only matches.
-    if (isLoading) return [];
-    const localMatches = trendingAnime.filter((item) => {
-      const title = item.title?.toLowerCase() || '';
-      const native = item.nativeTitle?.toLowerCase() || '';
-      const genre = item.genre?.toLowerCase() || '';
-      const studio = item.studio?.toLowerCase() || '';
-      return (
-        title.includes(q) ||
-        native.includes(q) ||
-        genre.includes(q) ||
-        studio.includes(q)
-      );
-    });
-    return groupSequelsForSearch(localMatches).slice(0, 24);
-  }, [query, liveResults, trendingAnime, isLoading]);
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    const localMatches = mergeAnimeSearchResults(
+      searchLocalAnime(Object.values(catalogMap), trimmed),
+      searchLocalAnime(trendingAnime, trimmed)
+    );
+    const results =
+      liveResults?.query === trimmed
+        ? mergeAnimeSearchResults(liveResults.entries, localMatches)
+        : localMatches;
+    return groupSequelsForSearch(results).slice(0, 24);
+  }, [query, liveResults, trendingAnime, catalogMap]);
 
   const handleDismissFocus = () => {
     setQuery('');

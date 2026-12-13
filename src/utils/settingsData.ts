@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import type { PlayerSubtitleAppearance } from './subtitleParser';
 
 export type SettingsTab =
   | 'account'
@@ -70,6 +71,7 @@ export interface SubtitleStyleSettings {
   heightOffset: number;
   delaySeconds: number;
   previewText: string;
+  playerAppearance?: PlayerSubtitleAppearance;
 }
 
 export interface KeyboardShortcutsMap {
@@ -88,9 +90,10 @@ export interface AppSettingsState {
   theme: ThemePreference;
   profileNameFont: ProfileNameFontId;
   compactCards: boolean;
-  fullPageAmbientColors: boolean;
-  ambientColorIntensity: number;
   dynamicAmbientColors: boolean;
+  fullPageAmbientColors: boolean;
+  /** 0–100 how strong artwork colors tint backgrounds */
+  ambientColorIntensity: number;
   soundEffects: boolean;
   soundVolume: SoundVolumeMode;
   palette: string;
@@ -140,7 +143,16 @@ export interface AccentSwatch {
 export interface SubtitlePresetDefinition {
   id: Exclude<SubtitlePresetId, 'custom'>;
   name: string;
-  patch: Omit<SubtitleStyleSettings, 'preset' | 'heightOffset' | 'delaySeconds' | 'previewText' | 'customFontName' | 'customFontDataUrl'>;
+  patch: Omit<
+    SubtitleStyleSettings,
+    | 'preset'
+    | 'heightOffset'
+    | 'delaySeconds'
+    | 'previewText'
+    | 'customFontName'
+    | 'customFontDataUrl'
+    | 'playerAppearance'
+  >;
 }
 
 export const DEFAULT_PREVIEW_TEXT =
@@ -179,9 +191,9 @@ export const DEFAULT_APP_SETTINGS: AppSettingsState = {
   theme: 'dark',
   profileNameFont: 'sans',
   compactCards: false,
+  dynamicAmbientColors: true,
   fullPageAmbientColors: false,
   ambientColorIntensity: 55,
-  dynamicAmbientColors: true,
   soundEffects: true,
   soundVolume: 'normal',
   palette: 'anikura',
@@ -194,7 +206,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsState = {
   anime4kUpscale: 'off',
   autoplayNext: true,
   autoSkipIntro: false,
-  seekStepSeconds: 5,
+  seekStepSeconds: 10,
   showFillerEpisodes: true,
   subtitlesEnabled: true,
   subtitles: DEFAULT_SUBTITLE_STYLE,
@@ -726,8 +738,12 @@ export function mergeSettingsWithDefaults(saved: unknown): AppSettingsState {
   return {
     ...DEFAULT_APP_SETTINGS,
     ...obj,
-    ambientColorIntensity,
     dynamicAmbientColors,
+    fullPageAmbientColors:
+      typeof obj.fullPageAmbientColors === 'boolean'
+        ? obj.fullPageAmbientColors
+        : DEFAULT_APP_SETTINGS.fullPageAmbientColors,
+    ambientColorIntensity,
     subtitles: {
       ...DEFAULT_SUBTITLE_STYLE,
       ...rawSub,

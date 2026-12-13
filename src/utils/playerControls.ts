@@ -101,3 +101,157 @@ export function resolveLandscapeScreenTap(overlayVisible: boolean): {
   }
   return { nextOverlayVisible: false, shouldScheduleHide: false };
 }
+
+export type VideoAspectRatioMode = 'contain' | 'cover' | 'fill' | '16:9';
+
+export const ASPECT_RATIO_OPTIONS: Array<{
+  id: VideoAspectRatioMode;
+  label: string;
+}> = [
+  { id: 'contain', label: 'Fit' },
+  { id: 'cover', label: 'Fill' },
+  { id: 'fill', label: 'Stretch' },
+  { id: '16:9', label: '16:9' },
+];
+
+export function cycleAspectRatio(
+  current: VideoAspectRatioMode
+): VideoAspectRatioMode {
+  const idx = ASPECT_RATIO_OPTIONS.findIndex((opt) => opt.id === current);
+  if (idx === -1) return 'cover';
+  return ASPECT_RATIO_OPTIONS[(idx + 1) % ASPECT_RATIO_OPTIONS.length].id;
+}
+
+export const PLAYBACK_SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+
+export function formatAppleTvClock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) {
+    return `${hours}:${mins.toString().padStart(2, '0')}:${secs
+      .toString()
+      .padStart(2, '0')}`;
+  }
+  return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+}
+
+export function clampSeekSeconds(targetSeconds: number, durationSeconds: number): number {
+  if (!Number.isFinite(targetSeconds)) return 0;
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+    return Math.max(0, targetSeconds);
+  }
+  return Math.max(0, Math.min(durationSeconds, targetSeconds));
+}
+
+export function shouldRotatePortraitStage(
+  viewportWidth: number,
+  viewportHeight: number
+): boolean {
+  if (!Number.isFinite(viewportWidth) || !Number.isFinite(viewportHeight)) {
+    return false;
+  }
+  return viewportHeight > viewportWidth && viewportWidth > 0;
+}
+
+export function computeRotatedScrubPercent({
+  clientX,
+  clientY,
+  rect,
+  isRotatedLandscape,
+}: {
+  clientX: number;
+  clientY: number;
+  rect: { left: number; top: number; width: number; height: number };
+  isRotatedLandscape: boolean;
+}): number {
+  if (isRotatedLandscape) {
+    if (rect.height <= 0) return 0;
+    return Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+  }
+  if (rect.width <= 0) return 0;
+  return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+}
+
+type OrientationWithLock = ScreenOrientation & {
+  lock?: (orientation: 'landscape' | 'landscape-primary' | 'any') => Promise<void>;
+  unlock?: () => void;
+};
+
+export async function requestBrowserLandscape(
+  targetEl?: HTMLElement | null,
+  options?: { skipFullscreen?: boolean }
+): Promise<boolean> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return false;
+  }
+
+  // Request fullscreen when on a portrait or touch viewport (Android Chrome requires fullscreen for orientation.lock)
+  const shouldEnterFullscreen =
+    !options?.skipFullscreen &&
+    (window.innerHeight > window.innerWidth ||
+      Boolean(window.matchMedia?.('(pointer: coarse)').matches));
+  const el = targetEl ?? document.documentElement;
+  const anyEl = el as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
+
+  if (shouldEnterFullscreen && !document.fullscreenElement) {
+    try {
+      if (typeof el.requestFullscreen === 'function') {
+        await el.requestFullscreen();
+      } else if (typeof anyEl.webkitRequestFullscreen === 'function') {
+        await anyEl.webkitRequestFullscreen();
+      }
+    } catch {
+      // iOS Safari or blocked fullscreen — continue to orientation lock / CSS landscape stage
+    }
+  }
+
+  try {
+    const orientation = window.screen?.orientation as OrientationWithLock | undefined;
+    if (orientation && typeof orientation.lock === 'function') {
+      await orientation.lock('landscape');
+      return true;
+    }
+  } catch {
+    // Expected on desktop browsers and iOS Safari where orientation.lock is unsupported
+  }
+
+  return false;
+}
+
+export async function releaseBrowserLandscape(): Promise<void> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return;
+  }
+
+  try {
+    const orientation = window.screen?.orientation as OrientationWithLock | undefined;
+    if (orientation && typeof orientation.unlock === 'function') {
+      orientation.unlock();
+    }
+  } catch {
+    // Ignore unsupported unlock
+  }
+
+  const doc = document as Document & {
+    webkitFullscreenElement?: Element | null;
+    webkitExitFullscreen?: () => Promise<void> | void;
+  };
+  if (document.fullscreenElement || doc.webkitFullscreenElement) {
+    try {
+      if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+        await document.exitFullscreen();
+      } else if (typeof doc.webkitExitFullscreen === 'function') {
+        await doc.webkitExitFullscreen();
+      }
+    } catch {
+      // Ignore exit fullscreen failure
+    }
+  }
+}
+
+

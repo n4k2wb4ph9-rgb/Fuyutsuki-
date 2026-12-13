@@ -11,6 +11,8 @@ export interface AmbientColorBackdropProps {
   onError?: () => void;
   colorGradient?: string;
   gradientOpacity?: number;
+  colorHex?: string;
+  gradient?: string;
 }
 
 const clampIntensity = (value: number) =>
@@ -27,6 +29,8 @@ export function AmbientColorBackdrop({
   onError,
   colorGradient,
   gradientOpacity,
+  colorHex,
+  gradient,
 }: AmbientColorBackdropProps) {
   const reducedMotion = useReducedMotion();
   const amount = clampIntensity(intensity) / 100;
@@ -58,7 +62,9 @@ export function AmbientColorBackdrop({
   const saturation = 1 + amount * 0.28;
   const brightness = 0.72 - amount * 0.18;
   const veilOpacity = 0.08 + amount * 0.24;
-  const hasAmbientSource = amount > 0 && Boolean(imageUrl || colorGradient || loadedImage);
+  const resolvedGradient =
+    colorGradient || gradient || (colorHex ? `linear-gradient(to bottom, ${colorHex}66 0%, ${colorHex}22 55%, transparent 100%)` : undefined);
+  const hasAmbientSource = amount > 0 && Boolean(imageUrl || resolvedGradient || loadedImage);
 
   if (!active) return null;
 
@@ -106,15 +112,15 @@ export function AmbientColorBackdrop({
             }}
           />
         )}
-        {colorGradient && (
+        {resolvedGradient && (
           <motion.div
-            key={`gradient:${colorGradient}`}
+            key={`gradient:${resolvedGradient}`}
             initial={{ opacity: 0 }}
             animate={{ opacity: gradientOpacity ?? amount }}
             exit={{ opacity: 0 }}
             transition={{ duration, ease: 'easeInOut' }}
             className="absolute inset-0"
-            style={{ background: colorGradient }}
+            style={{ background: resolvedGradient }}
           />
         )}
       </AnimatePresence>

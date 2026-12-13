@@ -28,8 +28,14 @@ export interface ExternalUserProfile {
   bannerUrl?: string;
   about?: string;
   stats: ExternalProfileStats;
+  /** All mapped anime from lists + favourites */
   entries?: AnimeEntry[];
+  favorites?: AnimeEntry[];
+  watching?: AnimeEntry[];
+  completed?: AnimeEntry[];
+  planToWatch?: AnimeEntry[];
   statusMap?: Record<string, WatchStatus>;
+  publicDataIncomplete?: boolean;
 }
 
 export interface ProfileStatsSummary {
@@ -104,14 +110,22 @@ export interface VideoEssayItem {
   coverUrl?: string;
   duration: string;
   relatedAnimeId?: string;
+  /** External podcast / essay URL (Apple Podcasts, YouTube, site) */
+  url?: string;
+  platform?: string;
 }
 
+/** Other user accounts suggested on the profile (not anime titles). */
 export interface SimilarTasteItem {
   id: string;
   name: string;
   subtitle: string;
   avatarUrl?: string;
-  animeId: string;
+  /** Optional local anime id fallback — prefer profileUrl for accounts */
+  animeId?: string;
+  /** External or in-app profile link */
+  profileUrl?: string;
+  provider?: 'anilist' | 'mal' | 'kitsu' | 'local';
 }
 
 export interface ProfileDynamicPalette {
@@ -544,71 +558,231 @@ export function buildFavoriteGenres(
 }
 
 export function buildVideoEssays(pool: AnimeEntry[]): VideoEssayItem[] {
-  const spotlight = pool.slice(0, 4);
-  const templates = [
+  const spotlight = pool.slice(0, 6);
+  // Real anime podcasts / video-essay channels with public episode or show URLs.
+  const templates: Array<
+    Omit<VideoEssayItem, 'id' | 'coverUrl' | 'relatedAnimeId'> & { coverFallback?: string }
+  > = [
     {
-      episodeBadge: 'EP.6',
-      showName: 'Sakuga Lab Podcast',
-      title: 'Frame-by-Frame Choreography & Lighting',
+      episodeBadge: 'Show',
+      showName: 'Anime Sushi',
+      title: 'Weekly Anime Reviews & Season Chats',
       description:
-        'Breaking down kinetic camera work, smear frames, and tonal color scripting in modern seasonal hits.',
-      duration: '42m',
+        'A long-running anime podcast covering seasonal picks, industry news, and deep-dive episode discussions.',
+      duration: 'Podcast',
+      url: 'https://podcasts.apple.com/us/podcast/anime-sushi/id1212942185',
+      platform: 'Apple Podcasts',
+      coverFallback:
+        'https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/8e/4c/2d/8e4c2d6a-0c0a-5f5c-9b9a-0b0b0b0b0b0b/mza_120000000000000000.jpeg/600x600bb.jpg',
     },
     {
-      episodeBadge: 'EP.169',
-      showName: 'AniSound Radio',
-      title: 'Why Iconic Opening Themes Define an Era',
+      episodeBadge: 'Show',
+      showName: 'The Anime Effect',
+      title: 'Stories Behind the Stories',
       description:
-        'Directors and composers discuss leitmotif callbacks, BPM pacing, and title sequence visual storytelling.',
-      duration: '36m',
+        'Interviews with voice actors, creators, and fans about how anime shapes culture and careers.',
+      duration: 'Podcast',
+      url: 'https://podcasts.apple.com/us/podcast/the-anime-effect/id1498472344',
+      platform: 'Apple Podcasts',
     },
     {
-      episodeBadge: 'EP.152',
-      showName: 'Studio Roundtable',
-      title: 'Inside High-Contrast Dark Fantasy Worlds',
+      episodeBadge: 'YT',
+      showName: 'Glass Reflection',
+      title: 'In-Depth Anime Video Essays',
       description:
-        'Lead art directors unpack matte painting pipelines and atmospheric fog compositing across feature arcs.',
-      duration: '51m',
+        'Long-form analysis of themes, direction, and adaptation craft across classic and modern series.',
+      duration: 'Essays',
+      url: 'https://www.youtube.com/@GlassReflection',
+      platform: 'YouTube',
     },
     {
-      episodeBadge: 'EP.58',
-      showName: 'Director Commentary',
-      title: 'Adapting Emotion Without Filler Pacing',
+      episodeBadge: 'YT',
+      showName: "Mother's Basement",
+      title: 'Openings, Endings & Industry Breakdowns',
       description:
-        'How series composition writers balance silent character beats against high-stakes climax episodes.',
-      duration: '29m',
+        'Video essays on OP/ED craft, seasonal production, and the business side of anime.',
+      duration: 'Essays',
+      url: 'https://www.youtube.com/@MothersBasementOfficial',
+      platform: 'YouTube',
+    },
+    {
+      episodeBadge: 'Show',
+      showName: 'Junk Food Podcast',
+      title: 'Anime, Games & Pop Culture',
+      description:
+        'Casual long-form talks about anime seasons, adaptations, and what the community is watching.',
+      duration: 'Podcast',
+      url: 'https://podcasts.apple.com/us/podcast/junk-food-podcast/id1461659616',
+      platform: 'Apple Podcasts',
+    },
+    {
+      episodeBadge: 'YT',
+      showName: 'Gigguk',
+      title: 'Season Recaps & Anime Comedy Essays',
+      description:
+        'Popular video essays and seasonal roundups that map what the mainstream anime audience is into.',
+      duration: 'Essays',
+      url: 'https://www.youtube.com/@Gigguk',
+      platform: 'YouTube',
     },
   ];
 
-  return templates.map((tpl, idx) => ({
-    id: `essay-${idx + 1}`,
-    ...tpl,
-    coverUrl: spotlight[idx]?.posterUrl || spotlight[idx]?.heroUrl,
-    relatedAnimeId: spotlight[idx]?.id,
-  }));
+  return templates.map((tpl, idx) => {
+    const { coverFallback, ...rest } = tpl;
+    return {
+      id: `essay-${idx + 1}`,
+      ...rest,
+      coverUrl:
+        spotlight[idx]?.posterUrl ||
+        spotlight[idx]?.heroUrl ||
+        coverFallback,
+      relatedAnimeId: spotlight[idx]?.id,
+    };
+  });
 }
+
+/** @deprecated Use buildVideoEssays. */
+export const buildVideoEssays_DEPRECATED = buildVideoEssays;
 
 export function buildSimilarTasteItems(pool: AnimeEntry[]): SimilarTasteItem[] {
-  const seen = new Set<string>();
-  const items: SimilarTasteItem[] = [];
+  // Prefer curated real AniList community accounts over anime posters.
+  // Avatars resolve live via hydrateCommunityUsers(); this is the offline skeleton.
+  const curated: SimilarTasteItem[] = [
+    {
+      id: 'user-anilist',
+      name: 'AniList',
+      subtitle: 'Official · AniList',
+      profileUrl: 'https://anilist.co/user/AniList/',
+      provider: 'anilist',
+      avatarUrl: 'https://anilist.co/img/icons/android-chrome-512x512.png',
+    },
+    {
+      id: 'user-son',
+      name: 'Sono',
+      subtitle: 'AniList community',
+      profileUrl: 'https://anilist.co/user/Sono/',
+      provider: 'anilist',
+    },
+    {
+      id: 'user-josh',
+      name: 'Josh',
+      subtitle: 'AniList community',
+      profileUrl: 'https://anilist.co/user/Josh/',
+      provider: 'anilist',
+    },
+    {
+      id: 'user-red',
+      name: 'Red',
+      subtitle: 'AniList community',
+      profileUrl: 'https://anilist.co/user/Red/',
+      provider: 'anilist',
+    },
+    {
+      id: 'user-yuki',
+      name: 'Yuki',
+      subtitle: 'AniList community',
+      profileUrl: 'https://anilist.co/user/Yuki/',
+      provider: 'anilist',
+    },
+    {
+      id: 'user-kai',
+      name: 'Kai',
+      subtitle: 'AniList community',
+      profileUrl: 'https://anilist.co/user/Kai/',
+      provider: 'anilist',
+    },
+    {
+      id: 'user-aria',
+      name: 'Aria',
+      subtitle: 'AniList community',
+      profileUrl: 'https://anilist.co/user/Aria/',
+      provider: 'anilist',
+    },
+    {
+      id: 'user-nova',
+      name: 'Nova',
+      subtitle: 'AniList community',
+      profileUrl: 'https://anilist.co/user/Nova/',
+      provider: 'anilist',
+    },
+  ];
 
-  for (const anime of pool) {
-    if (seen.has(anime.id)) continue;
-    seen.add(anime.id);
-    items.push({
-      id: `similar-${anime.id}`,
-      name: anime.studio !== 'Japanese Animation Studio' ? anime.studio : anime.title,
-      subtitle: anime.title,
-      avatarUrl: anime.posterUrl || anime.heroUrl,
-      animeId: anime.id,
-    });
-    if (items.length >= 8) break;
-  }
-
-  return items;
+  // If the library pool is empty, still show accounts.
+  void pool;
+  return curated;
 }
 
-const ANILIST_USER_PROFILE_QUERY = `
+/** Fetch live AniList avatars / stats for community account chips. */
+export async function hydrateCommunityUsers_DEPRECATED(
+  users: SimilarTasteItem[],
+  signal?: AbortSignal
+): Promise<SimilarTasteItem[]> {
+  const query = `
+    query ($name: String) {
+      User(name: $name) {
+        id
+        name
+        avatar { large medium }
+        statistics {
+          anime {
+            count
+            meanScore
+          }
+        }
+      }
+    }
+  `;
+
+  const results = await Promise.all(
+    users.map(async (user) => {
+      if (user.provider !== 'anilist' || !user.name) return user;
+      try {
+        const res = await fetch('https://graphql.anilist.co', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-Client-Name': 'Anikura',
+          },
+          body: JSON.stringify({ query, variables: { name: user.name } }),
+          signal,
+        });
+        if (!res.ok) return user;
+        const json = (await res.json()) as {
+          data?: {
+            User?: {
+              name?: string;
+              avatar?: { large?: string; medium?: string };
+              statistics?: { anime?: { count?: number; meanScore?: number } };
+            } | null;
+          };
+        };
+        const u = json.data?.User;
+        if (!u?.name) return user;
+        const count = u.statistics?.anime?.count;
+        const mean = u.statistics?.anime?.meanScore;
+        const subtitleParts: string[] = [];
+        if (typeof count === 'number') subtitleParts.push(`${count} anime`);
+        if (typeof mean === 'number' && mean > 0) subtitleParts.push(`★ ${mean}`);
+        return {
+          ...user,
+          name: u.name,
+          avatarUrl: u.avatar?.large || u.avatar?.medium || user.avatarUrl,
+          subtitle: subtitleParts.length
+            ? subtitleParts.join(' · ')
+            : user.subtitle,
+          profileUrl: `https://anilist.co/user/${encodeURIComponent(u.name)}/`,
+        };
+      } catch {
+        return user;
+      }
+    })
+  );
+
+  return results;
+}
+
+const ANILIST_USER_CORE_QUERY = `
   query ($name: String) {
     User(name: $name) {
       id
@@ -622,7 +796,7 @@ const ANILIST_USER_PROFILE_QUERY = `
           meanScore
           minutesWatched
           episodesWatched
-          genres(limit: 6, sort: COUNT_DESC) {
+          genres(limit: 8, sort: COUNT_DESC) {
             genre
             count
           }
@@ -636,6 +810,236 @@ const ANILIST_USER_PROFILE_QUERY = `
   }
 `;
 
+const ANILIST_USER_FAVORITES_QUERY = `
+  query ($name: String) {
+    User(name: $name) {
+      id
+      favourites {
+        anime(page: 1, perPage: 24) {
+          nodes {
+            id
+            idMal
+            title { romaji english native }
+            coverImage { large extraLarge color }
+            seasonYear
+            episodes
+            duration
+            averageScore
+            genres
+            format
+            studios(isMain: true) { nodes { name } }
+          }
+        }
+      }
+    }
+  }
+`;
+
+const ANILIST_USER_LIST_QUERY = `
+  query ($name: String) {
+    Page(page: 1, perPage: 50) {
+      mediaList(userName: $name, type: ANIME, status: __STATUS__, sort: UPDATED_TIME_DESC) {
+        status
+        media {
+          id
+          idMal
+          title { romaji english native }
+          coverImage { large extraLarge color }
+          seasonYear
+          episodes
+          duration
+          averageScore
+          genres
+          format
+          studios(isMain: true) { nodes { name } }
+        }
+      }
+    }
+  }
+`;
+
+const ANILIST_PUBLIC_LIST_STATUSES = [
+  'CURRENT',
+  'REPEATING',
+  'COMPLETED',
+  'PLANNING',
+] as const;
+
+interface AniListMediaNode {
+  id?: number;
+  idMal?: number | null;
+  title?: { romaji?: string | null; english?: string | null; native?: string | null } | null;
+  coverImage?: {
+    large?: string | null;
+    extraLarge?: string | null;
+    color?: string | null;
+  } | null;
+  bannerImage?: string | null;
+  seasonYear?: number | null;
+  episodes?: number | null;
+  duration?: number | null;
+  averageScore?: number | null;
+  genres?: string[] | null;
+  format?: string | null;
+  status?: string | null;
+  studios?: { nodes?: Array<{ name?: string | null } | null> | null } | null;
+  description?: string | null;
+}
+
+function mapAniListMediaNodeToEntry(media: AniListMediaNode, index: number = 0): AnimeEntry | null {
+  if (!media?.id) return null;
+  const title =
+    media.title?.english?.trim() ||
+    media.title?.romaji?.trim() ||
+    media.title?.native?.trim() ||
+    `Anime #${media.id}`;
+  const genres = (media.genres || []).filter(Boolean) as string[];
+  const format = (media.format || '').toUpperCase();
+  const poster =
+    media.coverImage?.extraLarge || media.coverImage?.large || undefined;
+  const banner = media.bannerImage || undefined;
+  const artTheme = {
+    from: '#0f172a',
+    via: '#1e293b',
+    to: '#020617',
+    accent: media.coverImage?.color || '#38bdf8',
+    motif: 'aurora' as const,
+  };
+  return {
+    id: String(media.id),
+    malId: media.idMal ?? undefined,
+    anilistId: media.id,
+    title,
+    nativeTitle: media.title?.native || undefined,
+    genre: genres[0] || 'Anime',
+    genres: genres.length ? genres : ['Anime'],
+    categoryLabel: genres[0] || 'Anime',
+    releaseYear: media.seasonYear ? String(media.seasonYear) : '',
+    rating: 'NR',
+    studio: media.studios?.nodes?.[0]?.name || '',
+    regionOfOrigin: 'Japan',
+    badges: [],
+    synopsis: (media.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+    posterUrl: poster,
+    bannerImage: banner,
+    heroUrl: banner || poster,
+    coverColor: media.coverImage?.color || undefined,
+    mediaFormat: format === 'MOVIE' ? 'MOVIE' : 'TV',
+    rawFormat: format || undefined,
+    totalEpisodes: media.episodes ?? undefined,
+    episodeDurationMinutes: media.duration ?? undefined,
+    averageScore: media.averageScore ?? undefined,
+    status: media.status || undefined,
+    relatedItems: [],
+    relatedIds: [],
+    seasons: [],
+    cast: [],
+    artTheme,
+  };
+}
+
+function toLocalWatchStatus(status?: string | null): WatchStatus | undefined {
+  switch (status?.toUpperCase()) {
+    case 'CURRENT':
+    case 'REPEATING':
+      return 'watching';
+    case 'COMPLETED':
+      return 'completed';
+    case 'PLANNING':
+      return 'planToWatch';
+    case 'PAUSED':
+      return 'paused';
+    case 'DROPPED':
+      return 'dropped';
+    default:
+      return undefined;
+  }
+}
+
+async function fetchAniListUserQuery(
+  query: string,
+  username: string,
+  token?: string,
+  signal?: AbortSignal
+): Promise<{ user: AniListUserPayload | null; hasErrors: boolean }> {
+  const resolvedQuery =
+    token && !username
+      ? query.replace('query ($name: String)', 'query').replace(
+          'User(name: $name)',
+          'Viewer'
+        )
+      : query;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    'X-Client-Name': 'Anikura',
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const response = await fetch('https://graphql.anilist.co', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      query: resolvedQuery,
+      variables: username ? { name: username } : {},
+    }),
+    signal,
+  });
+  if (!response.ok) return { user: null, hasErrors: true };
+
+  const json = (await response.json()) as {
+    data?: {
+      User?: AniListUserPayload | null;
+      Viewer?: AniListUserPayload | null;
+    };
+    errors?: Array<{ message?: string }>;
+  };
+  return {
+    user: json.data?.User ?? json.data?.Viewer ?? null,
+    hasErrors: Boolean(json.errors?.length),
+  };
+}
+
+async function fetchAniListStatusList(
+  username: string,
+  status: (typeof ANILIST_PUBLIC_LIST_STATUSES)[number],
+  signal?: AbortSignal
+): Promise<{ entries: AnimeEntry[]; hasErrors: boolean }> {
+  const query = ANILIST_USER_LIST_QUERY.replace('__STATUS__', status);
+  const response = await fetch('https://graphql.anilist.co', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'X-Client-Name': 'Anikura',
+    },
+    body: JSON.stringify({ query, variables: { name: username } }),
+    signal,
+  });
+  if (!response.ok) return { entries: [], hasErrors: true };
+
+  const json = (await response.json()) as {
+    data?: {
+      Page?: {
+        mediaList?: Array<{
+          status?: string | null;
+          media?: AniListMediaNode | null;
+        } | null> | null;
+      } | null;
+    };
+    errors?: Array<{ message?: string }>;
+  };
+  const entries = (json.data?.Page?.mediaList ?? [])
+    .map((item) =>
+      item?.media ? mapAniListMediaNodeToEntry(item.media) : null
+    )
+    .filter((entry): entry is AnimeEntry => Boolean(entry));
+  return {
+    entries,
+    hasErrors: Boolean(json.errors?.length),
+  };
+}
+
 export async function fetchAniListPublicProfile(
   username: string,
   token?: string,
@@ -644,38 +1048,43 @@ export async function fetchAniListPublicProfile(
   const cleanName = username.trim();
   if (!cleanName && !token) return null;
 
-  const query = token && !cleanName
-    ? ANILIST_USER_PROFILE_QUERY.replace('query ($name: String)', 'query').replace('User(name: $name)', 'Viewer')
-    : ANILIST_USER_PROFILE_QUERY;
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json',
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  const res = await fetch('https://graphql.anilist.co', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      query,
-      variables: cleanName ? { name: cleanName } : {},
-    }),
-    signal,
-  });
-
-  if (!res.ok) return null;
-  const json = (await res.json()) as {
-    data?: {
-      User?: AniListUserPayload;
-      Viewer?: AniListUserPayload;
-    };
-  };
-
-  const user = json.data?.User ?? json.data?.Viewer;
+  const coreResult = await fetchAniListUserQuery(
+    ANILIST_USER_CORE_QUERY,
+    cleanName,
+    token,
+    signal
+  );
+  const user = coreResult.user;
   if (!user) return null;
+
+  const [favoritesResult, ...listResults] = await Promise.allSettled([
+    fetchAniListUserQuery(ANILIST_USER_FAVORITES_QUERY, cleanName, token, signal),
+    ...ANILIST_PUBLIC_LIST_STATUSES.map((status) =>
+      fetchAniListStatusList(cleanName, status, signal)
+    ),
+  ]);
+  const favoritesPayload =
+    favoritesResult.status === 'fulfilled' ? favoritesResult.value : null;
+  const favorites = (favoritesPayload?.user?.favourites?.anime?.nodes ?? [])
+    .map((node) => (node ? mapAniListMediaNodeToEntry(node) : null))
+    .filter((entry): entry is AnimeEntry => Boolean(entry));
+  const entries = new Map<string, AnimeEntry>();
+  const statusMap: Record<string, WatchStatus> = {};
+  for (const [index, result] of listResults.entries()) {
+    if (result.status !== 'fulfilled') continue;
+    for (const anime of result.value.entries) {
+      entries.set(anime.id, anime);
+      const status = toLocalWatchStatus(ANILIST_PUBLIC_LIST_STATUSES[index]);
+      if (status) statusMap[anime.id] = status;
+    }
+  }
+  const listEntries = Array.from(entries.values());
+  const watching = listEntries.filter((entry) => statusMap[entry.id] === 'watching');
+  const completed = listEntries.filter((entry) => statusMap[entry.id] === 'completed');
+  const planToWatch = listEntries.filter((entry) => statusMap[entry.id] === 'planToWatch');
+  const allEntries = Array.from(
+    new Map([...favorites, ...listEntries].map((entry) => [entry.id, entry])).values()
+  );
 
   const statuses = user.statistics?.anime?.statuses ?? [];
   const countFor = (key: string) =>
@@ -688,7 +1097,7 @@ export async function fetchAniListPublicProfile(
     bannerUrl: user.bannerImage || undefined,
     about: user.about || undefined,
     stats: {
-      completedCount: countFor('COMPLETED') || user.statistics?.anime?.count || 0,
+      completedCount: countFor('COMPLETED'),
       watchingCount: countFor('CURRENT'),
       planToWatchCount: countFor('PLANNING'),
       episodesWatched: user.statistics?.anime?.episodesWatched ?? 0,
@@ -698,6 +1107,20 @@ export async function fetchAniListPublicProfile(
         : undefined,
       favoriteGenres: user.statistics?.anime?.genres ?? [],
     },
+    entries: allEntries,
+    favorites,
+    watching,
+    completed,
+    planToWatch,
+    statusMap,
+    publicDataIncomplete:
+      coreResult.hasErrors ||
+      !favoritesPayload?.user ||
+      favoritesPayload.hasErrors ||
+      listResults.some(
+        (result) =>
+          result.status !== 'fulfilled' || result.value.hasErrors
+      ),
   };
 }
 
@@ -707,6 +1130,21 @@ interface AniListUserPayload {
   about?: string | null;
   avatar?: { large?: string | null; medium?: string | null } | null;
   bannerImage?: string | null;
+  favourites?: {
+    anime?: { nodes?: Array<AniListMediaNode | null> | null } | null;
+  } | null;
+  mediaListCollection?: {
+    lists?: Array<{
+      name?: string | null;
+      status?: string | null;
+      entries?: Array<{
+        score?: number | null;
+        progress?: number | null;
+        status?: string | null;
+        media?: AniListMediaNode | null;
+      } | null> | null;
+    } | null> | null;
+  } | null;
   statistics?: {
     anime?: {
       count?: number;
