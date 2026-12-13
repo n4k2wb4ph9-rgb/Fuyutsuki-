@@ -1,6 +1,12 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@property --anikura-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #F472B6;
+}
+
 @layer base {
   :root {
     color-scheme: dark;
@@ -205,6 +211,61 @@ html.theme-light .liquid-glass-surface {
 
 html.theme-light .top10-rank-numeral {
   -webkit-text-stroke: 2.5px rgba(15, 23, 42, 0.42);
+}
+
+/* User-selected palette subtly tints shared glass surfaces while preserving contrast. */
+.liquid-glass {
+  background-color: color-mix(in srgb, rgba(0, 0, 0, 0.4) 86%, var(--anikura-palette-color, #F472B6) 14%);
+}
+
+.liquid-glass-surface {
+  background-color: color-mix(in srgb, rgba(18, 18, 20, 0.62) 90%, var(--anikura-palette-color, #F472B6) 10%);
+}
+
+html.theme-light .liquid-glass {
+  background-color: color-mix(in srgb, rgba(255, 255, 255, 0.84) 94%, var(--anikura-palette-color, #F472B6) 6%);
+}
+
+html.theme-light .liquid-glass-surface {
+  background-color: color-mix(in srgb, rgba(255, 255, 255, 0.94) 96%, var(--anikura-palette-color, #F472B6) 4%);
+}
+
+/* Existing default-blue utility tokens now use the active user accent. */
+:where([class~="text-[#0A84FF]"], [class~="focus:text-[#0A84FF]"], [class~="group-hover:text-[#0A84FF]"]) {
+  color: var(--anikura-accent, #0A84FF) !important;
+}
+:where([class~="bg-[#0A84FF]"]) {
+  background-color: var(--anikura-accent, #0A84FF) !important;
+}
+:where([class~="bg-[#0A84FF]/25"]) {
+  background-color: color-mix(in srgb, var(--anikura-accent, #0A84FF) 25%, transparent) !important;
+}
+:where([class~="border-[#0A84FF]"], [class~="focus:border-[#0A84FF]"]) {
+  border-color: var(--anikura-accent, #0A84FF) !important;
+}
+:where([class~="outline-[#0A84FF]"], [class~="focus-visible:outline-[#0A84FF]"]) {
+  outline-color: var(--anikura-accent, #0A84FF) !important;
+}
+:where([class~="caret-[#0A84FF]"]) {
+  caret-color: var(--anikura-accent, #0A84FF) !important;
+}
+:where([class~="ring-[#0A84FF]/50"]) {
+  --tw-ring-color: color-mix(in srgb, var(--anikura-accent, #0A84FF) 50%, transparent) !important;
+}
+:where([class~="from-[#0A84FF]"]) {
+  --tw-gradient-from: var(--anikura-accent, #0A84FF) var(--tw-gradient-from-position) !important;
+}
+
+/* Temporary color-only transition window applied only after user appearance changes. */
+html.color-transitioning body,
+html.color-transitioning :where(body *):not(.player-dark-scope):not(.player-dark-scope *):not([data-color-transition-ignore]):not([style*="transform"]):not([style*="opacity"]) {
+  transition-property: background-color, color, border-color, outline-color, text-decoration-color, fill, stroke, box-shadow, filter, transform, opacity;
+  transition-duration: 520ms, 520ms, 520ms, 520ms, 520ms, 520ms, 520ms, 520ms, 520ms, 160ms, 180ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), ease-out, ease-out;
+}
+
+html.color-transitioning {
+  transition: --anikura-accent 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Video player stays dark cinematic glass even when app theme is light */

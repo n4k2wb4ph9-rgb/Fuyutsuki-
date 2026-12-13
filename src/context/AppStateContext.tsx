@@ -1,6 +1,7 @@
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_SUBTITLE_STYLE,
+  PALETTE_PRESETS,
   mergeSettingsWithDefaults,
   type AppSettingsState,
   type SettingsTab,
@@ -13,6 +14,7 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useRef,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -313,6 +315,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     settings.theme === 'light' || (settings.theme === 'system' && systemPrefersLight)
       ? 'light'
       : 'dark';
+  const previousAppearanceRef = useRef<string | null>(null);
+  const colorTransitionTimerRef = useRef<number | null>(null);
 
   const [isSidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [isSettingsOpen, setSettingsOpen] = useState<boolean>(false);
@@ -404,11 +408,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     writeStorage(STORAGE_KEYS.settings, settings);
     const root = document.documentElement;
 
-    const preferLight =
-      settings.theme === 'light' ||
-      (settings.theme === 'system' &&
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-color-scheme: light)').matches);
+    const preferLight = effectiveTheme === 'light';
+    const appearanceKey = [effectiveTheme, settings.accentColor, settings.palette].join('|');
+    if (previousAppearanceRef.current && previousAppearanceRef.current !== appearanceKey) {
+      root.classList.add('color-transitioning');
+      if (colorTransitionTimerRef.current !== null) {
+        window.clearTimeout(colorTransitionTimerRef.current);
+      }
+      colorTransitionTimerRef.current = window.setTimeout(() => {
+        root.classList.remove('color-transitioning');
+        colorTransitionTimerRef.current = null;
+      }, 580);
+    }
+    previousAppearanceRef.current = appearanceKey;
 
     if (preferLight) {
       root.classList.add('theme-light');
@@ -421,10 +433,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     // Accent + palette CSS variables for Liquid Glass surfaces
     root.style.setProperty('--anikura-accent', settings.accentColor || '#FFFFFF');
     root.style.setProperty('--anikura-accent-rgb', hexToRgbCss(settings.accentColor || '#FFFFFF'));
+    const selectedPalette = PALETTE_PRESETS.find((palette) => palette.id === settings.palette);
+    root.style.setProperty('--anikura-palette-color', selectedPalette?.dotColor || settings.accentColor || '#F472B6');
+    root.style.setProperty('--anikura-palette-tint', selectedPalette?.surfaceTint || 'rgba(255, 255, 255, 0.08)');
+    root.style.setProperty('--anikura-ambient-intensity', `${settings.ambientColorIntensity ?? 55}%`);
+    root.dataset.dynamicAmbient = String(settings.dynamicAmbientColors !== false);
     root.dataset.palette = settings.palette || 'anikura';
     root.dataset.titleLanguage = settings.titleLanguage || 'english';
     root.dataset.artworkStyle = settings.artworkStyle || 'international';
-  }, [settings]);
+  }, [settings, effectiveTheme]);
+  useEffect(() => () => {
+    if (colorTransitionTimerRef.current !== null) {
+      window.clearTimeout(colorTransitionTimerRef.current);
+    }
+    document.documentElement.classList.remove('color-transitioning');
+  }, []);
 
   // Global Cmd+K / Ctrl+K shortcut for Quick Search
   useEffect(() => {

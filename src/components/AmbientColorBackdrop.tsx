@@ -37,7 +37,12 @@ export function AmbientColorBackdrop({
 
   useEffect(() => {
     const next = imageUrl?.trim() || null;
-    if (!enabled || amount === 0 || !next) {
+    if (!enabled || amount === 0) {
+      setPendingImage(null);
+      setLoadedImage(null);
+      return;
+    }
+    if (!next) {
       setPendingImage(null);
       setLoadedImage(null);
       return;
@@ -46,15 +51,16 @@ export function AmbientColorBackdrop({
     else setPendingImage(null);
   }, [imageUrl, enabled, amount, loadedImage]);
 
-  const active = enabled && amount > 0;
+  const active = enabled;
   const duration = reducedMotion ? 0.01 : 0.95;
   const blur = 38 + amount * 30;
   const imageOpacity = amount * 0.36;
   const saturation = 1 + amount * 0.28;
   const brightness = 0.72 - amount * 0.18;
   const veilOpacity = 0.08 + amount * 0.24;
+  const hasAmbientSource = amount > 0 && Boolean(imageUrl || colorGradient || loadedImage);
 
-  if (!active || (!imageUrl && !colorGradient)) return null;
+  if (!active) return null;
 
   return (
     <div
@@ -116,7 +122,7 @@ export function AmbientColorBackdrop({
       <motion.div
         className="absolute inset-0"
         initial={{ opacity: 0 }}
-        animate={{ opacity: veilOpacity }}
+        animate={{ opacity: hasAmbientSource ? veilOpacity : 0 }}
         transition={{ duration, ease: 'easeInOut' }}
         style={{ background: 'linear-gradient(to bottom, rgba(0,0,0,0.08), rgba(0,0,0,0.78))' }}
       />
