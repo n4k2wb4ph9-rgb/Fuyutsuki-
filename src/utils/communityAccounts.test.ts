@@ -92,3 +92,11 @@ test('profile podcast recommendations follow the profile anime and use matching 
     globalThis.fetch = previousFetch;
   }
 });
+
+test('community rotation wraps without duplicate accounts in a batch', async () => {
+  const { rotateCommunityUsers } = await import('./communityAccounts');
+  const users = ['A', 'B', 'C'].map((name) => ({ id: name, name, subtitle: '' }));
+  assert.deepEqual(rotateCommunityUsers(users, 2, 2).map((u) => u.name), ['C', 'A']);
+  assert.deepEqual(rotateCommunityUsers(users, 5, 8).map((u) => u.name), ['C', 'A', 'B']);
+  assert.deepEqual(rotateCommunityUsers([], 0, 8), []);
+});

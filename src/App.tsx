@@ -86,6 +86,9 @@ const PersonCategoryPage = React.lazy(() =>
 const Profile = React.lazy(() =>
   import('./pages/Profile').then((page) => ({ default: page.Profile }))
 );
+const CommunityProfilePage = React.lazy(() =>
+  import('./pages/CommunityProfilePage').then((page) => ({ default: page.CommunityProfilePage }))
+);
 const ProfileStatsPage = React.lazy(() =>
   import('./pages/ProfileStatsPage').then((page) => ({ default: page.ProfileStatsPage }))
 );
@@ -293,7 +296,7 @@ function AnimatedRoutes() {
           path="/u/:username"
           element={
             <PageTransition>
-              <Profile />
+              <CommunityProfilePage />
             </PageTransition>
           }
         />
@@ -305,14 +308,7 @@ function AnimatedRoutes() {
             </PageTransition>
           }
         />
-        <Route
-          path="/u/:username"
-          element={
-            <PageTransition>
-              <Profile />
-            </PageTransition>
-          }
-        />
+
         <Route
           path="/profile/stats"
           element={

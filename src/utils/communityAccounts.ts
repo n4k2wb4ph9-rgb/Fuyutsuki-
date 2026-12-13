@@ -348,3 +348,10 @@ export async function hydrateCommunityUsers(
     })
   );
 }
+
+/** Select a wrapping window so rotation never duplicates accounts within a batch. */
+export function rotateCommunityUsers(users: SimilarTasteItem[], offset: number, size: number): SimilarTasteItem[] {
+  if (!users.length || size <= 0) return [];
+  const start = ((Math.floor(offset) % users.length) + users.length) % users.length;
+  return Array.from({ length: Math.min(Math.floor(size), users.length) }, (_, index) => users[(start + index) % users.length]);
+}
