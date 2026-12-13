@@ -327,6 +327,20 @@ function isKnownNoCorsUrl(url: string): boolean {
   }
 }
 
+/** Route AniList CDN artwork through the app's public-upstream proxy for canvas sampling. */
+export function paletteImageSource(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.toLowerCase() === 's4.anilist.co' && parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.port) {
+      return `/api/proxy?url=${encodeURIComponent(parsed.href)}`;
+    }
+    if (isKnownNoCorsUrl(url)) return null;
+  } catch {
+    // Relative and data URLs can be loaded directly.
+  }
+  return url;
+}
+
 export async function extractPaletteFromImageUrl(
   imageUrl: string | undefined,
   fallbackPalette: ProfileColorPalette
@@ -341,16 +355,16 @@ export async function extractPaletteFromImageUrl(
     return fallbackPalette;
   }
 
-  // Known anime CDNs omit Access-Control-Allow-Origin headers; avoid logging browser CORS errors
-  // and rely cleanly on AniList's extracted coverImage.color / fallback palette.
-  if (isKnownNoCorsUrl(cleanUrl)) {
-    return fallbackPalette;
-  }
+  // AniList's CDN does not allow canvas reads. The existing same-origin proxy
+  // validates public upstreams and supplies CORS headers; other blocked CDNs
+  // retain the supplied fallback rather than sending arbitrary URLs to it.
+  const sourceUrl = paletteImageSource(cleanUrl);
+  if (!sourceUrl) return fallbackPalette;
 
   return new Promise((resolve) => {
     const img = new Image();
     const isSameOriginOrData =
-      cleanUrl.startsWith('data:') || cleanUrl.startsWith('/');
+      sourceUrl.startsWith('data:') || (sourceUrl.startsWith('/') && !sourceUrl.startsWith('//'));
     if (!isSameOriginOrData) {
       img.crossOrigin = 'anonymous';
     }
@@ -363,7 +377,7 @@ export async function extractPaletteFromImageUrl(
       resolve(result);
     };
 
-    const timer = window.setTimeout(() => finish(fallbackPalette), 3500);
+    const timer = window.setTimeout(() => finish(fallbackPalette), 10000);
 
     img.onload = () => {
       window.clearTimeout(timer);
@@ -398,7 +412,7 @@ export async function extractPaletteFromImageUrl(
       finish(fallbackPalette);
     };
 
-    img.src = cleanUrl;
+    img.src = sourceUrl;
   });
 }
 

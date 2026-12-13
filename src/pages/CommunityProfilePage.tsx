@@ -4,6 +4,7 @@ import { ChevronLeft, ExternalLink, Info, Play, Share2 } from 'lucide-react';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { CommunityShelf } from '../components/CommunityShelf';
+import { CommunityStatsDialog } from '../components/CommunityStatsDialog';
 import { useAppState } from '../context/AppStateContext';
 import { getInitials } from '../utils/libraryData';
 import { stripHtmlTags } from '../utils/catalog';
@@ -50,6 +51,7 @@ function PublicProfile({ profile }: { profile: ExternalUserProfile }) {
   }), [profile.bannerUrl, heroAnime]);
   const [palette, setPalette] = useState(background.initialPalette);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   useEffect(() => {
     setPalette(background.initialPalette);
     if (!background.heroImageUrl) return;
@@ -84,9 +86,8 @@ function PublicProfile({ profile }: { profile: ExternalUserProfile }) {
         </div>
         <div className="relative z-10 mx-auto -mt-28 flex max-w-3xl flex-col items-center px-4 text-center sm:-mt-32">
           <h1 className="mt-2.5 max-w-full break-words text-4xl font-black uppercase tracking-tight drop-shadow-[0_4px_16px_rgba(0,0,0,0.45)] sm:text-5xl md:text-6xl">{profile.username}</h1>
-          <span className="mt-2 rounded-full border border-[#02A9FF]/40 bg-[#02A9FF]/25 px-3 py-1 text-xs font-bold text-sky-300">AniList</span>
           <div className="mt-5 flex items-center justify-center gap-7 sm:gap-9">
-            <a href="#profile-statistics" aria-label="View watch statistics" className="flex h-12 w-12 items-center justify-center rounded-full border border-white/18 bg-white/14 text-white shadow-lg backdrop-blur-xl"><Info className="h-5 w-5" /></a>
+            <button type="button" onClick={() => setStatsOpen(true)} aria-label="View watch statistics" className="flex h-12 w-12 items-center justify-center rounded-full border border-white/18 bg-white/14 text-white shadow-lg backdrop-blur-xl"><Info className="h-5 w-5" /></button>
             <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border-2 border-white/85 bg-[#1C1C1E] text-xl font-black shadow-[0_14px_36px_rgba(0,0,0,0.55)] ring-4 ring-black/20 sm:h-[88px] sm:w-[88px]">
               {profile.avatarUrl && !avatarFailed ? <img src={profile.avatarUrl} alt={`${profile.username} profile picture`} referrerPolicy="no-referrer" onError={() => setAvatarFailed(true)} className="h-full w-full object-cover" /> : getInitials(profile.username)}
             </div>
@@ -95,9 +96,9 @@ function PublicProfile({ profile }: { profile: ExternalUserProfile }) {
         </div>
       </section>
       <main className="relative z-10 mx-auto mt-7 max-w-5xl space-y-9 px-4 sm:px-8">
-        {profile.about && <section><h2 className={titleClass}>About</h2><p className="text-sm leading-relaxed text-white/75">{stripHtmlTags(profile.about)}</p></section>}
-        <section id="profile-statistics" aria-label="Anime statistics" className="grid scroll-mt-24 grid-cols-2 gap-3 sm:grid-cols-4">
-          {([['Watching', profile.stats.watchingCount], ['Completed', profile.stats.completedCount], ['Episodes', profile.stats.episodesWatched], ['Mean score', profile.stats.meanScore ?? '—']] as const).map(([label, value]) => <div key={label} className="rounded-2xl border border-white/10 bg-white/[0.07] p-4"><p className="text-xs text-white/60">{label}</p><p className="mt-1 text-xl font-bold">{value}</p></div>)}
+        <section aria-label="About">
+          <h2 className={titleClass}>About</h2>
+          {profile.about ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-white/75">{profile.about.replace(/<br\s*\/?>/gi, '\n').split('\n').map((line) => stripHtmlTags(line)).join('\n')}</p> : <p className="text-sm text-white/60">No public bio provided.</p>}
         </section>
         {profile.publicDataIncomplete && <p role="status" className="text-sm text-white/65">Some public anime lists could not be loaded.</p>}
         {data.topAnime.length > 0 && <section aria-label="Top Anime"><h2 className={titleClass}>Top Anime</h2><div className="divide-y divide-white/10">{data.topAnime.map((anime) => <Link key={anime.id} to={`/anime/${anime.id}`} state={{ anime }} className="flex items-center gap-3.5 py-3"><div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-black/40"><ArtworkDisplay imageUrl={anime.posterUrl || anime.heroUrl} alt={anime.title} artTheme={anime.artTheme} /></div><div className="min-w-0"><p className="truncate text-sm font-bold">{anime.title}</p><p className="truncate text-xs text-white/60">{[anime.studio, anime.releaseYear].filter(Boolean).join(' · ')}</p></div></Link>)}</div></section>}
@@ -113,6 +114,7 @@ function PublicProfile({ profile }: { profile: ExternalUserProfile }) {
         {!data.pool.length && <p className="text-sm text-white/65">No public anime lists are available for this profile.</p>}
         <CommunityShelf />
       </main>
+      {statsOpen && <CommunityStatsDialog profile={profile} onClose={() => setStatsOpen(false)} />}
     </div>
   );
 }
