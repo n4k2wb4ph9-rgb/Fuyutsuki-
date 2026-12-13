@@ -784,6 +784,19 @@ export function Profile() {
           />
         </AnimatePresence>
 
+        {/* Feather the hero into the page surface with a soft optical blur, not a hard band. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-56"
+          style={{
+            background: 'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.48) 48%, #000 100%)',
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
+            maskImage: 'linear-gradient(to bottom, transparent 0%, #000 38%, #000 100%)',
+            WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, #000 38%, #000 100%)',
+          }}
+        />
+
         {/* Centered Profile Identity + Stats Badge + 3 Circular Action Buttons */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}

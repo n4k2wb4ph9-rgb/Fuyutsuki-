@@ -165,6 +165,19 @@ export function HomeHeroSection({
         />
       </div>
 
+      {/* Softly dissolve the hero into the black shelf surface; blur the artwork, not the controls. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[8] h-52"
+        style={{
+          background: 'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.42) 42%, #000 100%)',
+          backdropFilter: 'blur(14px)',
+          WebkitBackdropFilter: 'blur(14px)',
+          maskImage: 'linear-gradient(to bottom, transparent 0%, #000 36%, #000 100%)',
+          WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, #000 36%, #000 100%)',
+        }}
+      />
+
       {/* Floating Top-Right Profile Control (paired cleanly with AppSidebar top-left button) */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-30 mx-auto flex max-w-7xl items-center justify-end px-4 pt-4 sm:px-8 sm:pt-5">
         <motion.button
