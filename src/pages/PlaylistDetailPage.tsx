@@ -42,6 +42,10 @@ export function PlaylistDetailPage() {
     catalogMap,
     registerEntries,
     favoriteIds,
+    aniListFavorites,
+    aniListLists,
+    aniListUserName,
+    aniListSyncStatus,
     toggleFavorite,
     isFavorite,
     watchStatusMap,
@@ -52,8 +56,105 @@ export function PlaylistDetailPage() {
     openPlayer,
     showToast,
   } = useAppState();
+  const isAniListListRoute = Boolean(id?.startsWith('anilist-list-'));
+  const isAniListFavoritesRoute = id?.toLowerCase() === 'essentials';
+  const isAniListAccountPlaylist =
+    isAniListListRoute ||
+    (isAniListFavoritesRoute && userProfile.provider === 'anilist');
 
-  const definition = useMemo(() => resolvePlaylistDefinition(id), [id]);
+  const aniListList = useMemo(
+    () => aniListLists.find((list) => list.id === id),
+    [aniListLists, id]
+  );
+  const definition = useMemo(() => {
+    const base = resolvePlaylistDefinition(id);
+    if (isAniListFavoritesRoute && userProfile.provider === 'anilist') {
+      const shortDescription =
+        aniListSyncStatus === 'loading'
+          ? 'Syncing your AniList favorites.'
+          : aniListSyncStatus === 'error'
+            ? 'AniList favorites could not be loaded.'
+            : aniListSyncStatus === 'loaded'
+              ? `${aniListFavorites.length} anime favorited on ${aniListUserName || userProfile.name}.`
+              : 'Sign in with AniList to load your favorites.';
+      return {
+        ...base,
+        id: 'anilist-favorites',
+        kicker: 'AniList Favorites',
+        title: 'AniList Favorites',
+        shortDescription,
+        editorialNotes:
+          aniListSyncStatus === 'loaded'
+            ? [`Favorites synced directly from ${aniListUserName || userProfile.name}'s AniList account.`]
+            : [],
+        year: 'AniList',
+        sort: 'SCORE' as const,
+      };
+    }
+    if (!aniListList) {
+      if (!isAniListListRoute) return base;
+      const statusMessage =
+        aniListSyncStatus === 'loading'
+          ? 'Syncing your private AniList playlist.'
+          : aniListSyncStatus === 'error'
+            ? 'AniList list data could not be loaded. Try reconnecting your account.'
+            : aniListSyncStatus === 'loaded'
+              ? 'This list is not available in the connected AniList account.'
+              : 'Sign in with AniList to open this playlist.';
+      return {
+        ...base,
+        id: `anilist:${id}`,
+        kicker: 'AniList List',
+        title:
+          aniListSyncStatus === 'loading'
+            ? 'Loading AniList List…'
+            : aniListSyncStatus === 'error'
+              ? 'AniList List Unavailable'
+              : aniListSyncStatus === 'loaded'
+                ? 'AniList List Not Found'
+                : 'AniList List',
+        shortDescription: statusMessage,
+        editorialNotes: [],
+        year: 'AniList',
+        sort: 'POPULARITY' as const,
+      };
+    }
+    const listStatus = aniListList.status
+      ? aniListList.status.replace(/_/g, ' ').toLowerCase()
+      : 'custom';
+    return {
+      ...base,
+      id: `anilist:${aniListList.id}`,
+      kicker: 'AniList List',
+      title: aniListList.name,
+      shortDescription: `${aniListList.entries.length} anime in this AniList ${listStatus} list.`,
+      editorialNotes: [
+        `This list is synced directly from ${aniListUserName || userProfile.name}'s AniList account.`,
+      ],
+      year: 'AniList',
+      sort: 'POPULARITY' as const,
+    };
+  }, [
+    id,
+    aniListList,
+    aniListFavorites,
+    aniListUserName,
+    aniListSyncStatus,
+    isAniListListRoute,
+    isAniListFavoritesRoute,
+    userProfile.name,
+    userProfile.provider,
+  ]);
+
+  const selectedAniListTracks = useMemo(
+    () =>
+      aniListList
+        ? aniListList.entries
+            .map((entry) => catalogMap[entry.animeId])
+            .filter((entry): entry is AnimeEntry => Boolean(entry))
+        : undefined,
+    [aniListList, catalogMap]
+  );
 
   const [apiEntries, setApiEntries] = useState<AnimeEntry[]>([]);
   const [isSavedPlaylist, setIsSavedPlaylist] = useState(false);
@@ -67,6 +168,10 @@ export function PlaylistDetailPage() {
   // Fetch metadata from our AniList API for the requested playlist sort/category
   useEffect(() => {
     const controller = new AbortController();
+    if (aniListList || isAniListListRoute) {
+      setApiEntries([]);
+      return () => controller.abort();
+    }
     browseAniListAnime(
       {
         sort: definition.sort,
@@ -86,7 +191,7 @@ export function PlaylistDetailPage() {
       });
 
     return () => controller.abort();
-  }, [definition.sort, definition.genre, registerEntries]);
+  }, [definition.sort, definition.genre, registerEntries, aniListList, isAniListListRoute]);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -115,8 +220,11 @@ export function PlaylistDetailPage() {
   }, []);
 
   const favoriteEntries = useMemo(
-    () => favoriteIds.map((fid) => catalogMap[fid]).filter(Boolean) as AnimeEntry[],
-    [favoriteIds, catalogMap]
+    () =>
+      userProfile.provider === 'anilist'
+        ? aniListFavorites
+        : (favoriteIds.map((fid) => catalogMap[fid]).filter(Boolean) as AnimeEntry[]),
+    [userProfile.provider, aniListFavorites, favoriteIds, catalogMap]
   );
 
   const watchingEntries = useMemo(
@@ -147,6 +255,13 @@ export function PlaylistDetailPage() {
         catalogPool: trendingAnime,
         apiEntries,
         catalogMap,
+        primaryTracks:
+          selectedAniListTracks ??
+          (isAniListListRoute
+            ? []
+            : isAniListFavoritesRoute && userProfile.provider === 'anilist'
+              ? aniListFavorites
+              : undefined),
       }),
     [
       definition.id,
@@ -156,11 +271,20 @@ export function PlaylistDetailPage() {
       trendingAnime,
       apiEntries,
       catalogMap,
+      selectedAniListTracks,
+      isAniListListRoute,
+      isAniListFavoritesRoute,
+      aniListFavorites,
+      userProfile.provider,
     ]
   );
 
   const { tracks, relatedVersions, moreFromCreator, featuredFranchises, recommendations, primaryCreatorName } =
     collections;
+  const aniListEntryById = useMemo(
+    () => new Map(aniListList?.entries.map((entry) => [entry.animeId, entry]) || []),
+    [aniListList]
+  );
 
   const summary = useMemo(() => computePlaylistTracklistSummary(tracks), [tracks]);
   const trailersAndOpenings = useMemo(
@@ -168,13 +292,13 @@ export function PlaylistDetailPage() {
     [tracks, trendingAnime]
   );
 
-  const displayCreator =
-    userProfile.name && userProfile.name !== 'Profile'
+  const displayCreator = isAniListAccountPlaylist
+    ? aniListUserName || userProfile.name || 'AniList User'
+    : userProfile.name && userProfile.name !== 'Profile'
       ? userProfile.name
       : 'HAYASE FUYUTSUKI';
 
-  const heroCoverUrl =
-    tracks[0]?.posterUrl || tracks[0]?.heroUrl || trendingAnime[0]?.posterUrl;
+  const heroCoverUrl = tracks[0]?.posterUrl || tracks[0]?.heroUrl;
 
   const initialPlaylistPalette = useMemo(() => {
     const activeProfilePalette = readActiveProfilePalette();
@@ -204,7 +328,7 @@ export function PlaylistDetailPage() {
   }, [heroCoverUrl, initialPlaylistPalette]);
 
   const allTracksInLibrary =
-    tracks.length > 0 && tracks.slice(0, 3).every((t) => libraryIds.includes(t.id));
+    tracks.length > 0 && tracks.every((track) => libraryIds.includes(track.id));
 
   const handlePlayFirst = () => {
     const first = tracks[0];
@@ -226,9 +350,10 @@ export function PlaylistDetailPage() {
 
   const handleSavePlaylist = () => {
     setIsSavedPlaylist((prev) => !prev);
-    const firstMissing = tracks.find((t) => !isInLibrary(t.id));
-    if (!isSavedPlaylist && firstMissing) {
-      toggleLibrary(firstMissing.id, firstMissing.title);
+    if (!isSavedPlaylist && !allTracksInLibrary) {
+      for (const track of tracks) {
+        if (!isInLibrary(track.id)) toggleLibrary(track.id);
+      }
     }
     showToast(
       isSavedPlaylist
@@ -367,9 +492,23 @@ export function PlaylistDetailPage() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-4xl px-4 pt-20 sm:px-8 sm:pt-24">
-        {/* HERO SECTION (IMG_5613 1-to-1) */}
-        <section className="relative flex flex-col items-center text-center">
+      <main className="relative isolate mx-auto max-w-4xl px-4 pt-20 sm:px-8 sm:pt-24">
+        {/* HERO SECTION (Apple Music album treatment) */}
+        <section className="relative isolate flex flex-col items-center text-center">
+          {heroCoverUrl && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-[-18vw] -top-24 -z-10 h-[32rem] overflow-hidden"
+            >
+              <img
+                src={heroCoverUrl}
+                alt=""
+                className="h-full w-full scale-110 object-cover opacity-35 blur-3xl"
+              />
+              <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-black/45 to-black/95" />
+            </div>
+          )}
+
           {/* Soft ambient halo blending cover art into the derived background palette */}
           {heroCoverUrl && (
             <div
@@ -405,7 +544,7 @@ export function PlaylistDetailPage() {
             Created by {displayCreator}
           </p>
           <p className="mt-1 text-xs font-semibold tabular-nums text-white/75">
-            Anime · {definition.year} · {tracks.length}{' '}
+            Anime · {isAniListAccountPlaylist ? '' : `${definition.year} · `}{tracks.length}{' '}
             {tracks.length === 1 ? 'Show' : 'Shows'}
           </p>
 
@@ -473,8 +612,44 @@ export function PlaylistDetailPage() {
         {/* NUMBERED TRACKLIST / ANIME LIST (IMG_5613 & IMG_5615 1-to-1) */}
         <section className="mt-6" aria-label="Playlist Anime List">
           <div className="divide-y divide-white/10 border-t border-white/10">
+            {tracks.length === 0 && (
+              <p className="py-8 text-center text-sm text-white/55">
+                {aniListList
+                  ? 'This AniList list is empty.'
+                  : isAniListAccountPlaylist && aniListSyncStatus === 'loading'
+                    ? isAniListFavoritesRoute
+                      ? 'Syncing your AniList favorites…'
+                      : 'Syncing your AniList list…'
+                    : isAniListAccountPlaylist && aniListSyncStatus === 'error'
+                      ? 'AniList data could not be loaded. Try reconnecting your account.'
+                      : isAniListAccountPlaylist && aniListSyncStatus === 'idle'
+                        ? 'Sign in with AniList to view your lists.'
+                        : isAniListListRoute && userProfile.provider !== 'anilist'
+                          ? 'Sign in with AniList to open this list.'
+                          : isAniListListRoute
+                            ? 'This AniList list is not available.'
+                            : isAniListFavoritesRoute && userProfile.provider === 'anilist'
+                              ? 'No anime favorites are listed on AniList yet.'
+                              : 'No anime are available in this playlist yet.'}
+              </p>
+            )}
             {tracks.map((anime, index) => {
               const isMenuOpen = openTrackMenuId === anime.id;
+              const listEntry = aniListEntryById.get(anime.id);
+              const episodeTotal = listEntry?.episodes ?? anime.totalEpisodes;
+              const progress = listEntry?.progress ?? 0;
+              const progressPercent = episodeTotal
+                ? listEntry?.status === 'COMPLETED'
+                  ? 100
+                  : Math.min(100, Math.max(0, (progress / episodeTotal) * 100))
+                : 0;
+              const episodeBadge = listEntry && progress > 0
+                ? `EP ${progress}${episodeTotal ? `/${episodeTotal}` : ''}`
+                : episodeTotal
+                  ? `${episodeTotal} EPS`
+                  : anime.mediaFormat === 'MOVIE'
+                    ? 'MOVIE'
+                    : 'TV';
               return (
                 <motion.div
                   key={`track-${anime.id}`}
@@ -509,10 +684,25 @@ export function PlaylistDetailPage() {
                         <span className="truncate text-[15px] font-medium text-white">
                           {anime.title}
                         </span>
-                        <span className="shrink-0 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-gray-300">
-                          {anime.mediaFormat === 'MOVIE' ? 'M' : 'TV'}
+                        <span className="shrink-0 rounded-md bg-white/12 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white/70">
+                          {episodeBadge}
                         </span>
                       </div>
+                      <p className="mt-0.5 truncate text-xs text-white/55">
+                        {anime.studio || anime.releaseYear || 'Anime'}
+                        {listEntry?.status ? ` · ${listEntry.status.replace(/_/g, ' ').toLowerCase()}` : ''}
+                      </p>
+                      {listEntry && episodeTotal && progress > 0 && (
+                        <div
+                          className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-white/15"
+                          aria-label={`${progress} of ${episodeTotal} episodes watched`}
+                        >
+                          <div
+                            className="h-full rounded-full bg-white/85"
+                            style={{ width: `${progressPercent}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
                   </button>
 
@@ -602,7 +792,7 @@ export function PlaylistDetailPage() {
 
           {/* Playlist Footer Block (IMG_5615 1-to-1) */}
           <div className="mt-5 border-t border-white/10 pt-4 text-xs leading-relaxed text-gray-400">
-            <p>Updated {definition.year}</p>
+            <p>{isAniListAccountPlaylist ? 'Synced from AniList' : `Updated ${definition.year}`}</p>
             <p className="tabular-nums">{summary.summaryText}</p>
             <p className="mt-1">
               Curated Anime Collection · {displayCreator}
@@ -610,6 +800,8 @@ export function PlaylistDetailPage() {
           </div>
         </section>
 
+        {!isAniListAccountPlaylist && (
+          <>
         {/* RELATED SEASONS / MOVIES (replaces 'Other Versions' in IMG_5615) */}
         <section className="mt-10" aria-labelledby="playlist-related-heading">
           <h2
@@ -844,6 +1036,8 @@ export function PlaylistDetailPage() {
             ))}
           </div>
         </section>
+          </>
+        )}
       </main>
 
       {/* EDITORIAL DESCRIPTION MODAL (IMG_5614 1-to-1) */}

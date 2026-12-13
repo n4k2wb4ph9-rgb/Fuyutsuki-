@@ -99,6 +99,9 @@ export function Profile() {
     isInLibrary,
     watchStatusMap,
     favoriteIds,
+    aniListFavorites,
+    aniListUserName,
+    aniListSyncStatus,
     toggleFavorite,
     isFavorite,
     watchHistory,
@@ -267,8 +270,11 @@ export function Profile() {
   }, [trendingAnime, extraTopRated, extraMovies]);
 
   const favoriteEntries = useMemo(
-    () => favoriteIds.map((id) => catalogMap[id]).filter(Boolean) as AnimeEntry[],
-    [favoriteIds, catalogMap]
+    () =>
+      userProfile.provider === 'anilist'
+        ? aniListFavorites
+        : (favoriteIds.map((id) => catalogMap[id]).filter(Boolean) as AnimeEntry[]),
+    [userProfile.provider, aniListFavorites, favoriteIds, catalogMap]
   );
 
   const watchingEntries = useMemo(
@@ -326,13 +332,24 @@ export function Profile() {
     [watchStatusMap, watchedEpisodes, watchHistory, favoriteIds, catalogMap, externalProfile]
   );
 
+  // If this is an AniList profile, prefer the authenticated favorites response instead of
+  // filling the section with local or trending catalog items.
+  const profileAniListFavorites =
+    userProfile.provider === 'anilist'
+      ? aniListFavorites
+      : externalProfile?.provider === 'anilist'
+        ? externalProfile.favorites || []
+        : null;
+
   // Hero banner backdrop & dedicated PFP URL
   const topAnimeForHero =
-    favoriteEntries[0] ||
-    watchingEntries[0] ||
-    trackedEntries[0] ||
-    [...combinedPool].sort((a, b) => (b.averageScore ?? 0) - (a.averageScore ?? 0))[0] ||
-    combinedPool[0];
+    (profileAniListFavorites ? profileAniListFavorites[0] : favoriteEntries[0]) ||
+    (profileAniListFavorites ? undefined : watchingEntries[0]) ||
+    (profileAniListFavorites ? undefined : trackedEntries[0]) ||
+    (profileAniListFavorites
+      ? undefined
+      : [...combinedPool].sort((a, b) => (b.averageScore ?? 0) - (a.averageScore ?? 0))[0]) ||
+    (profileAniListFavorites ? undefined : combinedPool[0]);
 
   const backgroundState = useMemo(
     () =>
@@ -403,10 +420,11 @@ export function Profile() {
   }, [palette]);
 
   const displayUsername = useMemo(() => {
+    if (userProfile.provider === 'anilist' && aniListUserName) return aniListUserName;
     if (externalProfile?.username) return externalProfile.username;
     if (userProfile.name && userProfile.name !== 'Profile') return userProfile.name;
     return linkedAccounts.google?.username || 'HAYASE FUYUTSUKI';
-  }, [externalProfile?.username, userProfile.name, linkedAccounts.google?.username]);
+  }, [userProfile.provider, aniListUserName, externalProfile?.username, userProfile.name, linkedAccounts.google?.username]);
 
   // All 13 Apple Music sections data
   const latestReleaseAnime = useMemo(() => {
@@ -418,6 +436,7 @@ export function Profile() {
   }, [watchHistory, catalogMap, trackedEntries, combinedPool]);
 
   const topAnimeList = useMemo(() => {
+    if (profileAniListFavorites) return profileAniListFavorites.slice(0, 5);
     const merged = [...favoriteEntries, ...watchingEntries, ...combinedPool];
     const seen = new Set<string>();
     return merged
@@ -427,7 +446,7 @@ export function Profile() {
         return true;
       })
       .slice(0, 5);
-  }, [favoriteEntries, watchingEntries, combinedPool]);
+  }, [profileAniListFavorites, favoriteEntries, watchingEntries, combinedPool]);
 
   const franchises = useMemo(() => buildFranchiseCollections(combinedPool, 8), [combinedPool]);
 
@@ -945,6 +964,19 @@ export function Profile() {
           </div>
 
           <div className="divide-y divide-white/10">
+            {topAnimeList.length === 0 && (
+              <p className="py-5 text-sm text-white/55">
+                {profileAniListFavorites
+                  ? userProfile.provider !== 'anilist' || aniListSyncStatus === 'loaded'
+                    ? 'No anime favorites are listed on AniList yet.'
+                    : aniListSyncStatus === 'loading'
+                      ? 'Syncing AniList favorites…'
+                      : aniListSyncStatus === 'error'
+                        ? 'AniList favorites could not be loaded. Try reconnecting your account.'
+                        : 'Sign in with AniList to load your favorites.'
+                  : 'No anime to show yet.'}
+              </p>
+            )}
             {topAnimeList.map((anime, index) => {
               const menuKey = `top-${anime.id}`;
               const isMenuOpen = openRowMenuId === menuKey;

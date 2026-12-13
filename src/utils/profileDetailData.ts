@@ -121,6 +121,8 @@ export function buildPlaylistDetailCollections(params: {
   catalogPool: AnimeEntry[];
   apiEntries: AnimeEntry[];
   catalogMap: Record<string, AnimeEntry>;
+  /** When supplied (including an empty array), these are the exact playlist tracks. */
+  primaryTracks?: AnimeEntry[];
 }): PlaylistPageCollections {
   const {
     playlistId,
@@ -130,6 +132,7 @@ export function buildPlaylistDetailCollections(params: {
     catalogPool,
     apiEntries,
     catalogMap,
+    primaryTracks,
   } = params;
 
   const idLower = playlistId.toLowerCase();
@@ -142,14 +145,20 @@ export function buildPlaylistDetailCollections(params: {
           ? planEntries
           : [];
 
-  // Merge local playlist items first, then enrich with API/catalog entries up to 18 tracks
-  const trackMap = new Map<string, AnimeEntry>();
-  for (const item of [...primaryLocal, ...apiEntries, ...catalogPool]) {
-    if (!item?.id || trackMap.has(item.id)) continue;
-    trackMap.set(item.id, item);
-    if (trackMap.size >= 16) break;
+  // External playlists must retain their exact AniList ordering and contents; built-in
+  // editorial playlists can still blend local entries with browse/catalog fallbacks.
+  let tracks: AnimeEntry[];
+  if (primaryTracks !== undefined) {
+    tracks = primaryTracks;
+  } else {
+    const trackMap = new Map<string, AnimeEntry>();
+    for (const item of [...primaryLocal, ...apiEntries, ...catalogPool]) {
+      if (!item?.id || trackMap.has(item.id)) continue;
+      trackMap.set(item.id, item);
+      if (trackMap.size >= 16) break;
+    }
+    tracks = Array.from(trackMap.values());
   }
-  const tracks = Array.from(trackMap.values());
   const trackIds = new Set(tracks.map((t) => t.id));
 
   // Related Seasons / Movies (replacing "Other Versions")

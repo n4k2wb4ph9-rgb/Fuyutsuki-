@@ -79,6 +79,41 @@ describe('profileDetailData pure helpers', () => {
     assert.ok(collections.recommendations.length > 0);
   });
 
+  it('keeps AniList playlist tracks exact and in the provider order', () => {
+    const pool = [
+      makeAnime('1', 'Catalog First'),
+      makeAnime('2', 'AniList First'),
+      makeAnime('3', 'AniList Second'),
+    ];
+    const collections = buildPlaylistDetailCollections({
+      playlistId: 'anilist-custom',
+      favoriteEntries: [],
+      watchingEntries: [],
+      planEntries: [],
+      catalogPool: pool,
+      apiEntries: [pool[0]],
+      catalogMap: Object.fromEntries(pool.map((anime) => [anime.id, anime])),
+      primaryTracks: [pool[2], pool[1]],
+    });
+
+    assert.deepEqual(collections.tracks.map((anime) => anime.id), ['3', '2']);
+  });
+
+  it('does not inject catalog fallbacks into an explicitly empty AniList list', () => {
+    const collections = buildPlaylistDetailCollections({
+      playlistId: 'anilist-empty-list',
+      favoriteEntries: [],
+      watchingEntries: [],
+      planEntries: [],
+      catalogPool: [makeAnime('1', 'Public Catalog Fallback')],
+      apiEntries: [makeAnime('2', 'Public API Fallback')],
+      catalogMap: {},
+      primaryTracks: [],
+    });
+
+    assert.deepEqual(collections.tracks, []);
+  });
+
   it('deduplicates and orders Top Anime prioritizing favorites and completed/watching entries', () => {
     const a1 = makeAnime('10', 'Fav Show');
     const a2 = makeAnime('20', 'Watching Show');

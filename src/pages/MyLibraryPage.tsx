@@ -36,6 +36,9 @@ export function MyLibraryPage() {
     libraryIds,
     watchStatusMap,
     favoriteIds,
+    aniListFavorites,
+    aniListLists,
+    aniListUserName,
     followingIds,
     watchHistory,
     userProfile,
@@ -49,6 +52,13 @@ export function MyLibraryPage() {
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const sortMenuRef = useRef<HTMLDivElement>(null);
+  const libraryFavoriteIds = useMemo(
+    () =>
+      userProfile.provider === 'anilist'
+        ? aniListFavorites.map((entry) => entry.id)
+        : favoriteIds,
+    [userProfile.provider, aniListFavorites, favoriteIds]
+  );
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -67,17 +77,19 @@ export function MyLibraryPage() {
     () =>
       buildUserCollectionPool({
         libraryIds,
-        favoriteIds,
+        favoriteIds: libraryFavoriteIds,
         followingIds,
         watchStatusMap,
         watchHistory,
         catalogMap,
         trendingAnime,
         limit: 24,
+        includeCatalogFallback: userProfile.provider !== 'anilist',
       }),
     [
+      userProfile.provider,
       libraryIds,
-      favoriteIds,
+      libraryFavoriteIds,
       followingIds,
       watchStatusMap,
       watchHistory,
@@ -89,14 +101,27 @@ export function MyLibraryPage() {
   const playlists = useMemo(
     () =>
       buildLibraryPlaylists({
-        favoriteIds,
+        favoriteIds: libraryFavoriteIds,
         watchStatusMap,
         followingIds,
         customLists,
         userName: userProfile.name,
+        aniListLists,
+        aniListUserName: aniListUserName || userProfile.name,
+        useAniListAccountData: userProfile.provider === 'anilist',
         catalogPool: pool,
       }),
-    [favoriteIds, watchStatusMap, followingIds, customLists, userProfile.name, pool]
+    [
+      libraryFavoriteIds,
+      watchStatusMap,
+      followingIds,
+      customLists,
+      userProfile.name,
+      userProfile.provider,
+      aniListLists,
+      aniListUserName,
+      pool,
+    ]
   );
 
   const recentlyAdded = useMemo(() => {
@@ -104,7 +129,7 @@ export function MyLibraryPage() {
       pool,
       playlists,
       watchHistory,
-      userName: userProfile.name === 'Profile' ? 'hayase' : userProfile.name,
+      userName: aniListUserName || (userProfile.name === 'Profile' ? 'hayase' : userProfile.name),
       limit: 12,
     });
     if (sortMode === 'title') {
@@ -114,7 +139,7 @@ export function MyLibraryPage() {
       return [...base].sort((a, b) => a.subtitle.localeCompare(b.subtitle));
     }
     return base;
-  }, [pool, playlists, watchHistory, userProfile.name, sortMode]);
+  }, [pool, playlists, watchHistory, userProfile.name, aniListUserName, sortMode]);
 
   const initials = getInitials(
     userProfile.name && userProfile.name !== 'Profile' ? userProfile.name : 'GG'
@@ -276,6 +301,13 @@ export function MyLibraryPage() {
                     {item.kind === 'list' ? (
                       item.isFavoriteTile ? (
                         <FavoriteStarTile size="md" />
+                      ) : item.coverUrl ? (
+                        <ArtworkDisplay
+                          imageUrl={item.coverUrl}
+                          alt={item.title}
+                          variant="poster"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
                       ) : (
                         <PlaylistGradientTile
                           title={item.coverText || item.title}

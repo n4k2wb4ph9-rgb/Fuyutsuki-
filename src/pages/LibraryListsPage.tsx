@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, ChevronRight, Plus, Star } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
+import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import {
   CreateListModal,
   FavoriteStarTile,
@@ -30,6 +31,9 @@ export function LibraryListsPage() {
     libraryIds,
     watchStatusMap,
     favoriteIds,
+    aniListFavorites,
+    aniListLists,
+    aniListUserName,
     followingIds,
     watchHistory,
     userProfile,
@@ -44,6 +48,13 @@ export function LibraryListsPage() {
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const headerMenuRef = useRef<HTMLDivElement>(null);
+  const libraryFavoriteIds = useMemo(
+    () =>
+      userProfile.provider === 'anilist'
+        ? aniListFavorites.map((entry) => entry.id)
+        : favoriteIds,
+    [userProfile.provider, aniListFavorites, favoriteIds]
+  );
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -63,17 +74,19 @@ export function LibraryListsPage() {
     () =>
       buildUserCollectionPool({
         libraryIds,
-        favoriteIds,
+        favoriteIds: libraryFavoriteIds,
         followingIds,
         watchStatusMap,
         watchHistory,
         catalogMap,
         trendingAnime,
         limit: 24,
+        includeCatalogFallback: userProfile.provider !== 'anilist',
       }),
     [
+      userProfile.provider,
       libraryIds,
-      favoriteIds,
+      libraryFavoriteIds,
       followingIds,
       watchStatusMap,
       watchHistory,
@@ -85,21 +98,27 @@ export function LibraryListsPage() {
   const playlists = useMemo(
     () =>
       buildLibraryPlaylists({
-        favoriteIds,
+        favoriteIds: libraryFavoriteIds,
         watchStatusMap,
         followingIds,
         customLists,
         userName: userProfile.name,
+        aniListLists,
+        aniListUserName: aniListUserName || userProfile.name,
+        useAniListAccountData: userProfile.provider === 'anilist',
         downloadedOnly,
         sortMode,
         catalogPool: pool,
       }),
     [
-      favoriteIds,
+      libraryFavoriteIds,
       watchStatusMap,
       followingIds,
       customLists,
       userProfile.name,
+      userProfile.provider,
+      aniListLists,
+      aniListUserName,
       downloadedOnly,
       sortMode,
       pool,
@@ -250,6 +269,13 @@ export function LibraryListsPage() {
               <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg ring-1 ring-white/10">
                 {item.isFavoriteTile ? (
                   <FavoriteStarTile size="sm" />
+                ) : item.coverUrl ? (
+                  <ArtworkDisplay
+                    imageUrl={item.coverUrl}
+                    alt={item.title}
+                    variant="poster"
+                    className="h-full w-full object-cover"
+                  />
                 ) : (
                   <PlaylistGradientTile
                     title={item.coverText}
@@ -263,6 +289,7 @@ export function LibraryListsPage() {
                 <p className="truncate text-[17px] font-medium tracking-tight text-white">
                   {item.title}
                 </p>
+                <p className="mt-0.5 truncate text-xs text-white/55">{item.subtitle}</p>
               </div>
 
               <ChevronRight
