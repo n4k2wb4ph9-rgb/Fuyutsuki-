@@ -574,6 +574,7 @@ export function DetailPage() {
         imageUrl={ambientImageUrl}
         fullPage={fullPageAmbient}
         colorHex={anime.coverColor || anime.artTheme.accent}
+        intensity={settings.ambientColorIntensity}
         gradient={buildAmbientBackdropGradient(fullPageAmbient)}
         testId="detail-ambient-background"
       />

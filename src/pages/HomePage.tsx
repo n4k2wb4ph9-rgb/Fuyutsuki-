@@ -191,6 +191,7 @@ export function HomePage() {
         imageUrl={effectiveHeroBackdropUrl}
         fullPage={settings.fullPageAmbientColors}
         colorHex={activeAnime?.coverColor || activeAnime?.artTheme.accent}
+        intensity={settings.ambientColorIntensity}
         testId="home-ambient-background"
       />
       <HomeHeroSection

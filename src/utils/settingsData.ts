@@ -90,6 +90,8 @@ export interface AppSettingsState {
   compactCards: boolean;
   dynamicAmbientColors: boolean;
   fullPageAmbientColors: boolean;
+  /** 0–100 how strong artwork colors tint backgrounds */
+  ambientColorIntensity: number;
   soundEffects: boolean;
   soundVolume: SoundVolumeMode;
   palette: string;
@@ -188,6 +190,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsState = {
   compactCards: false,
   dynamicAmbientColors: true,
   fullPageAmbientColors: false,
+  ambientColorIntensity: 55,
   soundEffects: true,
   soundVolume: 'normal',
   palette: 'anikura',
@@ -732,6 +735,13 @@ export function mergeSettingsWithDefaults(saved: unknown): AppSettingsState {
       typeof obj.fullPageAmbientColors === 'boolean'
         ? obj.fullPageAmbientColors
         : DEFAULT_APP_SETTINGS.fullPageAmbientColors,
+    ambientColorIntensity: (() => {
+      const raw = obj.ambientColorIntensity;
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+        return DEFAULT_APP_SETTINGS.ambientColorIntensity;
+      }
+      return Math.max(0, Math.min(100, Math.round(raw)));
+    })(),
     subtitles: {
       ...DEFAULT_SUBTITLE_STYLE,
       ...rawSub,

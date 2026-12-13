@@ -439,6 +439,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
     // Accent + palette CSS variables for Liquid Glass surfaces
     root.style.setProperty('--anikura-accent', settings.accentColor || '#FFFFFF');
+    root.style.setProperty('--anikura-ambient-intensity', String((settings.ambientColorIntensity ?? 55) / 100));
     root.style.setProperty('--anikura-accent-rgb', hexToRgbCss(settings.accentColor || '#FFFFFF'));
     root.dataset.palette = settings.palette || 'anikura';
     root.dataset.titleLanguage = settings.titleLanguage || 'english';

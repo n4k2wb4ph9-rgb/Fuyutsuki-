@@ -13,6 +13,7 @@ import {
   SettingsSection,
   SettingsSelect,
   SettingsSwitch,
+  SettingsRangeSlider,
 } from './SettingsPrimitives';
 
 const PROFILE_NAME_FONTS = [
@@ -203,6 +204,19 @@ export function AppearanceTab() {
             }
           />
         </SettingsRow>
+        <SettingsRangeSlider
+          id="ambient-color-intensity"
+          label="Artwork color intensity"
+          description="How strongly anime artwork colors tint the background across Home, detail pages, and profiles. Lower is softer; higher is richer."
+          value={settings.ambientColorIntensity}
+          valueLabel={`${settings.ambientColorIntensity}%`}
+          min={0}
+          max={100}
+          step={5}
+          onChange={(ambientColorIntensity) =>
+            updateSettings({ ambientColorIntensity })
+          }
+        />
       </SettingsSection>
 
       <SettingsSection title="Profile">

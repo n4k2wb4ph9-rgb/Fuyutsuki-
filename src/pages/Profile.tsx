@@ -812,6 +812,7 @@ export function Profile() {
     >
       <AmbientColorBackdrop
         enabled={dynamicAmbientColors}
+        intensity={settings.ambientColorIntensity}
         imageUrl={heroAmbientBackdrop}
         fullPage={settings.fullPageAmbientColors}
         colorHex={profileAmbientColor || palette.sourceHex}
