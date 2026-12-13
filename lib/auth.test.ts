@@ -33,16 +33,46 @@ test('password limits reject weak and oversized inputs before hashing', () => {
   assert.equal(tooLong.ok, false);
 });
 
-test('OAuth token persistence fails closed when the encryption key is missing', () => {
+test('OAuth token persistence generates a private key file when AUTH_ENCRYPTION_KEY is missing', async () => {
   const savedKey = process.env.AUTH_ENCRYPTION_KEY;
   delete process.env.AUTH_ENCRYPTION_KEY;
   try {
     const result = auth.upsertOAuthUser({
-      provider: 'test', externalId: 'no-key-user', name: 'No Key', accessToken: 'secret',
+      provider: 'test',
+      externalId: 'generated-key-user',
+      name: 'Generated Key',
+      accessToken: 'generated-key-provider-token',
+    });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+
+    const keyPath = path.join(tempDir, '.oauth-encryption-key');
+    const storedKey = fs.readFileSync(keyPath, 'utf8').trim();
+    assert.match(storedKey, /^[\da-f]{64}$/i);
+    assert.equal(fs.statSync(keyPath).mode & 0o077, 0);
+
+    const restartedAuth = await import(`./auth.ts?key-reload=${Date.now()}`);
+    assert.equal(
+      restartedAuth.getFullUserRecordFromToken(result.token)?.oauthAccessToken,
+      'generated-key-provider-token'
+    );
+    assert.equal(fs.readFileSync(path.join(tempDir, 'users.json'), 'utf8').includes('generated-key-provider-token'), false);
+  } finally {
+    if (savedKey !== undefined) process.env.AUTH_ENCRYPTION_KEY = savedKey;
+  }
+});
+
+test('a short configured encryption key still fails closed', () => {
+  const savedKey = process.env.AUTH_ENCRYPTION_KEY;
+  process.env.AUTH_ENCRYPTION_KEY = 'too-short';
+  try {
+    const result = auth.upsertOAuthUser({
+      provider: 'test', externalId: 'short-key-user', name: 'Short Key', accessToken: 'secret',
     });
     assert.equal(result.ok, false);
   } finally {
     if (savedKey !== undefined) process.env.AUTH_ENCRYPTION_KEY = savedKey;
+    else delete process.env.AUTH_ENCRYPTION_KEY;
   }
 });
 
