@@ -199,14 +199,24 @@ export function HomePage() {
 
   return (
     <div className="relative isolate min-h-screen bg-black pb-16 text-white">
-      <AmbientColorBackdrop
-        enabled={settings.dynamicAmbientColors}
-        imageUrl={effectiveHeroBackdropUrl}
-        fullPage={settings.fullPageAmbientColors}
-        colorHex={activeAnime?.coverColor || activeAnime?.artTheme.accent}
-        intensity={settings.ambientColorIntensity}
-        testId="home-ambient-background"
-      />
+      {/* One continuous artwork-derived surface behind both the hero and its shelves. */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-x-0 top-0 ${settings.fullPageAmbientColors ? 'bottom-0' : 'h-[1250px] sm:h-[1450px]'}`}
+        style={settings.fullPageAmbientColors ? undefined : {
+          maskImage: 'linear-gradient(to bottom, black 0%, black 55%, transparent 100%)',
+          WebkitMaskImage: 'linear-gradient(to bottom, black 0%, black 55%, transparent 100%)',
+        }}
+      >
+        <AmbientColorBackdrop
+          enabled={settings.dynamicAmbientColors}
+          imageUrl={effectiveHeroBackdropUrl}
+          fullPage={settings.fullPageAmbientColors}
+          colorHex={activeAnime?.coverColor || activeAnime?.artTheme.accent}
+          intensity={settings.ambientColorIntensity}
+          testId="home-ambient-background"
+        />
+      </div>
       <HomeHeroSection
         heroItems={heroItems}
         safeHeroIndex={safeHeroIndex}
