@@ -353,23 +353,7 @@ export function PlaylistDetailPage() {
   };
 
   return (
-    <div className="relative isolate min-h-screen overflow-x-hidden bg-[#080808] pb-32 text-white">
-      {/* Full-screen ambient cover blur, dimmed to keep album text and controls crisp. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-      >
-        {heroCoverUrl && (
-          <img
-            src={heroCoverUrl}
-            alt=""
-            className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-3xl"
-          />
-        )}
-        <div className="absolute inset-0 bg-black/60" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/55 to-black/90" />
-      </div>
-
+    <div className="relative isolate min-h-screen overflow-x-hidden bg-[#111] pb-32 text-white">
       {/* Floating Apple Music Album Top Bar */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-40 bg-gradient-to-b from-black/55 via-black/20 to-transparent backdrop-blur-[2px]">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 pt-[max(env(safe-area-inset-top),0.85rem)] pb-4 sm:px-8 sm:pt-5">
@@ -461,100 +445,93 @@ export function PlaylistDetailPage() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="relative z-10 mx-auto max-w-4xl px-4 pt-24 sm:px-8 sm:pt-28">
-        {/* HERO SECTION (Apple Music album treatment) */}
-        <section className="relative isolate flex flex-col items-center text-center">
-          {/* Centered single-image artwork, independent of the blurred ambient background. */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="relative aspect-square w-[72vw] max-w-[22rem] overflow-hidden rounded-xl bg-black/30 shadow-[0_18px_48px_rgba(0,0,0,0.45)] ring-1 ring-white/15"
-          >
-            <ArtworkDisplay
-              imageUrl={heroCoverUrl}
-              alt={definition.title}
-              artTheme={tracks[0]?.artTheme}
-              variant="poster"
-              className="h-full w-full object-cover"
+      {/* Full-width album art hero; the cover fills the viewport edge-to-edge. */}
+      <main className="relative z-10">
+        <section className="relative h-[55vh] min-h-[440px] w-full overflow-hidden bg-[#111] text-center">
+          {heroCoverUrl ? (
+            <img
+              src={heroCoverUrl}
+              alt={`${definition.title} cover`}
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 h-full w-full object-cover"
             />
-          </motion.div>
+          ) : (
+            <div className="absolute inset-0 bg-[#111]" aria-hidden="true" />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#111] via-[#111]/40 to-transparent" />
 
-          {/* Title, Subtitle, Metadata Line */}
-          <h1 className="mt-6 text-4xl font-bold tracking-tight text-white sm:text-5xl">
-            {definition.title}
-          </h1>
-          <p className="mt-1 text-xl font-normal text-gray-200">
-            Created by {displayCreator}
-          </p>
-          <p className="mt-1 text-sm font-normal tabular-nums text-gray-400">
-            Anime · {isAniListAccountPlaylist ? '' : `${definition.year} · `}{tracks.length}{' '}
-            {tracks.length === 1 ? 'Show' : 'Shows'}
-          </p>
-
-          {/* Apple Music-style Shuffle / Play / Add action bar. */}
-          <div className="mt-6 flex w-full max-w-xl items-center justify-center gap-4 px-3">
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.92 }}
-              onClick={handleShufflePlay}
-              aria-label="Shuffle random episode"
-              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white/12 text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-            >
-              <Shuffle className="h-5 w-5" aria-hidden="true" />
-            </motion.button>
-
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.94 }}
-              onClick={handlePlayFirst}
-              aria-label="Play playlist"
-              className="flex h-16 flex-1 items-center justify-center gap-3 rounded-full bg-white px-6 text-lg font-bold text-black shadow-lg transition-colors hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-            >
-              <Play className="h-5 w-5 fill-current" aria-hidden="true" />
-              <span>Play</span>
-            </motion.button>
-
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.92 }}
-              onClick={handleSavePlaylist}
-              aria-label={isSavedPlaylist ? 'Saved playlist' : 'Add playlist to library'}
-              className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-[#0A84FF] ${
-                isSavedPlaylist || allTracksInLibrary
-                  ? 'bg-[#0A84FF]/30 text-[#7DD3FC] ring-1 ring-[#0A84FF]/50'
-                  : 'bg-white/14 text-white hover:bg-white/24'
-              }`}
-            >
-              {isSavedPlaylist || allTracksInLibrary ? (
-                <Check className="h-5 w-5" aria-hidden="true" />
-              ) : (
-                <Plus className="h-5 w-5" aria-hidden="true" />
-              )}
-            </motion.button>
-          </div>
-
-          {/* Short Description + 'MORE' trigger (IMG_5613 & IMG_5614 1-to-1) */}
-          <div className="mt-6 flex w-full items-end justify-between gap-3 text-left">
-            <p className="line-clamp-2 flex-1 text-base leading-relaxed text-gray-300">
-              {definition.shortDescription}
+          <div className="absolute inset-x-0 bottom-0 z-10 flex w-full flex-col items-center px-4 pb-6">
+            <h1 className="text-4xl font-bold text-white sm:text-5xl">
+              {definition.title}
+            </h1>
+            <p className="mt-1 text-lg text-gray-200">
+              Created by {displayCreator}
             </p>
-            <button
-              type="button"
-              onClick={() => setDescriptionModalOpen(true)}
-              className="shrink-0 pb-0.5 text-xs font-bold uppercase tracking-wider text-gray-300 transition-opacity hover:opacity-80"
-            >
-              More
-            </button>
+            <p className="mt-1 text-sm tabular-nums text-gray-400">
+              Anime · {isAniListAccountPlaylist ? '' : `${definition.year} · `}{tracks.length}{' '}
+              {tracks.length === 1 ? 'Show' : 'Shows'}
+            </p>
+
+            <div className="mt-5 flex w-full max-w-[420px] items-center justify-center gap-4 px-3">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.92 }}
+                onClick={handleShufflePlay}
+                aria-label="Shuffle playlist"
+                className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+              >
+                <Shuffle className="h-6 w-6" aria-hidden="true" />
+              </motion.button>
+
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.04 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={handlePlayFirst}
+                aria-label="Play playlist"
+                className="flex h-16 flex-1 items-center justify-center gap-3 rounded-full bg-white px-6 text-lg font-bold text-black transition-colors hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+              >
+                <Play className="h-5 w-5 fill-current" aria-hidden="true" />
+                <span>Play</span>
+              </motion.button>
+
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.92 }}
+                onClick={handleSavePlaylist}
+                aria-label={isSavedPlaylist ? 'Saved playlist' : 'Add playlist to library'}
+                className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+              >
+                {isSavedPlaylist || allTracksInLibrary ? (
+                  <Check className="h-6 w-6" aria-hidden="true" />
+                ) : (
+                  <Plus className="h-6 w-6" aria-hidden="true" />
+                )}
+              </motion.button>
+            </div>
           </div>
         </section>
 
-        {/* NUMBERED TRACKLIST / ANIME LIST (IMG_5613 & IMG_5615 1-to-1) */}
-        <section className="mt-6" aria-label="Playlist Anime List">
+        <div className="mx-auto w-full max-w-4xl px-4 sm:px-8">
+          <section className="mt-6" aria-label="Playlist description">
+            <div className="flex w-full items-end justify-between gap-3 text-left">
+              <p className="line-clamp-2 flex-1 text-base leading-relaxed text-gray-300">
+                {definition.shortDescription}
+              </p>
+              <button
+                type="button"
+                onClick={() => setDescriptionModalOpen(true)}
+                className="shrink-0 pb-0.5 text-xs font-bold uppercase tracking-wider text-gray-300 transition-opacity hover:opacity-80"
+              >
+                More
+              </button>
+            </div>
+          </section>
+
+          {/* NUMBERED TRACKLIST / ANIME LIST (IMG_5613 & IMG_5615 1-to-1) */}
+          <section className="mt-6" aria-label="Playlist Anime List">
           <div className="border-t border-white/10">
             {tracks.length === 0 && (
               <p className="py-8 text-center text-sm text-white/55">
@@ -957,6 +934,7 @@ export function PlaylistDetailPage() {
         </section>
           </>
         )}
+        </div>
       </main>
 
       {/* EDITORIAL DESCRIPTION MODAL (IMG_5614 1-to-1) */}
