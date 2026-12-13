@@ -8,43 +8,43 @@
     "dev": "tsx server.ts",
     "test": "node --import tsx --test lib/*.test.ts lib/**/*.test.ts src/**/*.test.ts",
     "start": "tsx server.ts",
-    "prebuild": "node -e \"const fs=require('fs');const path=require('path');const anime='src/types/anime.ts';const mock='src/data/mockData.ts';if(!fs.existsSync(anime)){console.error('FATAL: missing '+anime);process.exit(1)}fs.mkdirSync('src/data',{recursive:true});if(!fs.existsSync(mock)){fs.writeFileSync(mock,\"/** Auto-restored barrel — do not delete. */\\nexport * from '../types/anime';\\nexport { default } from '../types/anime';\\n\");console.log('prebuild: restored '+mock)}\"",
+    "prebuild": "node -e \"const fs=require('fs');const anime='src/types/anime.ts';const mock='src/data/mockData.ts';if(!fs.existsSync(anime)){console.error('FATAL: missing '+anime);process.exit(1)}fs.mkdirSync('src/data',{recursive:true});if(!fs.existsSync(mock)){fs.writeFileSync(mock,'/** Auto-restored barrel. DO NOT DELETE. */\\nexport * from \\('../types/anime\\');\\nexport { default } from \\('../types/anime\\');\\n');console.log('prebuild: restored '+mock)}\"",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@google/genai": "^1.30.0",
-    "@tailwindcss/vite": "^4.1.14",
-    "@vitejs/plugin-react": "^5.0.4",
+    "@google/genai": "^2.4.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "@vitejs/plugin-react": "^6.1.1",
     "anime-sdk": "^1.1.0",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
-    "framer-motion": "^12.23.24",
-    "hls.js": "^1.6.15",
+    "framer-motion": "^14.14.0",
+    "hls.js": "^1.7.4",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "react-fontpicker-ts": "^1.2.0",
-    "react-router-dom": "^7.9.4",
-    "tsx": "^4.20.6",
-    "vite": "^6.2.0"
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "react-fontpicker-ts": "^1.3.0",
+    "react-router-dom": "^7.18.7",
+    "tsx": "^4.21.0",
+    "vite": "^8.3.0"
   },
   "overrides": {
-    "glob": "^11.0.0",
-    "minimatch": "^10.0.0"
+    "glob": "^14.0.6",
+    "minimatch": "^11.0.8"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
-    "@types/react": "^19.2.7",
-    "@types/react-dom": "^19.2.3",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
-    "tailwindcss": "^4.1.14",
-    "typescript": "~5.8.2",
-    "vite-plugin-pwa": "^1.1.0"
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^7.0.2",
+    "vite-plugin-pwa": "^2.0.0"
   }
 }
