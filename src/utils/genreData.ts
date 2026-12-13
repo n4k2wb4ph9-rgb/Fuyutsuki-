@@ -268,17 +268,6 @@ export function findGenreCategory(rawSlugOrName?: string | null): GenreCategoryI
   };
 }
 
-/** Prefer the selected artwork's dominant hue, with the category accent as a reliable fallback. */
-export function resolveGenreAmbientColor(
-  category: Pick<GenreCategoryItem, 'accentColor'>,
-  artworkColor?: string | null
-): string {
-  const color = artworkColor?.trim();
-  return color && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color)
-    ? color
-    : category.accentColor;
-}
-
 export function deduplicateAnimeShelves(
   primaryList: AnimeEntry[],
   secondaryList: AnimeEntry[],
