@@ -174,7 +174,7 @@ async function createServer() {
   const port = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
   if (isProd && !process.env.AUTH_DATA_DIR?.trim()) {
-    console.warn('[auth] AUTH_DATA_DIR is unset; account data will use the app filesystem and may not survive redeploys. Configure a persistent private disk.');
+    console.warn('[auth] AUTH_DATA_DIR is unset; account data and the generated OAuth encryption key will use the app filesystem and may not survive redeploys. Configure a persistent private disk.');
   }
 
   app.disable('x-powered-by');

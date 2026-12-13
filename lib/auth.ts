@@ -45,10 +45,62 @@ const STORE_PATH = path.join(DATA_DIR, 'users.json');
 const SESSION_DAYS = 30;
 const MIN_PASSWORD = 10;
 
+const OAUTH_ENCRYPTION_KEY_PATH = path.join(DATA_DIR, '.oauth-encryption-key');
+let cachedFileEncryptionKey: Buffer | null | undefined;
+
+function readOAuthEncryptionKeyFile(): Buffer | null {
+  try {
+    const info = fs.lstatSync(OAUTH_ENCRYPTION_KEY_PATH);
+    if (!info.isFile() || info.isSymbolicLink()) return null;
+    fs.chmodSync(OAUTH_ENCRYPTION_KEY_PATH, 0o600);
+    const secret = fs.readFileSync(OAUTH_ENCRYPTION_KEY_PATH, 'utf8').trim();
+    if (!/^[\da-f]{64}$/i.test(secret)) return null;
+    return Buffer.from(secret, 'hex');
+  } catch {
+    return null;
+  }
+}
+
+function createOrReadOAuthEncryptionKeyFile(): Buffer | null {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+    fs.chmodSync(DATA_DIR, 0o700);
+
+    const existingKey = readOAuthEncryptionKeyFile();
+    if (existingKey) return existingKey;
+
+    const generatedSecret = crypto.randomBytes(32).toString('hex');
+    try {
+      fs.writeFileSync(OAUTH_ENCRYPTION_KEY_PATH, `${generatedSecret}\n`, {
+        encoding: 'utf8',
+        flag: 'wx',
+        mode: 0o600,
+      });
+    } catch (error) {
+      // Another process may have created the key at the same time. Never overwrite it.
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null;
+    }
+
+    const key = readOAuthEncryptionKeyFile();
+    if (key) {
+      console.warn('[auth] AUTH_ENCRYPTION_KEY is unset; using a private key in AUTH_DATA_DIR. Keep AUTH_DATA_DIR persistent to preserve OAuth connections across deploys.');
+    }
+    return key;
+  } catch {
+    return null;
+  }
+}
+
 function getOAuthEncryptionKey(): Buffer | null {
   const secret = process.env.AUTH_ENCRYPTION_KEY?.trim();
-  if (!secret || Buffer.byteLength(secret) < 32) return null;
-  return crypto.createHash('sha256').update(secret).digest();
+  if (secret) {
+    if (Buffer.byteLength(secret) < 32) return null;
+    return crypto.createHash('sha256').update(secret).digest();
+  }
+
+  if (cachedFileEncryptionKey !== undefined) return cachedFileEncryptionKey;
+  cachedFileEncryptionKey = createOrReadOAuthEncryptionKeyFile();
+  return cachedFileEncryptionKey;
 }
 
 function encryptOAuthToken(token: string): string | null {
@@ -285,7 +337,7 @@ export function upsertOAuthUser(input: {
   }
   const encryptedAccessToken = input.accessToken ? encryptOAuthToken(input.accessToken) ?? undefined : undefined;
   if (input.accessToken && !encryptedAccessToken) {
-    return { ok: false, error: 'Set AUTH_ENCRYPTION_KEY (at least 32 characters) before connecting OAuth accounts.' };
+    return { ok: false, error: 'Could not securely persist the OAuth token. Set AUTH_ENCRYPTION_KEY to a 32+ character value or make AUTH_DATA_DIR writable.' };
   }
 
   const store = ensureStore();
