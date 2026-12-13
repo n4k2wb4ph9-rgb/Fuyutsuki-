@@ -63,7 +63,7 @@ export function AmbientColorBackdrop({
     <div
       aria-hidden="true"
       data-testid={testId}
-      className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}
+      className={`pointer-events-none absolute inset-0 -z-10 overflow-hidden ${className}`}
     >
       {pendingImage && (
         <img
