@@ -392,3 +392,27 @@ a,
   color: rgba(255, 255, 255, 0.7) !important;
 }
 
+
+/* Clear glass keeps the profile visible beneath the statistics sheet. */
+.community-stats-glass {
+  background: linear-gradient(145deg, rgba(45, 52, 59, 0.38), rgba(15, 21, 26, 0.48));
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 24px 70px rgba(0, 0, 0, 0.45);
+}
+
+.community-stats-glass::backdrop {
+  background: rgba(0, 0, 0, 0.32);
+}
+
+.community-stats-glass-header {
+  background: rgba(23, 29, 34, 0.36);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .community-stats-glass, .community-stats-glass-header {
+    background: rgba(23, 29, 34, 0.94);
+  }
+}
