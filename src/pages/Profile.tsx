@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { getInitials } from '../utils/libraryData';
 import { SUBTITLE_FONTS } from '../utils/settingsData';
+import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { useAppState } from '../context/AppStateContext';
 import { browseAniListAnime, fetchAnimeMovies } from '../api/anilist';
 import type { AnimeEntry } from '../data/mockData';
@@ -572,7 +573,7 @@ export function Profile() {
     <div
       className="relative min-h-screen overflow-x-hidden pb-32 text-white"
       style={{
-        background: `linear-gradient(180deg, ${palette.topGlow} 0px, ${palette.topGlow} 360px, ${palette.midGlow} 820px, ${palette.bottomBg} 1500px, ${palette.deepBg} 100%)`,
+        background: `linear-gradient(180deg, color-mix(in srgb, ${palette.topGlow} ${settings.ambientColorIntensity}%, #000) 0px, color-mix(in srgb, ${palette.topGlow} ${settings.ambientColorIntensity}%, #000) 360px, color-mix(in srgb, ${palette.midGlow} ${settings.ambientColorIntensity}%, #000) 820px, color-mix(in srgb, ${palette.bottomBg} ${settings.ambientColorIntensity}%, #000) 1500px, color-mix(in srgb, ${palette.deepBg} ${settings.ambientColorIntensity}%, #000) 100%)`,
         transition: 'background 450ms ease',
       }}
     >
@@ -699,6 +700,14 @@ export function Profile() {
 
       {/* 1. HERO HEADER (Seamless dissolve into derived background palette) */}
 <section className="relative overflow-hidden">
+        {!backgroundState.bannerPreset && (
+          <AmbientColorBackdrop
+            imageUrl={heroAmbientBackdrop}
+            intensity={settings.ambientColorIntensity}
+            className="h-[420px] sm:h-[490px]"
+            testId="profile-artwork-ambient"
+          />
+        )}
         {/* Soft full-bleed ambient color atmosphere behind focal art (fades to 0% cleanly before bottom) */}
         {(backgroundState.bannerPreset || heroAmbientBackdrop) && (
           <div
@@ -713,15 +722,19 @@ export function Profile() {
           >
             {backgroundState.bannerPreset ? (
               <div
-                className="h-full w-full scale-105 opacity-75 blur-xl"
-                style={{ background: backgroundState.bannerPreset.cssGradient }}
+                className="h-full w-full scale-105 blur-xl"
+                style={{
+                  background: backgroundState.bannerPreset.cssGradient,
+                  opacity: (settings.ambientColorIntensity / 100) * 0.75,
+                }}
               />
             ) : (
               <img
                 src={heroAmbientBackdrop}
                 alt=""
                 referrerPolicy="no-referrer"
-                className="h-full w-full scale-110 object-cover opacity-40 blur-2xl"
+                className="h-full w-full scale-110 object-cover blur-2xl"
+                style={{ opacity: (settings.ambientColorIntensity / 100) * 0.4 }}
               />
             )}
           </div>

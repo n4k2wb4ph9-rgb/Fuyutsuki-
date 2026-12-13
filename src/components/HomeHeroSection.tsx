@@ -18,6 +18,7 @@ import {
 import type { AnimeEntry } from '../data/mockData';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from './ArtworkDisplay';
+import { AmbientColorBackdrop } from './AmbientColorBackdrop';
 import { HeroTitle } from './HeroTitle';
 import { WATCH_STATUS_LABELS, type WatchStatus } from '../utils/catalog';
 import { splitDetailTitle } from '../utils/detailFormatters';
@@ -63,6 +64,7 @@ export function HomeHeroSection({
   const navigate = useNavigate();
   const {
     userProfile,
+    settings,
     setProfileOpen,
     openPlayer,
     isInLibrary,
@@ -158,6 +160,12 @@ export function HomeHeroSection({
       </div>
 
       <div className="relative min-h-[590px] w-full overflow-hidden bg-black sm:min-h-[640px] lg:min-h-[680px]">
+        <AmbientColorBackdrop
+          imageUrl={effectiveHeroBackdropUrl}
+          intensity={settings.ambientColorIntensity}
+          className="z-[1]"
+          testId="home-artwork-ambient"
+        />
         {activeAnime ? (
           <>
             {/* Scroll-Parallax Edge-to-Edge Hero Key Artwork */}

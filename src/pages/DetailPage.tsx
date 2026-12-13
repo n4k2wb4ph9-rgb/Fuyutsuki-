@@ -40,6 +40,7 @@ import {
   deriveTomatometerCardData,
 } from '../utils/detailFormatters';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { DetailHeroSection } from '../components/DetailHeroSection';
 import { DetailStickyHeader } from '../components/DetailStickyHeader';
 import { PersonAvatar } from '../components/PersonAvatar';
@@ -585,30 +586,17 @@ export function DetailPage() {
       >
         {/* Base dominant color atmosphere fallback from anime artTheme */}
         <div
-          className={`absolute inset-0 bg-gradient-to-b opacity-55 ${anime.artTheme}`}
+          className={`absolute inset-0 bg-gradient-to-b ${anime.artTheme}`}
+          style={{ opacity: (settings.ambientColorIntensity / 100) * 0.4 }}
         />
 
-        {/* Heavily blurred & darkened hero/poster image with smooth season crossfade */}
-        <AnimatePresence mode="sync" initial={false}>
-          {ambientImageUrl && !ambientImgFailed && (
-            <motion.img
-              key={`ambient-s${activeSeasonNumber}:${ambientImageUrl}`}
-              src={ambientImageUrl}
-              alt=""
-              referrerPolicy="no-referrer"
-              onError={() => setAmbientImgFailed(true)}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className={`absolute inset-0 h-full w-full scale-125 object-cover blur-[90px] saturate-[1.45] ${
-                fullPageAmbient
-                  ? 'object-center brightness-[0.38]'
-                  : 'object-top brightness-[0.42]'
-              }`}
-            />
-          )}
-        </AnimatePresence>
+        <AmbientColorBackdrop
+          imageUrl={ambientImgFailed ? undefined : ambientImageUrl}
+          intensity={settings.ambientColorIntensity}
+          fullPage={fullPageAmbient}
+          testId="detail-artwork-ambient"
+          onError={() => setAmbientImgFailed(true)}
+        />
 
         {/* Smooth vertical gradient overlay (fades to solid #000000 or maintains ambient color) */}
         <div

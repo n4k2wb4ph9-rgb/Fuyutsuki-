@@ -24,6 +24,14 @@ test('mergeSettingsWithDefaults preserves defaults when partial or legacy storag
   assert.equal(merged.seekStepSeconds, DEFAULT_APP_SETTINGS.seekStepSeconds);
   assert.equal(merged.subtitles.preset, 'anikura');
   assert.equal(merged.keyboardShortcuts.playPause, 'Space / K');
+  assert.equal(merged.ambientColorIntensity, 55);
+});
+
+test('mergeSettingsWithDefaults clamps artwork color intensity and defaults invalid values', () => {
+  assert.equal(mergeSettingsWithDefaults({ ambientColorIntensity: -20 }).ambientColorIntensity, 0);
+  assert.equal(mergeSettingsWithDefaults({ ambientColorIntensity: 140 }).ambientColorIntensity, 100);
+  assert.equal(mergeSettingsWithDefaults({ ambientColorIntensity: 'invalid' }).ambientColorIntensity, 55);
+  assert.equal(mergeSettingsWithDefaults({ ambientColorIntensity: Number.NaN }).ambientColorIntensity, 55);
 });
 
 test('applySubtitlePreset updates font, colors, edge, and background opacity cleanly', () => {

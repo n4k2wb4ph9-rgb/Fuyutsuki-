@@ -9,6 +9,7 @@ import {
   type ThemePreference,
 } from '../../utils/settingsData';
 import {
+  SettingsRangeSlider,
   SettingsRow,
   SettingsSection,
   SettingsSelect,
@@ -48,6 +49,20 @@ export function AppearanceTab() {
             }}
           />
         </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection title="Artwork">
+        <SettingsRangeSlider
+          id="ambient-color-intensity"
+          label="Artwork color intensity"
+          valueLabel={`${settings.ambientColorIntensity}%`}
+          description="Adjust how strongly artwork colors tint Home, Detail, and Profile backgrounds."
+          value={settings.ambientColorIntensity}
+          min={0}
+          max={100}
+          step={1}
+          onChange={(ambientColorIntensity) => updateSettings({ ambientColorIntensity })}
+        />
       </SettingsSection>
 
       <SettingsSection title="Profile">
