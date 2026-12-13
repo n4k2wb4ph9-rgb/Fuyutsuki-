@@ -353,7 +353,22 @@ export function PlaylistDetailPage() {
   };
 
   return (
-    <div className="relative isolate min-h-screen overflow-x-hidden bg-[#111] pb-32 text-white">
+    <div className="relative isolate min-h-screen overflow-x-hidden bg-transparent pb-32 text-white">
+      {/* Cover art continues behind the page as a fixed ambient background. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 h-full w-full overflow-hidden"
+      >
+        {heroCoverUrl && (
+          <img
+            src={heroCoverUrl}
+            alt=""
+            className="absolute inset-0 h-full w-full scale-150 object-cover opacity-40 blur-3xl"
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-black/50 to-black" />
+      </div>
+
       {/* Floating Apple Music Album Top Bar */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-40 bg-gradient-to-b from-black/55 via-black/20 to-transparent backdrop-blur-[2px]">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 pt-[max(env(safe-area-inset-top),0.85rem)] pb-4 sm:px-8 sm:pt-5">
@@ -446,7 +461,7 @@ export function PlaylistDetailPage() {
       </header>
 
       {/* Full-width album art hero; the cover fills the viewport edge-to-edge. */}
-      <main className="relative z-10">
+      <main className="relative z-10 bg-transparent">
         <section className="relative h-[55vh] min-h-[440px] w-full overflow-hidden bg-[#111] text-center">
           {heroCoverUrl ? (
             <img
