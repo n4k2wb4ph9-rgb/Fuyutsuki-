@@ -178,23 +178,6 @@ export function Profile() {
     Record<TrackerProvider, LinkedAccountConfig | null>
   >(() => readLinkedAccounts());
   const [externalProfile, setExternalProfile] = useState<ExternalUserProfile | null>(null);
-  useEffect(() => {
-    if (!routeUsername?.trim()) return;
-    const controller = new AbortController();
-    let cancelled = false;
-    (async () => {
-      const al = await fetchAniListPublicProfile(
-        routeUsername.trim(),
-        undefined,
-        controller.signal
-      );
-      if (!cancelled && al) setExternalProfile(al);
-    })();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [routeUsername]);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isPublicProfileLoading, setPublicProfileLoading] = useState(
     Boolean(publicUsername)
@@ -695,7 +678,10 @@ export function Profile() {
         }
         const hydrated = await fetchActiveAniListUsers(40, controller.signal).then(async (live) => {
         if (live.length > 0) return live;
+        return fetchActiveAniListUsers(40, controller.signal).then(async (live) => {
+        if (live.length > 0) return live;
         return hydrateCommunityUsers(similarTastesBase, controller.signal);
+      });
       });
         if (!controller.signal.aborted) setCommunityUsers(hydrated);
       } catch {
