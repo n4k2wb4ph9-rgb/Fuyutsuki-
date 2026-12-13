@@ -416,21 +416,23 @@ export function buildLibraryPlaylists(params: {
     animeIds: list.animeIds,
   }));
 
-  const aniListRows: LibraryPlaylistRow[] = aniListLists.map((list, index) => ({
-    id: list.id,
-    title: list.name,
-    subtitle: `Created by ${aniListUserName || 'AniList user'}`,
-    count: list.entries.length,
-    targetRoute: `/profile/playlist/${encodeURIComponent(list.id)}`,
-    isFavoriteTile: false,
-    isCustom: true,
-    isDownloaded: false,
-    gradient: PLAYLIST_GRADIENT_PRESETS[(index + 1) % PLAYLIST_GRADIENT_PRESETS.length],
-    coverText: list.name,
-    coverUrl: list.entries[0]?.coverImage,
-    isAniList: true,
-    animeIds: list.entries.map((entry) => entry.animeId),
-  }));
+  const aniListRows: LibraryPlaylistRow[] = aniListLists
+    .filter((list) => Array.isArray(list.entries) && list.entries.length > 0)
+    .map((list, index) => ({
+      id: list.id,
+      title: list.name,
+      subtitle: `Created by ${aniListUserName || 'AniList user'}`,
+      count: list.entries.length,
+      targetRoute: `/profile/playlist/${encodeURIComponent(list.id)}`,
+      isFavoriteTile: false,
+      isCustom: true,
+      isDownloaded: false,
+      gradient: PLAYLIST_GRADIENT_PRESETS[(index + 1) % PLAYLIST_GRADIENT_PRESETS.length],
+      coverText: list.name,
+      coverUrl: list.entries[0]?.coverImage,
+      isAniList: true,
+      animeIds: list.entries.map((entry) => entry.animeId),
+    }));
 
   let rows = [
     ...aniListRows,

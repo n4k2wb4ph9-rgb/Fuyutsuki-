@@ -1,6 +1,7 @@
 import type { AniListListsSuccess } from '../api/authClient';
 
 export const ANILIST_CACHE_PREFIX = 'anilist_cache_';
+export const ANILIST_LIST_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_VERSION = 1;
 
 export interface AniListCacheStorage {
@@ -15,6 +16,11 @@ interface AniListListsCacheEnvelope {
   version: number;
   cachedAt: number;
   payload: AniListListsSuccess;
+}
+
+export interface AniListListsCacheSnapshot {
+  payload: AniListListsSuccess;
+  cachedAt: number;
 }
 
 function getStorage(storage?: AniListCacheStorage | null): AniListCacheStorage | null {
@@ -58,10 +64,10 @@ function isAniListListsSuccess(value: unknown): value is AniListListsSuccess {
   );
 }
 
-export function readAniListListsCache(
+export function readAniListListsCacheSnapshot(
   usernameOrId: string | number | null | undefined,
   storage?: AniListCacheStorage | null
-): AniListListsSuccess | null {
+): AniListListsCacheSnapshot | null {
   const key = getAniListListsCacheKey(usernameOrId);
   const target = getStorage(storage);
   if (!key || !target) return null;
@@ -77,10 +83,27 @@ export function readAniListListsCache(
     ) {
       return null;
     }
-    return envelope.payload;
+    return { payload: envelope.payload, cachedAt: envelope.cachedAt as number };
   } catch {
     return null;
   }
+}
+
+/** Read cached data even when stale, so it can render while an expired cache refreshes. */
+export function readAniListListsCache(
+  usernameOrId: string | number | null | undefined,
+  storage?: AniListCacheStorage | null
+): AniListListsSuccess | null {
+  return readAniListListsCacheSnapshot(usernameOrId, storage)?.payload ?? null;
+}
+
+export function isAniListListsCacheFresh(cachedAt: number, now = Date.now()): boolean {
+  return (
+    Number.isFinite(cachedAt) &&
+    cachedAt > 0 &&
+    now >= cachedAt &&
+    now - cachedAt < ANILIST_LIST_CACHE_TTL_MS
+  );
 }
 
 export function writeAniListListsCache(

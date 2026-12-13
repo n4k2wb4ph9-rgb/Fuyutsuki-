@@ -59,7 +59,8 @@ import {
 } from '../api/authClient';
 import {
   clearAniListListsCache,
-  readAniListListsCache,
+  isAniListListsCacheFresh,
+  readAniListListsCacheSnapshot,
   writeAniListListsCache,
 } from '../utils/anilistCache';
 import {
@@ -807,7 +808,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
       if (next.provider === 'anilist') {
         const cacheIdentity = user.name.trim() || user.externalId || user.id;
-        const cachedLists = readAniListListsCache(cacheIdentity);
+        const cacheSnapshot = readAniListListsCacheSnapshot(cacheIdentity);
+        const cachedLists = cacheSnapshot?.payload ?? null;
         if (cachedLists) {
           applyAniListListsData(cachedLists, next.name);
         } else {
@@ -815,9 +817,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           setAniListFavorites([]);
           setAniListUserName(next.name);
         }
-        setAniListSyncStatus('loading');
 
-        // Render the cache first; the authenticated refresh runs without blocking route display.
+        if (cacheSnapshot && isAniListListsCacheFresh(cacheSnapshot.cachedAt)) {
+          setAniListSyncStatus('loaded');
+          if (opts?.importLists) {
+            showToast(
+              cacheSnapshot.payload.count
+                ? `Loaded ${cacheSnapshot.payload.count} saved titles from AniList`
+                : 'Signed in with AniList'
+            );
+          }
+          return;
+        }
+
+        setAniListSyncStatus('loading');
+        // Show stale cache immediately; only hit AniList when that cache is at least 24h old.
         void refreshAniListLists(
           token,
           cacheIdentity,

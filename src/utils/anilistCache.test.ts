@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import type { AniListListsSuccess } from '../api/authClient';
 import {
   ANILIST_CACHE_PREFIX,
+  ANILIST_LIST_CACHE_TTL_MS,
   clearAniListListsCache,
   getAniListListsCacheKey,
+  isAniListListsCacheFresh,
   readAniListListsCache,
+  readAniListListsCacheSnapshot,
   writeAniListListsCache,
   type AniListCacheStorage,
 } from './anilistCache.ts';
@@ -86,6 +89,26 @@ test('AniList collection cache round-trips complete lists, favorites, and metada
   assert.equal(writeAniListListsCache('Desukkar', sampleData, storage), true);
   assert.deepEqual(readAniListListsCache('Desukkar', storage), sampleData);
   assert.equal(storage.getItem('anilist_cache_desukkar_lists')?.includes('Studio Pierrot'), true);
+});
+
+test('AniList collection cache is fresh for 24 hours and still exposes stale data for background refresh', () => {
+  const storage = new MemoryStorage();
+  assert.equal(writeAniListListsCache('Desukkar', sampleData, storage), true);
+  const snapshot = readAniListListsCacheSnapshot('Desukkar', storage);
+  assert.ok(snapshot);
+  if (!snapshot) return;
+
+  assert.equal(snapshot.payload.lists.length, 1);
+  assert.equal(isAniListListsCacheFresh(snapshot.cachedAt, snapshot.cachedAt), true);
+  assert.equal(
+    isAniListListsCacheFresh(snapshot.cachedAt, snapshot.cachedAt + ANILIST_LIST_CACHE_TTL_MS - 1),
+    true
+  );
+  assert.equal(
+    isAniListListsCacheFresh(snapshot.cachedAt, snapshot.cachedAt + ANILIST_LIST_CACHE_TTL_MS),
+    false
+  );
+  assert.deepEqual(readAniListListsCache('Desukkar', storage), sampleData);
 });
 
 test('AniList collection cache ignores invalid envelopes and clears all user keys on logout', () => {

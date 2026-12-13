@@ -145,6 +145,51 @@ test('buildLibraryPlaylists maps each AniList list to a creator and artwork card
   assert.deepEqual(rows.map((row) => row.id), ['favorite-episodes', 'anilist-list-picks-1']);
 });
 
+test('buildLibraryPlaylists omits empty AniList lists and keeps populated default/custom lists', () => {
+  const rows = buildLibraryPlaylists({
+    favoriteIds: [],
+    watchStatusMap: {},
+    followingIds: [],
+    customLists: [],
+    userName: 'AniList Name',
+    useAniListAccountData: true,
+    aniListLists: [
+      {
+        id: 'anilist-list-dropped-empty',
+        name: 'Dropped',
+        isCustomList: false,
+        status: 'DROPPED',
+        entries: [],
+      },
+      {
+        id: 'anilist-list-custom-empty',
+        name: 'Empty Custom List',
+        isCustomList: true,
+        entries: [],
+      },
+      {
+        id: 'anilist-list-completed',
+        name: 'Completed',
+        isCustomList: false,
+        status: 'COMPLETED',
+        entries: [
+          {
+            animeId: '21',
+            status: 'COMPLETED',
+            progress: 12,
+            score: 8,
+            title: 'Completed Anime',
+            coverImage: 'https://img.example/completed-xl.jpg',
+          },
+        ],
+      },
+    ],
+    catalogPool: SAMPLE_POOL,
+  });
+
+  assert.deepEqual(rows.map((row) => row.id), ['favorite-episodes', 'anilist-list-completed']);
+});
+
 test('buildStudioSummaries deduplicates studios and counts series accurately', () => {
   const studios = buildStudioSummaries({
     pool: SAMPLE_POOL,
