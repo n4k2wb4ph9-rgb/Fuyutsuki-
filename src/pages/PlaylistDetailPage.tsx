@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { browseAniListAnime } from '../api/anilist';
+import { fetchAioMeta } from '../api/aioMeta';
 import type { AnimeEntry } from '../data/mockData';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import {
@@ -151,6 +152,7 @@ export function PlaylistDetailPage() {
   );
 
   const [apiEntries, setApiEntries] = useState<AnimeEntry[]>([]);
+  const [aioBackground, setAioBackground] = useState<{ animeId: string; url: string } | null>(null);
   const [isSavedPlaylist, setIsSavedPlaylist] = useState(false);
   const [isDescriptionModalOpen, setDescriptionModalOpen] = useState(false);
   const [isMoreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -292,8 +294,46 @@ export function PlaylistDetailPage() {
       ? userProfile.name
       : 'HAYASE FUYUTSUKI';
 
-  // Prefer a single wide hero image to avoid using any generated multi-title playlist collage.
-  const heroCoverUrl = tracks[0]?.heroUrl || tracks[0]?.posterUrl;
+  const firstTrack = tracks[0];
+  const firstAniListEntry = aniListList?.entries[0];
+  const firstAnimeId = firstAniListEntry?.animeId || firstTrack?.id || '';
+  const firstAnimeTitle = firstAniListEntry?.title || firstTrack?.title || '';
+  const firstAnimeType =
+    firstAniListEntry?.format === 'MOVIE' || firstTrack?.mediaFormat === 'MOVIE'
+      ? 'movie'
+      : 'series';
+  const coverArtUrl =
+    firstAniListEntry?.coverImage || firstTrack?.posterUrl || firstTrack?.heroUrl;
+
+  useEffect(() => {
+    setAioBackground(null);
+    if (!firstAnimeId) return;
+
+    const controller = new AbortController();
+    let mounted = true;
+    fetchAioMeta(firstAnimeId, {
+      title: firstAnimeTitle || undefined,
+      type: firstAnimeType,
+      signal: controller.signal,
+    })
+      .then((meta) => {
+        if (!mounted || controller.signal.aborted) return;
+        setAioBackground(
+          meta?.background ? { animeId: firstAnimeId, url: meta.background } : null
+        );
+      })
+      .catch(() => {
+        if (mounted) setAioBackground(null);
+      });
+
+    return () => {
+      mounted = false;
+      controller.abort();
+    };
+  }, [firstAnimeId, firstAnimeTitle, firstAnimeType]);
+
+  const ambientImageUrl =
+    aioBackground?.animeId === firstAnimeId ? aioBackground.url : coverArtUrl;
 
   const allTracksInLibrary =
     tracks.length > 0 && tracks.every((track) => libraryIds.includes(track.id));
@@ -359,14 +399,14 @@ export function PlaylistDetailPage() {
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 h-full w-full overflow-hidden"
       >
-        {heroCoverUrl && (
+        {ambientImageUrl && (
           <img
-            src={heroCoverUrl}
+            src={ambientImageUrl}
             alt=""
-            className="absolute inset-0 h-full w-full scale-150 object-cover opacity-40 blur-3xl"
+            className="absolute inset-0 h-full w-full scale-150 object-cover opacity-60 blur-3xl"
           />
         )}
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-black/50 to-black" />
+        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-black/60 to-black" />
       </div>
 
       {/* Floating Apple Music Album Top Bar */}
@@ -460,26 +500,28 @@ export function PlaylistDetailPage() {
         </div>
       </header>
 
-      {/* Full-width album art hero; the cover fills the viewport edge-to-edge. */}
+      {/* Cover art sits above the tracklist while the ambient image fills the page behind it. */}
       <main className="relative z-10 bg-transparent">
-        <section className="relative h-[55vh] min-h-[440px] w-full overflow-hidden bg-[#111] text-center">
-          {heroCoverUrl ? (
-            <img
-              src={heroCoverUrl}
-              alt={`${definition.title} cover`}
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 h-full w-full object-cover"
-            />
-          ) : (
-            <div className="absolute inset-0 bg-[#111]" aria-hidden="true" />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#111] via-[#111]/40 to-transparent" />
+        <section className="relative h-[50vh] min-h-[400px] w-full overflow-hidden bg-transparent text-center">
+          <div className="absolute inset-x-3 top-3 bottom-0 overflow-hidden rounded-2xl bg-black/20 shadow-2xl">
+            {coverArtUrl ? (
+              <img
+                src={coverArtUrl}
+                alt={`${definition.title} cover`}
+                referrerPolicy="no-referrer"
+                className="h-full w-full rounded-2xl object-cover drop-shadow-2xl"
+              />
+            ) : (
+              <div className="h-full w-full rounded-2xl bg-[#111]" aria-hidden="true" />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-[#111] via-[#111]/40 to-transparent" />
+          </div>
 
           <div className="absolute inset-x-0 bottom-0 z-10 flex w-full flex-col items-center px-4 pb-6">
-            <h1 className="text-4xl font-bold text-white sm:text-5xl">
+            <h1 className="max-w-full text-5xl font-extrabold tracking-tight text-white sm:text-6xl">
               {definition.title}
             </h1>
-            <p className="mt-1 text-lg text-gray-200">
+            <p className="mt-1 text-xl text-gray-200">
               Created by {displayCreator}
             </p>
             <p className="mt-1 text-sm tabular-nums text-gray-400">
@@ -494,7 +536,7 @@ export function PlaylistDetailPage() {
                 whileTap={{ scale: 0.92 }}
                 onClick={handleShufflePlay}
                 aria-label="Shuffle playlist"
-                className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white/20 text-white backdrop-blur-md transition-colors hover:bg-white/30 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
               >
                 <Shuffle className="h-6 w-6" aria-hidden="true" />
               </motion.button>
@@ -517,7 +559,7 @@ export function PlaylistDetailPage() {
                 whileTap={{ scale: 0.92 }}
                 onClick={handleSavePlaylist}
                 aria-label={isSavedPlaylist ? 'Saved playlist' : 'Add playlist to library'}
-                className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white/20 text-white backdrop-blur-md transition-colors hover:bg-white/30 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
               >
                 {isSavedPlaylist || allTracksInLibrary ? (
                   <Check className="h-6 w-6" aria-hidden="true" />
@@ -591,7 +633,7 @@ export function PlaylistDetailPage() {
                     delay: Math.min(index * 0.02, 0.25),
                     ease: [0.16, 1, 0.3, 1],
                   }}
-                  className="relative flex min-h-[64px] items-center justify-between gap-3 border-b border-white/10 py-3"
+                  className="relative flex min-h-[64px] items-center justify-between gap-3 border-b border-white/10 bg-transparent py-3"
                 >
                   <button
                     type="button"

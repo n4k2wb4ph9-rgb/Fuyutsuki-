@@ -120,6 +120,15 @@ export type AniListMediaStatus =
   | 'PAUSED'
   | 'REPEATING';
 
+const DEFAULT_ANI_LIST_NAMES: Record<AniListMediaStatus, string> = {
+  CURRENT: 'Watching',
+  PLANNING: 'Planning',
+  COMPLETED: 'Completed',
+  DROPPED: 'Dropped',
+  PAUSED: 'Paused',
+  REPEATING: 'Repeating',
+};
+
 export interface AniListMediaEntry {
   mediaId: number;
   title: string;
@@ -193,12 +202,21 @@ interface AniListMediaRecord {
   studios?: { nodes?: Array<{ name?: string | null } | null> | null } | null;
 }
 
+// Leave the MediaListCollection unfiltered by status/isCustomList so every default
+// status group and every user-created list is included. Chunking prevents large users'
+// lists from being silently truncated by AniList's collection page limits.
 const USER_MEDIA_QUERY = `
-query ($userId: Int, $userName: String) {
+query (
+  $userId: Int,
+  $userName: String,
+  $chunk: Int!,
+  $perChunk: Int!,
+  $includeFavorites: Boolean!
+) {
   User(id: $userId, name: $userName) {
     id
     name
-    favourites {
+    favourites @include(if: $includeFavorites) {
       anime(page: 1, perPage: 50) {
         nodes {
           id
@@ -217,7 +235,13 @@ query ($userId: Int, $userName: String) {
       }
     }
   }
-  MediaListCollection(userId: $userId, userName: $userName, type: ANIME) {
+  MediaListCollection(
+    userId: $userId,
+    userName: $userName,
+    type: ANIME,
+    chunk: $chunk,
+    perChunk: $perChunk
+  ) {
     lists {
       name
       isCustomList
@@ -242,9 +266,14 @@ query ($userId: Int, $userName: String) {
         }
       }
     }
+    hasNextChunk
   }
 }
 `;
+
+const ANILIST_LISTS_PER_CHUNK = 500;
+const MAX_ANILIST_LIST_CHUNKS = 1000;
+
 
 function normalizeAniListIdentifier(identifier: AniListUserIdentifier):
   | { userId: number; userName?: never }
@@ -328,55 +357,92 @@ export async function fetchAniListMediaList(
   const userSelector = normalizeAniListIdentifier(identifier);
   if (!userSelector) return { ok: false, error: 'A valid AniList user ID or username is required.' };
 
-  try {
-    const res = await fetch(ANILIST_GRAPHQL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({
-        query: USER_MEDIA_QUERY,
-        variables: userSelector,
-      }),
-    });
-    const data = (await res.json()) as {
-      data?: {
-        User?: {
-          id?: number;
-          name?: string;
-          favourites?: { anime?: { nodes?: Array<AniListMediaRecord | null> | null } | null } | null;
+  type AniListCollectionList = {
+    name?: string | null;
+    isCustomList?: boolean | null;
+    status?: AniListMediaStatus | null;
+    entries?: Array<{
+      status?: AniListMediaStatus | null;
+      progress?: number | null;
+      score?: number | null;
+      media?: AniListMediaRecord | null;
+    } | null> | null;
+  };
+  type AniListCollectionResponse = {
+    data?: {
+      User?: {
+        id?: number;
+        name?: string;
+        favourites?: {
+          anime?: { nodes?: Array<AniListMediaRecord | null> | null } | null;
         } | null;
-        MediaListCollection?: {
-          lists?: Array<{
-            name?: string | null;
-            isCustomList?: boolean | null;
-            status?: AniListMediaStatus | null;
-            entries?: Array<{
-              status?: AniListMediaStatus | null;
-              progress?: number | null;
-              score?: number | null;
-              media?: AniListMediaRecord | null;
-            } | null> | null;
-          } | null> | null;
-        } | null;
-      };
-      errors?: Array<{ message?: string }>;
+      } | null;
+      MediaListCollection?: {
+        lists?: Array<AniListCollectionList | null> | null;
+        hasNextChunk?: boolean | null;
+      } | null;
     };
-    const collection = data.data?.MediaListCollection;
-    const aniListUser = data.data?.User;
-    if (!res.ok || !collection || !aniListUser || data.errors?.length) {
-      const msg = data.errors?.[0]?.message || `List query failed (${res.status})`;
-      return { ok: false, error: msg };
-    }
+    errors?: Array<{ message?: string }>;
+  };
 
-    const lists: AniListUserList[] = (collection.lists || [])
-      .filter((list): list is NonNullable<typeof list> => Boolean(list))
-      .map((list, index) => {
-        const name = list.name?.trim() || `AniList List ${index + 1}`;
+  try {
+    const listsById = new Map<string, AniListUserList>();
+    let favorites: AniListMediaEntry[] = [];
+    let userId = 0;
+    let username = '';
+    let chunk = 0;
+    let hasNextChunk = true;
+
+    while (hasNextChunk) {
+      if (chunk >= MAX_ANILIST_LIST_CHUNKS) {
+        return { ok: false, error: 'AniList returned too many list pages to import safely.' };
+      }
+      chunk += 1;
+
+      const res = await fetch(ANILIST_GRAPHQL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          query: USER_MEDIA_QUERY,
+          variables: {
+            ...userSelector,
+            chunk,
+            perChunk: ANILIST_LISTS_PER_CHUNK,
+            includeFavorites: chunk === 1,
+          },
+        }),
+      });
+      const data = (await res.json()) as AniListCollectionResponse;
+      const collection = data.data?.MediaListCollection;
+      const aniListUser = data.data?.User;
+      if (!res.ok || !collection || !aniListUser || data.errors?.length) {
+        const msg = data.errors?.[0]?.message || `List query failed (${res.status})`;
+        return { ok: false, error: msg };
+      }
+      if (typeof collection.hasNextChunk !== 'boolean') {
+        return { ok: false, error: 'AniList did not return list pagination status.' };
+      }
+
+      if (chunk === 1) {
+        userId = aniListUser.id || (typeof userSelector.userId === 'number' ? userSelector.userId : 0);
+        username = aniListUser.name || (typeof userSelector.userName === 'string' ? userSelector.userName : '');
+        favorites = (aniListUser.favourites?.anime?.nodes || [])
+          .map((media) => media ? mapAniListMedia(media) : null)
+          .filter((media): media is AniListMediaEntry => Boolean(media));
+      }
+
+      for (const [listIndex, list] of (collection.lists || []).entries()) {
+        if (!list) continue;
         const status = list.status || undefined;
         const isCustomList = Boolean(list.isCustomList);
+        const name =
+          list.name?.trim() ||
+          (status ? DEFAULT_ANI_LIST_NAMES[status] : `Custom List ${listIndex + 1}`);
+        const id = makeAniListListId(name, status, isCustomList);
         const entries = (list.entries || [])
           .map((entry) => {
             if (!entry?.media) return null;
@@ -385,31 +451,36 @@ export async function fetchAniListMediaList(
             return {
               ...media,
               status: entry.status || status || 'PLANNING',
-              progress: entry.progress || 0,
-              score: entry.score || 0,
+              progress: entry.progress ?? 0,
+              score: entry.score ?? 0,
             } satisfies AniListListEntry;
           })
           .filter((entry): entry is AniListListEntry => Boolean(entry));
-        return {
-          id: makeAniListListId(name, status || undefined, isCustomList),
-          name,
-          isCustomList,
-          status: status || undefined,
-          entries,
-        };
-      });
 
+        const existing = listsById.get(id);
+        if (!existing) {
+          listsById.set(id, { id, name, isCustomList, status, entries });
+          continue;
+        }
+
+        // A list may appear in multiple collection chunks; merge its entries by media ID.
+        const mergedEntries = new Map(existing.entries.map((entry) => [entry.mediaId, entry]));
+        for (const entry of entries) mergedEntries.set(entry.mediaId, entry);
+        existing.entries = Array.from(mergedEntries.values());
+      }
+
+      hasNextChunk = collection.hasNextChunk;
+    }
+
+    const lists = Array.from(listsById.values());
     const byId = new Map<number, AniListListEntry>();
     for (const list of lists) {
       for (const entry of list.entries) byId.set(entry.mediaId, entry);
     }
-    const favorites = (aniListUser?.favourites?.anime?.nodes || [])
-      .map((media) => media ? mapAniListMedia(media) : null)
-      .filter((media): media is AniListMediaEntry => Boolean(media));
 
     const user: AniListUserData = {
-      id: aniListUser?.id || (typeof userSelector.userId === 'number' ? userSelector.userId : 0),
-      name: aniListUser?.name || (typeof userSelector.userName === 'string' ? userSelector.userName : ''),
+      id: userId,
+      name: username,
       favorites,
       lists,
       entries: Array.from(byId.values()),
