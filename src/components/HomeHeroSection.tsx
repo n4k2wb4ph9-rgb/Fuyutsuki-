@@ -142,8 +142,28 @@ export function HomeHeroSection({
   const hasSavedState = inLibrary || Boolean(watchStatus);
 
   return (
-    <section aria-label="Featured Showcase" className="relative w-full overflow-hidden bg-black">
+    <section aria-label="Featured Showcase" className="relative isolate w-full bg-black">
       <h1 className="sr-only">Home</h1>
+
+      {/* Ambient color extends beyond the hero and feathers into the next shelf. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-[810px] sm:h-[850px] lg:h-[900px]"
+        style={{
+          maskImage:
+            'linear-gradient(to bottom, #000 0%, #000 69%, rgba(0,0,0,0.88) 78%, rgba(0,0,0,0.52) 89%, transparent 100%)',
+          WebkitMaskImage:
+            'linear-gradient(to bottom, #000 0%, #000 69%, rgba(0,0,0,0.88) 78%, rgba(0,0,0,0.52) 89%, transparent 100%)',
+        }}
+      >
+        <AmbientColorBackdrop
+          imageUrl={effectiveHeroBackdropUrl}
+          intensity={settings.ambientColorIntensity}
+          enabled={settings.dynamicAmbientColors}
+          className="h-full"
+          testId="home-artwork-ambient"
+        />
+      </div>
 
       {/* Floating Top-Right Profile Control (paired cleanly with AppSidebar top-left button) */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-30 mx-auto flex max-w-7xl items-center justify-end px-4 pt-4 sm:px-8 sm:pt-5">
@@ -160,13 +180,6 @@ export function HomeHeroSection({
       </div>
 
       <div className="relative min-h-[590px] w-full overflow-hidden bg-black sm:min-h-[640px] lg:min-h-[680px]">
-        <AmbientColorBackdrop
-          imageUrl={effectiveHeroBackdropUrl}
-          intensity={settings.ambientColorIntensity}
-          enabled={settings.dynamicAmbientColors}
-          className="z-[1]"
-          testId="home-artwork-ambient"
-        />
         {activeAnime ? (
           <>
             {/* Scroll-Parallax Edge-to-Edge Hero Key Artwork */}

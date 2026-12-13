@@ -703,7 +703,7 @@ export function Profile() {
       </header>
 
       {/* 1. HERO HEADER (Seamless dissolve into derived background palette) */}
-<section className="relative overflow-hidden">
+<section className="relative overflow-visible">
         {(backgroundState.bannerPreset || heroAmbientBackdrop) && (
           <div
             aria-hidden="true"
