@@ -14,6 +14,7 @@ import {
   Check,
   Heart,
   Bell,
+  User,
 } from 'lucide-react';
 import type { AnimeEntry } from '../data/mockData';
 import { useAppState } from '../context/AppStateContext';
@@ -63,6 +64,7 @@ export function HomeHeroSection({
   const navigate = useNavigate();
   const {
     userProfile,
+    isAuthenticated,
     setProfileOpen,
     openPlayer,
     isInLibrary,
@@ -150,10 +152,14 @@ export function HomeHeroSection({
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
           onClick={() => setProfileOpen(true)}
-          aria-label={`Open ${userProfile.name} profile`}
+          aria-label={isAuthenticated ? `Open ${userProfile.name} profile` : 'Sign in or open account menu'}
           className="pointer-events-auto liquid-glass-ios26-button flex h-11 w-11 items-center justify-center rounded-full text-sm font-bold tracking-tight text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
         >
-          {userProfile.name.slice(0, 2).toUpperCase()}
+          {isAuthenticated ? (
+            userProfile.name.slice(0, 2).toUpperCase()
+          ) : (
+            <User className="h-5 w-5" aria-hidden="true" />
+          )}
         </motion.button>
       </div>
 
@@ -460,7 +466,7 @@ export function HomeHeroSection({
             <button
               type="button"
               onClick={onRetryCatalog}
-              className="rounded-full bg-[#0A84FF] px-6 py-2.5 text-sm font-bold text-white transition hover:brightness-110"
+              className="min-h-[44px] rounded-full bg-white px-6 py-2.5 text-sm font-bold text-black transition hover:bg-neutral-200 active:scale-[0.98]"
             >
               Retry Catalog
             </button>

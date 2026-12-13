@@ -227,7 +227,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsState = {
 export const PALETTE_PRESETS: PalettePreset[] = [
   {
     id: 'anikura',
-    name: 'Anikura',
+    name: 'Fuyu',
     dotColor: '#F472B6',
     glowGradient: 'linear-gradient(135deg, #27272A 0%, #52525B 45%, #F4F4F5 100%)',
     surfaceTint: 'rgba(255, 255, 255, 0.08)',
@@ -503,7 +503,7 @@ export const SUBTITLE_FONTS: Array<{
 export const SUBTITLE_PRESETS: SubtitlePresetDefinition[] = [
   {
     id: 'anikura',
-    name: 'Anikura',
+    name: 'Fuyu',
     patch: {
       font: 'sans',
       sizePercent: 100,

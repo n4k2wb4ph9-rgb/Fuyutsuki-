@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Captions,
   Contrast,
+  Lock,
   PlayCircle,
   SlidersHorizontal,
   UserCircle2,
@@ -37,7 +38,7 @@ export function SettingsScreen({
   onTabChange: (tab: SettingsTab) => void;
   onClose: () => void;
 }) {
-  const { playUiFeedbackSound } = useAppState();
+  const { playUiFeedbackSound, isAuthenticated } = useAppState();
 
   return (
     <div
@@ -73,12 +74,14 @@ export function SettingsScreen({
           >
             {SETTINGS_TABS.map(({ id, label, icon: Icon }) => {
               const active = activeTab === id;
+              const isLocked = id === 'account' && !isAuthenticated;
               return (
                 <button
                   key={id}
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  aria-label={isLocked ? `${label} (Sign in required)` : label}
                   onClick={() => {
                     playUiFeedbackSound();
                     onTabChange(id);
@@ -91,6 +94,9 @@ export function SettingsScreen({
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{label}</span>
+                  {isLocked && (
+                    <Lock className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
+                  )}
                 </button>
               );
             })}

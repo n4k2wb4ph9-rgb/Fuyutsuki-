@@ -182,7 +182,6 @@ async function runAniListQuery<T>(
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
-      'X-Client-Name': 'Anikura',
     },
     body: JSON.stringify({ query, variables }),
     signal,

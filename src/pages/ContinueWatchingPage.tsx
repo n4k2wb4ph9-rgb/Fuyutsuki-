@@ -18,6 +18,8 @@ import { buildContinueWatchingListItems } from '../utils/continueWatchingData';
 export function ContinueWatchingPage() {
   const navigate = useNavigate();
   const {
+    isAuthenticated,
+    requestAuth,
     watchHistory,
     watchedEpisodes,
     watchStatusMap,
@@ -96,16 +98,26 @@ export function ContinueWatchingPage() {
 
   const rows = useMemo(
     () =>
-      buildContinueWatchingListItems({
-        watchHistory,
-        watchedEpisodes,
-        watchStatusMap,
-        libraryIds,
-        catalogMap,
-        trendingAnime,
-        limit: 24,
-      }),
-    [watchHistory, watchedEpisodes, watchStatusMap, libraryIds, catalogMap, trendingAnime]
+      isAuthenticated
+        ? buildContinueWatchingListItems({
+            watchHistory,
+            watchedEpisodes,
+            watchStatusMap,
+            libraryIds,
+            catalogMap,
+            trendingAnime,
+            limit: 24,
+          })
+        : [],
+    [
+      isAuthenticated,
+      watchHistory,
+      watchedEpisodes,
+      watchStatusMap,
+      libraryIds,
+      catalogMap,
+      trendingAnime,
+    ]
   );
 
   return (
@@ -143,7 +155,23 @@ export function ContinueWatchingPage() {
 
       {/* Apple TV Horizontal Thumbnail List Rows */}
       <main className="mx-auto max-w-4xl px-4 pt-2 sm:px-8">
-        {rows.length === 0 ? (
+        {!isAuthenticated ? (
+          <div className="py-20 text-center">
+            <p className="text-base font-semibold text-white">
+              Log in to save your watch progress.
+            </p>
+            <p className="mt-1.5 text-sm text-[#9A9AA0]">
+              Sign in to sync your watched episodes and resume right where you left off.
+            </p>
+            <button
+              type="button"
+              onClick={() => requestAuth('/continue-watching')}
+              className="mt-5 min-h-[44px] rounded-full bg-white px-6 py-2.5 text-xs font-bold text-black transition hover:bg-neutral-200 active:scale-[0.98]"
+            >
+              Log In
+            </button>
+          </div>
+        ) : rows.length === 0 ? (
           <div className="py-20 text-center">
             <p className="text-base font-semibold text-white">
               Nothing in Continue Watching

@@ -24,7 +24,7 @@ export function OfflineIndicator() {
   return (
     <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2.5 rounded-2xl border border-amber-500/40 bg-black/85 px-4 py-3 text-xs font-semibold text-white shadow-2xl backdrop-blur-xl">
       <WifiOff className="h-4 w-4 text-amber-400 animate-pulse" />
-      <span>Offline Mode — Using cached Anikura content.</span>
+      <span>Offline Mode — Using cached Fuyu content.</span>
     </div>
   );
 }

@@ -191,6 +191,8 @@ export function MediaShowcaseView({
     openPlayer,
     toggleLibrary,
     isInLibrary,
+    isAuthenticated,
+    requestAuth,
   } = useAppState();
 
   const [selectedGenre, setSelectedGenre] = useState<string>('Featured');
@@ -718,6 +720,12 @@ export function MediaShowcaseView({
 
           <Link
             to="/my"
+            onClick={(e) => {
+              if (!isAuthenticated) {
+                e.preventDefault();
+                requestAuth('/my');
+              }
+            }}
             aria-label="Saved Library"
             className="flex h-11 w-14 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
           >

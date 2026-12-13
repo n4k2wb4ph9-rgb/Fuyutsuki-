@@ -13,7 +13,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
       <button
         type="button"
         onClick={install}
-        aria-label="Install Anikura app"
+        aria-label="Install Fuyu app"
         className={`inline-flex items-center gap-2 rounded-xl bg-[#0A84FF] font-bold text-white transition-transform hover:scale-105 ${
           compact ? 'px-3 py-2 text-xs' : 'px-4 py-2.5 text-xs'
         }`}
@@ -30,7 +30,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          aria-label="Install Anikura on iOS"
+          aria-label="Install Fuyu on iOS"
           className={`inline-flex items-center gap-2 rounded-xl border border-black/15 bg-black/10 font-semibold transition-colors hover:bg-black/15 dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/20 ${
             compact ? 'px-3 py-2 text-xs' : 'px-4 py-2.5 text-xs'
           }`}

@@ -405,7 +405,7 @@ export function Profile() {
   const displayUsername = useMemo(() => {
     if (externalProfile?.username) return externalProfile.username;
     if (userProfile.name && userProfile.name !== 'Profile') return userProfile.name;
-    return linkedAccounts.google?.username || 'HAYASE FUYUTSUKI';
+    return linkedAccounts.google?.username || 'Fuyu Member';
   }, [externalProfile?.username, userProfile.name, linkedAccounts.google?.username]);
 
   // All 13 Apple Music sections data
@@ -537,7 +537,7 @@ export function Profile() {
 
   const handleSaveEditProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmedName = editName.trim() || 'HAYASE FUYUTSUKI';
+    const trimmedName = editName.trim() || 'Fuyu Member';
     const trimmedAvatar = editAvatar.trim();
     updateDisplayName(trimmedName);
     updateUserProfile({ name: trimmedName, avatarUrl: trimmedAvatar });
@@ -1290,7 +1290,7 @@ export function Profile() {
                       className={`flex h-16 flex-col justify-between px-3 py-2 ${playlist.headerBgClass} ${playlist.headerTextClass}`}
                     >
                       <span className="self-end text-[10px] font-extrabold uppercase tracking-wider opacity-75">
-                        AniKura
+                        Fuyu
                       </span>
                       <span className="truncate text-sm font-black tracking-tight">
                         {playlist.kicker}

@@ -784,7 +784,7 @@ export function PlaylistDetailPage() {
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                     <span className="absolute top-2 right-2 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wide text-white backdrop-blur-sm">
-                      AniKura
+                      Fuyu
                     </span>
                   </div>
                   <p className="mt-2 truncate text-sm font-semibold text-white">

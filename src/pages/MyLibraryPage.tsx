@@ -104,7 +104,7 @@ export function MyLibraryPage() {
       pool,
       playlists,
       watchHistory,
-      userName: userProfile.name === 'Profile' ? 'hayase' : userProfile.name,
+      userName: userProfile.name === 'Profile' ? 'Fuyu' : userProfile.name,
       limit: 12,
     });
     if (sortMode === 'title') {

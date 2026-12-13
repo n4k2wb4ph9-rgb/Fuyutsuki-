@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Search as SearchIcon, Mic, X } from 'lucide-react';
+import { Search as SearchIcon, Mic, X, User } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { APPLE_TV_GENRE_CATEGORIES } from '../utils/genreData';
 
 export function BrowsePage() {
   const navigate = useNavigate();
-  const { trendingAnime, heroAnime, userProfile, setProfileOpen } = useAppState();
+  const { trendingAnime, heroAnime, userProfile, isAuthenticated, setProfileOpen } = useAppState();
   const [query, setQuery] = useState('');
 
   const userInitials = useMemo(() => {
@@ -85,10 +85,10 @@ export function BrowsePage() {
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
             onClick={() => setProfileOpen(true)}
-            aria-label="Open profile"
+            aria-label={isAuthenticated ? `Open ${userProfile.name} profile` : 'Sign in or open account menu'}
             className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-tr from-blue-600 to-indigo-500 text-sm font-black text-white shadow-md ring-2 ring-white/20"
           >
-            {userInitials}
+            {isAuthenticated ? userInitials : <User className="h-5 w-5" aria-hidden="true" />}
           </motion.button>
         </div>
 

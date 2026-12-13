@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ExternalLink, Image as ImageIcon, Shield, X } from 'lucide-react';
+import { ExternalLink, Image as ImageIcon, Lock, Shield, X } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
-import { readLinkedAccounts, writeLinkedAccounts } from '../../utils/profileData';
+import { readLinkedAccounts } from '../../utils/profileData';
 import { SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from './SettingsPrimitives';
 
 const PRESET_BANNERS = [
@@ -36,13 +36,14 @@ export function AccountTab() {
   const navigate = useNavigate();
   const {
     userProfile,
+    isAuthenticated,
+    requestAuth,
     updateUserProfile,
     settings,
     updateSettings,
     closeSettings,
     showToast,
     signOut,
-    setAuthOpen,
   } = useAppState();
 
   const [isBannerModalOpen, setBannerModalOpen] = useState(false);
@@ -74,8 +75,8 @@ export function AccountTab() {
     const cleanName = draftName.trim() || 'Profile';
     const cleanHandle =
       draftHandle.trim().replace(/^@+/, '').replace(/[^a-zA-Z0-9_.-]/g, '') ||
-      'anikura_member';
-    const cleanEmail = draftEmail.trim() || 'member@anikura.club';
+      'fuyu_member';
+    const cleanEmail = draftEmail.trim() || 'member@fuyu.club';
     updateUserProfile({
       name: cleanName,
       handle: cleanHandle,
@@ -87,30 +88,42 @@ export function AccountTab() {
   };
 
   const handleSignOut = async () => {
-    writeLinkedAccounts({
-      google: null,
-      anilist: null,
-      mal: null,
-      kitsu: null,
-    });
     try {
       await signOut();
     } catch {
-      // still clear local profile
+      // signOut already resets local state and storage
     }
-    updateUserProfile({
-      name: 'Guest',
-      handle: 'guest',
-      email: undefined,
-      avatarUrl: '',
-      bannerUrl: 'meadow',
-      signedIn: false,
-      provider: undefined,
-    });
-    showToast('Signed out');
   };
 
   const linkedCount = Object.values(readLinkedAccounts()).filter(Boolean).length;
+
+  if (!isAuthenticated) {
+    return (
+      <div className="space-y-6">
+        <h2 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
+          Account
+        </h2>
+        <div className="flex flex-col items-center rounded-2xl border border-black/10 bg-white px-6 py-12 text-center shadow-sm dark:border-white/10 dark:bg-white/[0.04]">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-black/5 text-gray-900 dark:bg-white/10 dark:text-white">
+            <Lock className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <h3 className="text-lg font-bold tracking-tight text-gray-900 dark:text-white">
+            Sign in to manage your account
+          </h3>
+          <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-gray-600 dark:text-zinc-400">
+            Log in or create a Fuyu account to manage your profile, visibility, and privacy settings.
+          </p>
+          <button
+            type="button"
+            onClick={() => requestAuth('/settings?tab=account')}
+            className="mt-6 min-h-[44px] rounded-full bg-gray-900 px-6 py-2.5 text-sm font-bold text-white transition hover:bg-black active:scale-[0.98] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+          >
+            Log In
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

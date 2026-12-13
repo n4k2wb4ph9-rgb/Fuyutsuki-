@@ -742,7 +742,6 @@ export async function hydrateCommunityUsers_DEPRECATED(
           headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',
-            'X-Client-Name': 'Anikura',
           },
           body: JSON.stringify({ query, variables: { name: user.name } }),
           signal,
@@ -983,7 +982,6 @@ async function fetchAniListUserQuery(
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
-    'X-Client-Name': 'Anikura',
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
@@ -1022,7 +1020,6 @@ async function fetchAniListStatusList(
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
-      'X-Client-Name': 'Anikura',
     },
     body: JSON.stringify({ query, variables: { name: username } }),
     signal,
