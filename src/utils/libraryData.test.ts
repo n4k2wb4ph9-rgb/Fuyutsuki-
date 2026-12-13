@@ -102,6 +102,49 @@ test('buildLibraryPlaylists pins Favorite Episodes first and filters downloaded 
   assert.ok(downloadedOnly.every((r) => r.isDownloaded));
 });
 
+test('buildLibraryPlaylists maps each AniList list to a creator and artwork card', () => {
+  const rows = buildLibraryPlaylists({
+    favoriteIds: [],
+    watchStatusMap: {},
+    followingIds: [],
+    customLists: [],
+    userName: 'AniList Name',
+    aniListUserName: 'AniList Username',
+    useAniListAccountData: true,
+    aniListLists: [
+      {
+        id: 'anilist-list-picks-1',
+        name: 'Late Night Picks',
+        isCustomList: true,
+        entries: [
+          {
+            animeId: '21',
+            status: 'CURRENT',
+            progress: 4,
+            score: 0,
+            title: 'Real Anime',
+            coverImage: 'https://img.example/real-anime-xl.jpg',
+            episodes: 12,
+            duration: 24,
+            studio: 'Madhouse',
+          },
+        ],
+      },
+    ],
+    catalogPool: SAMPLE_POOL,
+  });
+  const list = rows.find((row) => row.id === 'anilist-list-picks-1');
+
+  assert.ok(list);
+  assert.equal(list.title, 'Late Night Picks');
+  assert.equal(list.subtitle, 'Created by AniList Username');
+  assert.equal(list.coverUrl, 'https://img.example/real-anime-xl.jpg');
+  assert.equal(list.count, 1);
+  assert.equal(list.targetRoute, '/profile/playlist/anilist-list-picks-1');
+  assert.equal(list.isAniList, true);
+  assert.deepEqual(rows.map((row) => row.id), ['favorite-episodes', 'anilist-list-picks-1']);
+});
+
 test('buildStudioSummaries deduplicates studios and counts series accurately', () => {
   const studios = buildStudioSummaries({
     pool: SAMPLE_POOL,

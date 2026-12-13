@@ -28,6 +28,9 @@ export function TopAnimePage() {
     catalogMap,
     registerEntries,
     favoriteIds,
+    aniListFavorites,
+    aniListSyncStatus,
+    userProfile,
     toggleFavorite,
     isFavorite,
     watchStatusMap,
@@ -44,6 +47,10 @@ export function TopAnimePage() {
 
   useEffect(() => {
     const controller = new AbortController();
+    if (userProfile.provider === 'anilist') {
+      setApiTopAnime([]);
+      return () => controller.abort();
+    }
     browseAniListAnime({ sort: 'SCORE', perPage: 25 }, controller.signal)
       .then((entries) => {
         if (!controller.signal.aborted && entries.length > 0) {
@@ -56,7 +63,7 @@ export function TopAnimePage() {
       });
 
     return () => controller.abort();
-  }, [registerEntries]);
+  }, [registerEntries, userProfile.provider]);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -77,15 +84,25 @@ export function TopAnimePage() {
 
   const topAnimeList = useMemo(
     () =>
-      buildFullTopAnimeList({
-        favoriteIds,
-        watchStatusMap,
-        catalogMap,
-        trendingAnime,
-        apiTopAnime,
-        limit: 25,
-      }),
-    [favoriteIds, watchStatusMap, catalogMap, trendingAnime, apiTopAnime]
+      userProfile.provider === 'anilist'
+        ? aniListFavorites.slice(0, 25)
+        : buildFullTopAnimeList({
+            favoriteIds,
+            watchStatusMap,
+            catalogMap,
+            trendingAnime,
+            apiTopAnime,
+            limit: 25,
+          }),
+    [
+      userProfile.provider,
+      aniListFavorites,
+      favoriteIds,
+      watchStatusMap,
+      catalogMap,
+      trendingAnime,
+      apiTopAnime,
+    ]
   );
 
   // Use the active profile background palette when set, or refine from the #1 anime artwork
@@ -150,6 +167,19 @@ export function TopAnimePage() {
       {/* Top Anime Rows List */}
       <main className="mx-auto max-w-4xl px-4 pt-2 sm:px-8">
         <div className="divide-y divide-white/10">
+          {topAnimeList.length === 0 && (
+            <p className="py-8 text-center text-sm text-white/55">
+              {userProfile.provider !== 'anilist'
+                ? 'No anime to show yet.'
+                : aniListSyncStatus === 'loading'
+                  ? 'Syncing AniList favorites…'
+                  : aniListSyncStatus === 'error'
+                    ? 'AniList favorites could not be loaded. Try reconnecting your account.'
+                    : aniListSyncStatus === 'idle'
+                      ? 'Sign in with AniList to load your favorites.'
+                      : 'No anime favorites are listed on AniList yet.'}
+            </p>
+          )}
           {topAnimeList.map((anime, index) => {
             const isMenuOpen = openMenuId === anime.id;
             return (

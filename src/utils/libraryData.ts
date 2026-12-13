@@ -1,4 +1,5 @@
 import type { AnimeEntry, ArtTheme } from '../data/mockData';
+import type { AniListUserList } from '../api/authClient';
 import type { WatchHistoryRecord, WatchStatus } from './catalog';
 
 export const CUSTOM_LISTS_STORAGE_KEY = 'anikura_custom_lists_v1';
@@ -78,6 +79,8 @@ export interface LibraryPlaylistRow {
   isDownloaded: boolean;
   gradient: PlaylistGradientPreset;
   coverText: string;
+  coverUrl?: string;
+  isAniList?: boolean;
   animeIds: string[];
 }
 
@@ -232,6 +235,7 @@ export function buildUserCollectionPool(params: {
   catalogMap: Record<string, AnimeEntry>;
   trendingAnime: AnimeEntry[];
   limit?: number;
+  includeCatalogFallback?: boolean;
 }): AnimeEntry[] {
   const {
     libraryIds,
@@ -242,6 +246,7 @@ export function buildUserCollectionPool(params: {
     catalogMap,
     trendingAnime,
     limit = 24,
+    includeCatalogFallback = true,
   } = params;
 
   const orderedIds = [
@@ -264,6 +269,8 @@ export function buildUserCollectionPool(params: {
     }
   }
 
+  if (!includeCatalogFallback) return result.slice(0, limit);
+
   for (const item of trendingAnime) {
     if (!item?.id || seen.has(item.id)) continue;
     seen.add(item.id);
@@ -280,6 +287,9 @@ export function buildLibraryPlaylists(params: {
   followingIds: string[];
   customLists: CustomLibraryList[];
   userName: string;
+  aniListLists?: AniListUserList[];
+  aniListUserName?: string;
+  useAniListAccountData?: boolean;
   downloadedOnly?: boolean;
   sortMode?: LibrarySortMode;
   catalogPool: AnimeEntry[];
@@ -290,6 +300,9 @@ export function buildLibraryPlaylists(params: {
     followingIds,
     customLists,
     userName,
+    aniListLists = [],
+    aniListUserName = userName,
+    useAniListAccountData = false,
     downloadedOnly = false,
     sortMode = 'recent',
     catalogPool,
@@ -305,13 +318,13 @@ export function buildLibraryPlaylists(params: {
     .filter(([, s]) => s === 'planToWatch')
     .map(([id]) => id);
 
-  const fallbackPoolIds = catalogPool.map((a) => a.id);
+  const fallbackPoolIds = useAniListAccountData ? [] : catalogPool.map((a) => a.id);
 
   const favoriteRow: LibraryPlaylistRow = {
     id: 'favorite-episodes',
     title: 'Favorite Episodes',
     subtitle: userName || 'Your Vault',
-    count: favoriteIds.length || Math.min(8, fallbackPoolIds.length),
+    count: favoriteIds.length || (useAniListAccountData ? 0 : Math.min(8, fallbackPoolIds.length)),
     targetRoute: '/profile/playlist/essentials',
     isFavoriteTile: true,
     isCustom: false,
@@ -403,7 +416,27 @@ export function buildLibraryPlaylists(params: {
     animeIds: list.animeIds,
   }));
 
-  let rows = [...customRows, ...builtInRows];
+  const aniListRows: LibraryPlaylistRow[] = aniListLists.map((list, index) => ({
+    id: list.id,
+    title: list.name,
+    subtitle: `Created by ${aniListUserName || 'AniList user'}`,
+    count: list.entries.length,
+    targetRoute: `/profile/playlist/${encodeURIComponent(list.id)}`,
+    isFavoriteTile: false,
+    isCustom: true,
+    isDownloaded: false,
+    gradient: PLAYLIST_GRADIENT_PRESETS[(index + 1) % PLAYLIST_GRADIENT_PRESETS.length],
+    coverText: list.name,
+    coverUrl: list.entries[0]?.coverImage,
+    isAniList: true,
+    animeIds: list.entries.map((entry) => entry.animeId),
+  }));
+
+  let rows = [
+    ...aniListRows,
+    ...customRows,
+    ...(useAniListAccountData ? [] : builtInRows),
+  ];
   if (downloadedOnly) {
     rows = rows.filter((r) => r.isDownloaded);
   }
@@ -653,11 +686,12 @@ export function buildRecentlyWatchedOrAdded(params: {
       kind: 'list',
       id: `recent-list-${list.id}`,
       title: list.title,
-      subtitle: userName || list.subtitle,
+      subtitle: list.isAniList ? list.subtitle : userName || list.subtitle,
       targetRoute: list.targetRoute,
       isFavoriteTile: list.isFavoriteTile,
       gradient: list.gradient,
       coverText: list.coverText,
+      coverUrl: list.coverUrl,
     });
   }
 

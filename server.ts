@@ -33,6 +33,8 @@ import {
   fetchAniListViewer,
   fetchAniListMediaList,
   getAniListConfig,
+  type AniListMediaEntry,
+  type AniListMediaStatus,
   signOAuthState,
   verifyOAuthState,
 } from './lib/anilistOAuth.ts';
@@ -671,17 +673,23 @@ async function createServer() {
       return;
     }
     const externalId = full.externalId ? Number(full.externalId) : NaN;
-    if (!Number.isFinite(externalId)) {
-      res.status(400).json({ ok: false, error: 'Missing AniList user id.' });
+    const userIdentifier =
+      Number.isSafeInteger(externalId) && externalId > 0
+        ? externalId
+        : full.name.trim();
+    if (!userIdentifier) {
+      res.status(400).json({ ok: false, error: 'Missing AniList user ID or username.' });
       return;
     }
-    const listResult = await fetchAniListMediaList(full.oauthAccessToken, externalId);
+    // The backend deliberately sends the stored AniList OAuth access token to GraphQL.
+    // This is required for private MediaListCollection data and never leaves this server.
+    const listResult = await fetchAniListMediaList(full.oauthAccessToken, userIdentifier);
     if (!listResult.ok) {
       res.status(502).json(listResult);
       return;
     }
 
-    const statusMap: Record<string, string> = {
+    const statusMap: Record<AniListMediaStatus, string> = {
       CURRENT: 'watching',
       REPEATING: 'watching',
       PLANNING: 'planToWatch',
@@ -689,20 +697,53 @@ async function createServer() {
       DROPPED: 'dropped',
       PAUSED: 'paused',
     };
+    const serializeMedia = (
+      entry: AniListMediaEntry,
+      status?: AniListMediaStatus,
+      progress = 0,
+      score = 0
+    ) => ({
+      animeId: String(entry.mediaId),
+      ...(status ? { status } : {}),
+      progress,
+      score,
+      title: entry.title,
+      englishTitle: entry.englishTitle,
+      romajiTitle: entry.romajiTitle,
+      nativeTitle: entry.nativeTitle,
+      coverImage: entry.coverImage,
+      coverColor: entry.coverColor,
+      bannerImage: entry.bannerImage,
+      episodes: entry.episodes,
+      duration: entry.duration,
+      studio: entry.studio,
+      format: entry.format,
+      seasonYear: entry.seasonYear,
+      genres: entry.genres,
+      averageScore: entry.averageScore,
+      idMal: entry.idMal,
+    });
 
-    const entries = listResult.entries.map((e) => ({
-      animeId: String(e.mediaId),
-      status: statusMap[e.status] || 'planToWatch',
-      progress: e.progress,
-      score: e.score,
-      title: e.title,
-      coverImage: e.coverImage,
+    const entries = listResult.user.entries.map((entry) => ({
+      ...serializeMedia(entry, entry.status, entry.progress, entry.score),
+      status: statusMap[entry.status] || 'planToWatch',
     }));
+    const lists = listResult.user.lists.map((list) => ({
+      ...list,
+      entries: list.entries.map((entry) =>
+        serializeMedia(entry, entry.status, entry.progress, entry.score)
+      ),
+    }));
+    const favorites = listResult.user.favorites.map((entry) => serializeMedia(entry));
 
     res.json({
       ok: true,
       count: entries.length,
       entries,
+      lists,
+      favorites,
+      username: listResult.user.name || full.name,
+      userId: listResult.user.id || (Number.isSafeInteger(externalId) ? externalId : undefined),
       user: {
         id: full.id,
         name: full.name,

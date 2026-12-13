@@ -23,7 +23,12 @@ import {
   createFallbackAnimeEntry,
   type AnimeEntry,
 } from '../data/mockData';
-import { fetchTrendingAnime, fetchSimulcasts } from '../api/anilist';
+import {
+  fetchTrendingAnime,
+  fetchSimulcasts,
+  mapAniListMediaToAnimeEntry,
+  type AniListMedia,
+} from '../api/anilist';
 import {
   CONTINUE_WATCHING_STORAGE_KEY,
   filterHeroBannerItems,
@@ -47,6 +52,8 @@ import {
   setStoredAuthToken,
   fetchAniListLists,
   fetchProviderLists,
+  type AniListMediaSummary,
+  type AniListUserList,
   type AuthUser,
 } from '../api/authClient';
 import {
@@ -123,6 +130,10 @@ interface AppStateContextValue {
   toggleEpisodeWatched: (animeId: string, season: number, episodeNumber: number) => void;
   isEpisodeWatched: (animeId: string, season: number, episodeNumber: number) => boolean;
   userProfile: UserProfileState;
+  aniListLists: AniListUserList[];
+  aniListFavorites: AnimeEntry[];
+  aniListUserName: string;
+  aniListSyncStatus: 'idle' | 'loading' | 'loaded' | 'error';
   currentUser: AuthUser | null;
   isAuthenticated: boolean;
   isAuthChecking: boolean;
@@ -219,6 +230,38 @@ function writeStorage<T>(key: string, value: T) {
   } catch {
     // Ignore storage errors
   }
+}
+
+function mapAuthenticatedAniListEntry(
+  entry: AniListMediaSummary,
+  index: number
+): AnimeEntry | null {
+  const id = Number(entry.animeId);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  const media: AniListMedia = {
+    id,
+    idMal: entry.idMal,
+    title: {
+      english: entry.englishTitle || entry.title,
+      romaji: entry.romajiTitle || entry.title,
+      native: entry.nativeTitle || null,
+    },
+    coverImage: {
+      extraLarge: entry.coverImage || null,
+      large: entry.coverImage || null,
+      color: entry.coverColor || null,
+    },
+    bannerImage: entry.bannerImage || null,
+    description: null,
+    genres: entry.genres || [],
+    episodes: entry.episodes ?? null,
+    duration: entry.duration ?? null,
+    seasonYear: entry.seasonYear ?? null,
+    studios: { nodes: entry.studio ? [{ name: entry.studio }] : [] },
+    format: entry.format || null,
+    averageScore: entry.averageScore ?? null,
+  };
+  return mapAniListMediaToAnimeEntry(media, index);
 }
 
 /* settings defaults live in utils/settingsData DEFAULT_APP_SETTINGS */
@@ -346,6 +389,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       signedInAt: typeof saved?.signedInAt === 'number' ? saved.signedInAt : undefined,
     };
   });
+  const [aniListLists, setAniListLists] = useState<AniListUserList[]>([]);
+  const [aniListFavorites, setAniListFavorites] = useState<AnimeEntry[]>([]);
+  const [aniListUserName, setAniListUserName] = useState('');
+  const [aniListSyncStatus, setAniListSyncStatus] = useState<
+    'idle' | 'loading' | 'loaded' | 'error'
+  >('idle');
   const [settings, setSettings] = useState<AppSettingsState>(() =>
     mergeSettingsWithDefaults(readRecord<unknown>(STORAGE_KEYS.settings))
   );
@@ -433,6 +482,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setFollowingIds([]);
     setWatchHistory([]);
     setWatchedEpisodes({});
+    setAniListLists([]);
+    setAniListFavorites([]);
+    setAniListUserName('');
+    setAniListSyncStatus('idle');
     setSettingsOpen(false);
     setProfileOpen(false);
     pendingAuthPathRef.current = null;
@@ -651,21 +704,79 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       });
       const next = mergedProfile;
 
-      if (
-        opts?.importLists &&
-        (next.provider === 'anilist' || next.provider === 'mal' || next.provider === 'kitsu')
-      ) {
-        const listProvider = next.provider as 'anilist' | 'mal' | 'kitsu';
-        const label =
-          listProvider === 'anilist'
-            ? 'AniList'
-            : listProvider === 'mal'
-              ? 'MyAnimeList'
-              : 'Kitsu';
-        const listResult =
-          listProvider === 'anilist'
-            ? await fetchAniListLists(token)
-            : await fetchProviderLists(listProvider, token);
+      if (next.provider === 'anilist') {
+        setAniListLists([]);
+        setAniListFavorites([]);
+        setAniListUserName(next.name);
+        setAniListSyncStatus('loading');
+
+        const listResult = await fetchAniListLists(token);
+        if (cancelled) return;
+        setAniListSyncStatus(listResult.ok ? 'loaded' : 'error');
+        if (listResult.ok) {
+          const mappedFavorites = listResult.favorites
+            .map((entry, index) => mapAuthenticatedAniListEntry(entry, index))
+            .filter((entry): entry is AnimeEntry => Boolean(entry));
+          const mappedCatalog = new Map<string, AnimeEntry>(
+            mappedFavorites.map((entry) => [entry.id, entry])
+          );
+          let catalogIndex = listResult.favorites.length;
+          for (const list of listResult.lists) {
+            for (const entry of list.entries) {
+              const mapped = mapAuthenticatedAniListEntry(entry, catalogIndex++);
+              if (mapped) mappedCatalog.set(mapped.id, mapped);
+            }
+          }
+
+          setAniListLists(listResult.lists);
+          setAniListFavorites(mappedFavorites);
+          setAniListUserName(listResult.username || next.name);
+          registerEntries(Array.from(mappedCatalog.values()));
+
+          if (listResult.entries.length) {
+            setWatchStatusMap((prev) => {
+              const merged = { ...prev };
+              for (const entry of listResult.entries) {
+                const status = entry.status as WatchStatus;
+                if (
+                  status === 'watching' ||
+                  status === 'planToWatch' ||
+                  status === 'completed' ||
+                  status === 'dropped' ||
+                  status === 'paused'
+                ) {
+                  merged[entry.animeId] = status;
+                }
+              }
+              return merged;
+            });
+            setLibraryIds((prev) =>
+              Array.from(new Set([...prev, ...listResult.entries.map((entry) => entry.animeId)]))
+            );
+          }
+          if (opts?.importLists) {
+            showToast(
+              listResult.count
+                ? `Imported ${listResult.count} titles from AniList`
+                : 'Signed in with AniList'
+            );
+          }
+        } else {
+          setAniListLists([]);
+          setAniListFavorites([]);
+          if (opts?.importLists) showToast('Signed in with AniList (list import skipped)');
+        }
+        return;
+      }
+
+      setAniListLists([]);
+      setAniListFavorites([]);
+      setAniListUserName('');
+      setAniListSyncStatus('idle');
+
+      if (opts?.importLists && (next.provider === 'mal' || next.provider === 'kitsu')) {
+        const label = next.provider === 'mal' ? 'MyAnimeList' : 'Kitsu';
+        const listResult = await fetchProviderLists(next.provider, token);
         if (cancelled) return;
         if (listResult.ok && listResult.entries.length) {
           setWatchStatusMap((prev) => {
@@ -684,11 +795,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             }
             return merged;
           });
-          setLibraryIds((prev) => {
-            const set = new Set(prev);
-            for (const entry of listResult.entries) set.add(entry.animeId);
-            return Array.from(set);
-          });
+          setLibraryIds((prev) =>
+            Array.from(new Set([...prev, ...listResult.entries.map((entry) => entry.animeId)]))
+          );
           showToast(`Imported ${listResult.count} titles from ${label}`);
         } else if (!listResult.ok) {
           showToast(`Signed in with ${label} (list import skipped)`);
@@ -1296,6 +1405,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         toggleEpisodeWatched,
         isEpisodeWatched,
         userProfile,
+        aniListLists,
+        aniListFavorites,
+        aniListUserName,
+        aniListSyncStatus,
         currentUser,
         isAuthenticated,
         isAuthChecking,

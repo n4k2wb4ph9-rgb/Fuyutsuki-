@@ -10,6 +10,7 @@ import {
   buildSimilarTasteItems,
   computeProfileStats,
   deriveDynamicProfilePalette,
+  mapAniListMediaNodeToEntry,
 } from './profileData';
 
 const SAMPLE_ANIME: AnimeEntry[] = [
@@ -101,6 +102,29 @@ const SAMPLE_ANIME: AnimeEntry[] = [
 ];
 
 describe('profileData pure helpers', () => {
+  it('maps AniList favorites using extra-large artwork and the first main studio', () => {
+    const favorite = mapAniListMediaNodeToEntry({
+      id: 501,
+      title: { english: 'Real Favorite', romaji: 'Real Favorite R', native: '本当の推し' },
+      coverImage: {
+        extraLarge: 'https://img.example/favorite-xl.jpg',
+        large: 'https://img.example/favorite-large.jpg',
+        color: '#456789',
+      },
+      episodes: 24,
+      duration: 24,
+      format: 'TV',
+      seasonYear: 2024,
+      studios: { nodes: [{ name: 'First Studio' }, { name: 'Second Studio' }] },
+    });
+
+    assert.ok(favorite);
+    assert.equal(favorite.posterUrl, 'https://img.example/favorite-xl.jpg');
+    assert.equal(favorite.studio, 'First Studio');
+    assert.equal(favorite.totalEpisodes, 24);
+    assert.equal(favorite.episodeDurationMinutes, 24);
+  });
+
   it('computes accurate local anime watch stats and days watched', () => {
     const stats = computeProfileStats({
       watchStatusMap: { '101': 'completed', '205': 'completed', '102': 'watching' },

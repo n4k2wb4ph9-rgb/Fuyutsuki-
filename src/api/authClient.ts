@@ -155,21 +155,56 @@ export async function logoutRemote(token?: string | null): Promise<void> {
   }
 }
 
-export interface AniListImportEntry {
+export interface AniListMediaSummary {
   animeId: string;
+  title: string;
+  englishTitle?: string;
+  romajiTitle?: string;
+  nativeTitle?: string;
+  /** AniList coverImage.extraLarge, with large/medium fallbacks already resolved. */
+  coverImage?: string;
+  coverColor?: string;
+  bannerImage?: string;
+  episodes?: number | null;
+  duration?: number | null;
+  studio?: string;
+  format?: string;
+  seasonYear?: number | null;
+  genres?: string[];
+  averageScore?: number | null;
+  idMal?: number | null;
+  status?: string;
+  progress?: number;
+  score?: number;
+}
+
+export interface AniListImportEntry extends AniListMediaSummary {
   status: string;
   progress: number;
   score: number;
-  title: string;
-  coverImage?: string;
+}
+
+export interface AniListUserList {
+  id: string;
+  name: string;
+  isCustomList: boolean;
+  status?: string;
+  entries: AniListImportEntry[];
+}
+
+export interface AniListListsSuccess {
+  ok: true;
+  count: number;
+  entries: AniListImportEntry[];
+  lists: AniListUserList[];
+  favorites: AniListMediaSummary[];
+  username: string;
+  userId?: number;
 }
 
 export async function fetchAniListLists(
   token?: string | null
-): Promise<
-  | { ok: true; count: number; entries: AniListImportEntry[] }
-  | { ok: false; error: string }
-> {
+): Promise<AniListListsSuccess | { ok: false; error: string }> {
   const authToken = token ?? getStoredAuthToken();
   if (!authToken) return { ok: false, error: 'Not signed in.' };
   try {
@@ -184,11 +219,29 @@ export async function fetchAniListLists(
       error?: string;
       count?: number;
       entries?: AniListImportEntry[];
+      lists?: AniListUserList[];
+      favorites?: AniListMediaSummary[];
+      username?: string;
+      userId?: number;
     };
-    if (!res.ok || !data.ok || !Array.isArray(data.entries)) {
+    if (
+      !res.ok ||
+      !data.ok ||
+      !Array.isArray(data.entries) ||
+      !Array.isArray(data.lists) ||
+      !Array.isArray(data.favorites)
+    ) {
       return { ok: false, error: data.error || 'Failed to import AniList lists.' };
     }
-    return { ok: true, count: data.count ?? data.entries.length, entries: data.entries };
+    return {
+      ok: true,
+      count: data.count ?? data.entries.length,
+      entries: data.entries,
+      lists: data.lists,
+      favorites: data.favorites,
+      username: data.username || '',
+      userId: data.userId,
+    };
   } catch {
     return { ok: false, error: 'Could not reach the server for list import.' };
   }

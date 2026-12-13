@@ -120,29 +120,125 @@ export type AniListMediaStatus =
   | 'PAUSED'
   | 'REPEATING';
 
-export interface AniListListEntry {
+export interface AniListMediaEntry {
   mediaId: number;
+  title: string;
+  englishTitle?: string;
+  romajiTitle?: string;
+  nativeTitle?: string;
+  /** Resolved from coverImage.extraLarge, falling back to large/medium. */
+  coverImage?: string;
+  coverColor?: string;
+  bannerImage?: string;
+  episodes?: number | null;
+  duration?: number | null;
+  studio?: string;
+  format?: string;
+  seasonYear?: number | null;
+  genres?: string[];
+  averageScore?: number | null;
+  idMal?: number | null;
+}
+
+export interface AniListListEntry extends AniListMediaEntry {
   status: AniListMediaStatus;
   progress: number;
   score: number;
-  title: string;
-  coverImage?: string;
 }
 
-const STATUS_QUERY = `
-query ($userId: Int) {
-  MediaListCollection(userId: $userId, type: ANIME) {
+export interface AniListUserList {
+  /** Stable route key derived from the AniList list name/status (lists have no GraphQL ID). */
+  id: string;
+  name: string;
+  isCustomList: boolean;
+  status?: AniListMediaStatus;
+  entries: AniListListEntry[];
+}
+
+export interface AniListUserData {
+  id: number;
+  name: string;
+  favorites: AniListMediaEntry[];
+  lists: AniListUserList[];
+  entries: AniListListEntry[];
+}
+
+export type AniListUserIdentifier =
+  | number
+  | string
+  | { userId?: number; username?: string };
+
+interface AniListMediaRecord {
+  id?: number;
+  idMal?: number | null;
+  title?: {
+    userPreferred?: string | null;
+    english?: string | null;
+    romaji?: string | null;
+    native?: string | null;
+  } | null;
+  coverImage?: {
+    extraLarge?: string | null;
+    large?: string | null;
+    medium?: string | null;
+    color?: string | null;
+  } | null;
+  bannerImage?: string | null;
+  episodes?: number | null;
+  duration?: number | null;
+  format?: string | null;
+  seasonYear?: number | null;
+  genres?: string[] | null;
+  averageScore?: number | null;
+  studios?: { nodes?: Array<{ name?: string | null } | null> | null } | null;
+}
+
+const USER_MEDIA_QUERY = `
+query ($userId: Int, $userName: String) {
+  User(id: $userId, name: $userName) {
+    id
+    name
+    favourites {
+      anime(page: 1, perPage: 50) {
+        nodes {
+          id
+          idMal
+          title { userPreferred romaji english native }
+          coverImage { extraLarge large medium color }
+          bannerImage
+          episodes
+          duration
+          format
+          seasonYear
+          genres
+          averageScore
+          studios(isMain: true) { nodes { name } }
+        }
+      }
+    }
+  }
+  MediaListCollection(userId: $userId, userName: $userName, type: ANIME) {
     lists {
       name
       isCustomList
+      status
       entries {
         status
         progress
         score
         media {
           id
-          title { userPreferred romaji english }
-          coverImage { large medium }
+          idMal
+          title { userPreferred romaji english native }
+          coverImage { extraLarge large medium color }
+          bannerImage
+          episodes
+          duration
+          format
+          seasonYear
+          genres
+          averageScore
+          studios(isMain: true) { nodes { name } }
         }
       }
     }
@@ -150,10 +246,88 @@ query ($userId: Int) {
 }
 `;
 
+function normalizeAniListIdentifier(identifier: AniListUserIdentifier):
+  | { userId: number; userName?: never }
+  | { userId?: never; userName: string }
+  | null {
+  if (typeof identifier === 'number') {
+    return Number.isSafeInteger(identifier) && identifier > 0
+      ? { userId: identifier }
+      : null;
+  }
+  if (typeof identifier === 'string') {
+    const value = identifier.trim();
+    if (!value) return null;
+    if (/^\d+$/.test(value)) {
+      const userId = Number(value);
+      return Number.isSafeInteger(userId) && userId > 0 ? { userId } : null;
+    }
+    return { userName: value };
+  }
+  if (identifier && typeof identifier === 'object') {
+    const userId = identifier.userId;
+    const userName = identifier.username?.trim();
+    if (typeof userId === 'number' && Number.isSafeInteger(userId) && userId > 0) {
+      return { userId };
+    }
+    return userName ? { userName } : null;
+  }
+  return null;
+}
+
+function makeAniListListId(name: string, status: AniListMediaStatus | undefined, isCustomList: boolean): string {
+  const slug = (name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')) || 'list';
+  const identity = `${isCustomList ? 'custom' : status || 'list'}:${name}`;
+  let hash = 2166136261;
+  for (let index = 0; index < identity.length; index += 1) {
+    hash = Math.imul(hash ^ identity.charCodeAt(index), 16777619);
+  }
+  return `anilist-list-${slug}-${(hash >>> 0).toString(36)}`;
+}
+
+function mapAniListMedia(media: AniListMediaRecord): AniListMediaEntry | null {
+  if (!media.id) return null;
+  const englishTitle = media.title?.english?.trim() || undefined;
+  const romajiTitle = media.title?.romaji?.trim() || undefined;
+  const nativeTitle = media.title?.native?.trim() || undefined;
+  return {
+    mediaId: media.id,
+    title: media.title?.userPreferred?.trim() || englishTitle || romajiTitle || nativeTitle || `Anime ${media.id}`,
+    englishTitle,
+    romajiTitle,
+    nativeTitle,
+    coverImage: media.coverImage?.extraLarge || media.coverImage?.large || media.coverImage?.medium || undefined,
+    coverColor: media.coverImage?.color || undefined,
+    bannerImage: media.bannerImage || undefined,
+    episodes: media.episodes,
+    duration: media.duration,
+    studio: media.studios?.nodes?.find((studio) => Boolean(studio?.name))?.name || undefined,
+    format: media.format || undefined,
+    seasonYear: media.seasonYear,
+    genres: media.genres || [],
+    averageScore: media.averageScore,
+    idMal: media.idMal,
+  };
+}
+
 export async function fetchAniListMediaList(
   accessToken: string,
-  userId: number
-): Promise<{ ok: true; entries: AniListListEntry[] } | { ok: false; error: string }> {
+  identifier: AniListUserIdentifier
+): Promise<
+  | {
+      ok: true;
+      user: AniListUserData;
+      /** Flat import aliases kept for callers that only need watch status updates. */
+      entries: AniListListEntry[];
+      lists: AniListUserList[];
+      favorites: AniListMediaEntry[];
+    }
+  | { ok: false; error: string }
+> {
+  const userSelector = normalizeAniListIdentifier(identifier);
+  if (!userSelector) return { ok: false, error: 'A valid AniList user ID or username is required.' };
+
   try {
     const res = await fetch(ANILIST_GRAPHQL, {
       method: 'POST',
@@ -163,57 +337,90 @@ export async function fetchAniListMediaList(
         Authorization: `Bearer ${accessToken}`,
       },
       body: JSON.stringify({
-        query: STATUS_QUERY,
-        variables: { userId },
+        query: USER_MEDIA_QUERY,
+        variables: userSelector,
       }),
     });
     const data = (await res.json()) as {
       data?: {
+        User?: {
+          id?: number;
+          name?: string;
+          favourites?: { anime?: { nodes?: Array<AniListMediaRecord | null> | null } | null } | null;
+        } | null;
         MediaListCollection?: {
           lists?: Array<{
-            isCustomList?: boolean;
+            name?: string | null;
+            isCustomList?: boolean | null;
+            status?: AniListMediaStatus | null;
             entries?: Array<{
-              status?: AniListMediaStatus;
-              progress?: number;
-              score?: number;
-              media?: {
-                id?: number;
-                title?: { userPreferred?: string; romaji?: string; english?: string };
-                coverImage?: { large?: string; medium?: string };
-              };
-            }>;
-          }>;
-        };
+              status?: AniListMediaStatus | null;
+              progress?: number | null;
+              score?: number | null;
+              media?: AniListMediaRecord | null;
+            } | null> | null;
+          } | null> | null;
+        } | null;
       };
       errors?: Array<{ message?: string }>;
     };
-    if (!res.ok || !data.data?.MediaListCollection) {
+    const collection = data.data?.MediaListCollection;
+    const aniListUser = data.data?.User;
+    if (!res.ok || !collection || !aniListUser || data.errors?.length) {
       const msg = data.errors?.[0]?.message || `List query failed (${res.status})`;
       return { ok: false, error: msg };
     }
 
+    const lists: AniListUserList[] = (collection.lists || [])
+      .filter((list): list is NonNullable<typeof list> => Boolean(list))
+      .map((list, index) => {
+        const name = list.name?.trim() || `AniList List ${index + 1}`;
+        const status = list.status || undefined;
+        const isCustomList = Boolean(list.isCustomList);
+        const entries = (list.entries || [])
+          .map((entry) => {
+            if (!entry?.media) return null;
+            const media = mapAniListMedia(entry.media);
+            if (!media) return null;
+            return {
+              ...media,
+              status: entry.status || status || 'PLANNING',
+              progress: entry.progress || 0,
+              score: entry.score || 0,
+            } satisfies AniListListEntry;
+          })
+          .filter((entry): entry is AniListListEntry => Boolean(entry));
+        return {
+          id: makeAniListListId(name, status || undefined, isCustomList),
+          name,
+          isCustomList,
+          status: status || undefined,
+          entries,
+        };
+      });
+
     const byId = new Map<number, AniListListEntry>();
-    for (const list of data.data.MediaListCollection.lists || []) {
-      if (list.isCustomList) continue;
-      for (const entry of list.entries || []) {
-        const media = entry.media;
-        if (!media?.id || !entry.status) continue;
-        const title =
-          media.title?.userPreferred ||
-          media.title?.english ||
-          media.title?.romaji ||
-          `Anime ${media.id}`;
-        byId.set(media.id, {
-          mediaId: media.id,
-          status: entry.status,
-          progress: entry.progress || 0,
-          score: entry.score || 0,
-          title,
-          coverImage: media.coverImage?.large || media.coverImage?.medium,
-        });
-      }
+    for (const list of lists) {
+      for (const entry of list.entries) byId.set(entry.mediaId, entry);
     }
-    return { ok: true, entries: Array.from(byId.values()) };
+    const favorites = (aniListUser?.favourites?.anime?.nodes || [])
+      .map((media) => media ? mapAniListMedia(media) : null)
+      .filter((media): media is AniListMediaEntry => Boolean(media));
+
+    const user: AniListUserData = {
+      id: aniListUser?.id || (typeof userSelector.userId === 'number' ? userSelector.userId : 0),
+      name: aniListUser?.name || (typeof userSelector.userName === 'string' ? userSelector.userName : ''),
+      favorites,
+      lists,
+      entries: Array.from(byId.values()),
+    };
+    return {
+      ok: true,
+      user,
+      entries: user.entries,
+      lists: user.lists,
+      favorites: user.favorites,
+    };
   } catch (err) {
     return {
       ok: false,

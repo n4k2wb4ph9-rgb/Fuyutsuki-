@@ -868,7 +868,7 @@ const ANILIST_PUBLIC_LIST_STATUSES = [
   'PLANNING',
 ] as const;
 
-interface AniListMediaNode {
+export interface AniListMediaNode {
   id?: number;
   idMal?: number | null;
   title?: { romaji?: string | null; english?: string | null; native?: string | null } | null;
@@ -890,7 +890,7 @@ interface AniListMediaNode {
   description?: string | null;
 }
 
-function mapAniListMediaNodeToEntry(media: AniListMediaNode, index: number = 0): AnimeEntry | null {
+export function mapAniListMediaNodeToEntry(media: AniListMediaNode, index: number = 0): AnimeEntry | null {
   if (!media?.id) return null;
   const title =
     media.title?.english?.trim() ||
