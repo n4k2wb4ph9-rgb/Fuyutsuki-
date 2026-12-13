@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Film, Tv } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { fetchGenreCategoryShowcase } from '../api/anilist';
 import { fetchAioMeta } from '../api/aioMeta';
+import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { HeroTitle } from '../components/HeroTitle';
 import {
@@ -138,7 +139,7 @@ export function GenrePage() {
   const { genreName, genre } = useParams<{ genreName?: string; genre?: string }>();
   const rawGenreParam = genreName ?? genre;
   const navigate = useNavigate();
-  const { trendingAnime, catalogMap, registerEntries } = useAppState();
+  const { trendingAnime, catalogMap, registerEntries, settings } = useAppState();
   const catalogMapRef = useRef(catalogMap);
   catalogMapRef.current = catalogMap;
 
@@ -234,8 +235,23 @@ export function GenrePage() {
     }
   };
 
+  const heroArtworkUrl =
+    sections.heroItem?.bannerImage ||
+    sections.heroItem?.heroUrl ||
+    sections.heroItem?.posterUrl;
+  const heroColor =
+    sections.heroItem?.coverColor || sections.heroItem?.artTheme?.accent;
+
   return (
-    <div className="min-h-screen bg-black pb-28 text-white">
+    <div className="relative isolate min-h-screen bg-black pb-28 text-white">
+      <AmbientColorBackdrop
+        enabled={settings.dynamicAmbientColors}
+        imageUrl={heroArtworkUrl}
+        fullPage={settings.fullPageAmbientColors}
+        colorHex={heroColor}
+        intensity={settings.ambientColorIntensity}
+        testId="genre-ambient-background"
+      />
       {/* 1. Sticky Translucent Glassmorphism Top Bar */}
       <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-white/10 bg-black/75 px-4 backdrop-blur-2xl sm:px-8">
         <button

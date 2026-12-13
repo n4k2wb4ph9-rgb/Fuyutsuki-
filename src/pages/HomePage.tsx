@@ -17,6 +17,7 @@ import {
 } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import type { AnimeEntry } from '../data/mockData';
+import { ALL_ANIME_LIST } from '../data/mockData';
 
 const HOME_GENRES = ['Comedy', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
@@ -93,9 +94,14 @@ export function HomePage() {
     return () => controller.abort();
   }, [registerEntries]);
 
-  // Curated hero deck — banners first, then heroUrl fallbacks
+  // Curated hero deck — banners first, then heroUrl fallbacks, then ALL_ANIME_LIST fallback
   const heroItems = useMemo(() => {
-    const source = heroAnime.length > 0 ? heroAnime : trendingAnime;
+    const source =
+      heroAnime.length > 0
+        ? heroAnime
+        : trendingAnime.length > 0
+        ? trendingAnime
+        : ALL_ANIME_LIST;
     const withBanner = source.filter(
       (a) => typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0
     );
@@ -105,8 +111,15 @@ export function HomePage() {
         typeof a.heroUrl === 'string' &&
         a.heroUrl.trim().length > 0
     );
-    const pool = [...withBanner, ...withHero].slice(0, 12);
-    return pool.slice(0, Math.min(7, pool.length));
+    const withPoster = source.filter(
+      (a) =>
+        !(typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0) &&
+        !(typeof a.heroUrl === 'string' && a.heroUrl.trim().length > 0) &&
+        typeof a.posterUrl === 'string' &&
+        a.posterUrl.trim().length > 0
+    );
+    const pool = [...withBanner, ...withHero, ...withPoster, ...source].slice(0, 12);
+    return pool.length > 0 ? pool.slice(0, Math.min(7, pool.length)) : ALL_ANIME_LIST.slice(0, 5);
   }, [heroAnime, trendingAnime]);
 
   const safeHeroIndex =

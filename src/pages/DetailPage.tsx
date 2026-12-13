@@ -568,7 +568,7 @@ export function DetailPage() {
     playerTargetAnimeId !== anime.id ? 1 : activeSeasonNumber;
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-black pb-16 text-white">
+    <div className="relative isolate min-h-screen overflow-x-clip bg-black pb-16 text-white">
       <AmbientColorBackdrop
         enabled={dynamicAmbientColors}
         imageUrl={ambientImageUrl}

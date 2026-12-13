@@ -8,12 +8,19 @@ import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { HeroTitle } from '../components/HeroTitle';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
+import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 
 const MOVIE_GENRES = ['All', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
 export function MoviesPage() {
-  const { trendingAnime, registerEntries, isInLibrary, toggleLibrary, openPlayer } =
-    useAppState();
+  const {
+    trendingAnime,
+    registerEntries,
+    isInLibrary,
+    toggleLibrary,
+    openPlayer,
+    settings,
+  } = useAppState();
   const [movies, setMovies] = useState<AnimeEntry[]>(() =>
     trendingAnime.filter((a) => a.mediaFormat === 'MOVIE' || a.genres.includes('Drama'))
   );
@@ -100,7 +107,15 @@ export function MoviesPage() {
 
 
   return (
-    <div className="min-h-screen pb-16">
+    <div className="relative isolate min-h-screen pb-16 text-white">
+      <AmbientColorBackdrop
+        enabled={settings.dynamicAmbientColors}
+        imageUrl={spotlightBackdropUrl}
+        fullPage={settings.fullPageAmbientColors}
+        colorHex={spotlight?.coverColor || spotlight?.artTheme?.accent}
+        intensity={settings.ambientColorIntensity}
+        testId="movies-ambient-background"
+      />
       <header className="mx-auto max-w-7xl pt-5 pr-5 pb-4 pl-[72px] sm:pt-6 sm:pr-8 min-[1400px]:pl-8">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
