@@ -90,6 +90,7 @@ export interface AppSettingsState {
   compactCards: boolean;
   fullPageAmbientColors: boolean;
   ambientColorIntensity: number;
+  dynamicAmbientColors: boolean;
   soundEffects: boolean;
   soundVolume: SoundVolumeMode;
   palette: string;
@@ -180,6 +181,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsState = {
   compactCards: false,
   fullPageAmbientColors: false,
   ambientColorIntensity: 55,
+  dynamicAmbientColors: true,
   soundEffects: true,
   soundVolume: 'normal',
   palette: 'anikura',
@@ -713,15 +715,19 @@ export function mergeSettingsWithDefaults(saved: unknown): AppSettingsState {
       ? (obj.keyboardShortcuts as Partial<KeyboardShortcutsMap>)
       : {};
 
-  const rawAmbientIntensity = Number(obj.ambientColorIntensity);
-  const ambientColorIntensity = Number.isFinite(rawAmbientIntensity)
+  const rawAmbientIntensity = obj.ambientColorIntensity;
+  const ambientColorIntensity = typeof rawAmbientIntensity === 'number' && Number.isFinite(rawAmbientIntensity)
     ? Math.round(Math.max(0, Math.min(100, rawAmbientIntensity)))
     : DEFAULT_APP_SETTINGS.ambientColorIntensity;
+  const dynamicAmbientColors = typeof obj.dynamicAmbientColors === 'boolean'
+    ? obj.dynamicAmbientColors
+    : DEFAULT_APP_SETTINGS.dynamicAmbientColors;
 
   return {
     ...DEFAULT_APP_SETTINGS,
     ...obj,
     ambientColorIntensity,
+    dynamicAmbientColors,
     subtitles: {
       ...DEFAULT_SUBTITLE_STYLE,
       ...rawSub,

@@ -63,6 +63,16 @@ export function AppearanceTab() {
           step={1}
           onChange={(ambientColorIntensity) => updateSettings({ ambientColorIntensity })}
         />
+        <SettingsRow
+          label="Dynamic artwork colors"
+          description="Use each title’s artwork to tint the Home, Detail, and Profile backgrounds."
+        >
+          <SettingsSwitch
+            label="Dynamic artwork colors"
+            checked={settings.dynamicAmbientColors}
+            onChange={(dynamicAmbientColors) => updateSettings({ dynamicAmbientColors })}
+          />
+        </SettingsRow>
       </SettingsSection>
 
       <SettingsSection title="Profile">

@@ -79,7 +79,6 @@ export function DetailPage() {
   >({});
   const [aioMetaResolved, setAioMetaResolved] = useState(false);
   const [backgroundFailed, setBackgroundFailed] = useState(false);
-  const [ambientImgFailed, setAmbientImgFailed] = useState(false);
   const [aioLogoFailed, setAioLogoFailed] = useState(false);
   const [tvdbEpisodes, setTvdbEpisodes] = useState<EpisodeItem[] | null>(null);
   const [stickyHeaderVisible, setStickyHeaderVisible] = useState(false);
@@ -135,7 +134,6 @@ export function DetailPage() {
 
   useEffect(() => {
     setBackgroundFailed(false);
-    setAmbientImgFailed(false);
     setAioLogoFailed(false);
   }, [selectedSeasonNum]);
 
@@ -148,7 +146,6 @@ export function DetailPage() {
     setSeasonAioMetaMap({});
     setAioMetaResolved(false);
     setBackgroundFailed(false);
-    setAmbientImgFailed(false);
     setAioLogoFailed(false);
     setTvdbEpisodes(null);
     setStickyHeaderVisible(false);
@@ -178,7 +175,6 @@ export function DetailPage() {
         if (!mounted || !meta) return;
         setAioMeta(meta);
         setBackgroundFailed(false);
-        setAmbientImgFailed(false);
         setAioLogoFailed(false);
         const mappedSeasons = buildSeasonsFromAioVideos(
           meta.videos,
@@ -461,7 +457,6 @@ export function DetailPage() {
     setOpenEpisodeMenu(null);
     setBackgroundFailed(false);
     setAioLogoFailed(false);
-    setAmbientImgFailed(false);
 
     const targetId = season.id || season.animeId || anime.id;
     seasonFetchAbortRef.current?.abort();
@@ -585,26 +580,39 @@ export function DetailPage() {
         }`}
       >
         {/* Base dominant color atmosphere fallback from anime artTheme */}
-        <div
-          className={`absolute inset-0 bg-gradient-to-b ${anime.artTheme}`}
-          style={{ opacity: (settings.ambientColorIntensity / 100) * 0.4 }}
-        />
+        <AnimatePresence initial={false} mode="sync">
+          {settings.dynamicAmbientColors && settings.ambientColorIntensity > 0 && (
+            <motion.div
+              key={`detail-color:${anime.id}:${anime.artTheme}`}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: (settings.ambientColorIntensity / 100) * 0.4 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.95, ease: 'easeInOut' }}
+              className={`absolute inset-0 bg-gradient-to-b ${anime.artTheme}`}
+            />
+          )}
+        </AnimatePresence>
 
         <AmbientColorBackdrop
-          imageUrl={ambientImgFailed ? undefined : ambientImageUrl}
+          imageUrl={ambientImageUrl}
           intensity={settings.ambientColorIntensity}
+          enabled={settings.dynamicAmbientColors}
           fullPage={fullPageAmbient}
           testId="detail-artwork-ambient"
-          onError={() => setAmbientImgFailed(true)}
         />
 
         {/* Smooth vertical gradient overlay (fades to solid #000000 or maintains ambient color) */}
-        <div
-          className="absolute inset-0"
-          style={{
-            background: buildAmbientBackdropGradient(fullPageAmbient),
-          }}
-        />
+        <AnimatePresence initial={false} mode="sync">
+          <motion.div
+            key={`detail-veil:${fullPageAmbient}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.9, ease: 'easeInOut' }}
+            className="absolute inset-0"
+            style={{ background: buildAmbientBackdropGradient(fullPageAmbient) }}
+          />
+        </AnimatePresence>
       </div>
 
       {/* Feature 2: Sticky Glassmorphism Header on Scroll */}

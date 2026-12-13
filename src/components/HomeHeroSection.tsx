@@ -163,6 +163,7 @@ export function HomeHeroSection({
         <AmbientColorBackdrop
           imageUrl={effectiveHeroBackdropUrl}
           intensity={settings.ambientColorIntensity}
+          enabled={settings.dynamicAmbientColors}
           className="z-[1]"
           testId="home-artwork-ambient"
         />

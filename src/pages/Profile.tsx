@@ -572,11 +572,15 @@ export function Profile() {
   return (
     <div
       className="relative min-h-screen overflow-x-hidden pb-32 text-white"
-      style={{
-        background: `linear-gradient(180deg, color-mix(in srgb, ${palette.topGlow} ${settings.ambientColorIntensity}%, #000) 0px, color-mix(in srgb, ${palette.topGlow} ${settings.ambientColorIntensity}%, #000) 360px, color-mix(in srgb, ${palette.midGlow} ${settings.ambientColorIntensity}%, #000) 820px, color-mix(in srgb, ${palette.bottomBg} ${settings.ambientColorIntensity}%, #000) 1500px, color-mix(in srgb, ${palette.deepBg} ${settings.ambientColorIntensity}%, #000) 100%)`,
-        transition: 'background 450ms ease',
-      }}
+      style={{ background: '#000000' }}
     >
+      <AmbientColorBackdrop
+        enabled={settings.dynamicAmbientColors}
+        intensity={settings.ambientColorIntensity}
+        gradientOpacity={settings.ambientColorIntensity / 100}
+        colorGradient={`linear-gradient(180deg, ${palette.topGlow} 0px, ${palette.topGlow} 360px, ${palette.midGlow} 820px, ${palette.bottomBg} 1500px, ${palette.deepBg} 100%)`}
+        testId="profile-palette-ambient"
+      />
       {/* Floating Apple Music Top Controls (`<` left, `[Share | ...]` pill right — IMG_5606 1-to-1) */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-40 bg-gradient-to-b from-black/38 via-black/12 to-transparent">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 pt-[max(env(safe-area-inset-top),0.85rem)] pb-4 sm:px-8 sm:pt-5">
@@ -700,15 +704,6 @@ export function Profile() {
 
       {/* 1. HERO HEADER (Seamless dissolve into derived background palette) */}
 <section className="relative overflow-hidden">
-        {!backgroundState.bannerPreset && (
-          <AmbientColorBackdrop
-            imageUrl={heroAmbientBackdrop}
-            intensity={settings.ambientColorIntensity}
-            className="h-[420px] sm:h-[490px]"
-            testId="profile-artwork-ambient"
-          />
-        )}
-        {/* Soft full-bleed ambient color atmosphere behind focal art (fades to 0% cleanly before bottom) */}
         {(backgroundState.bannerPreset || heroAmbientBackdrop) && (
           <div
             aria-hidden="true"
@@ -720,23 +715,14 @@ export function Profile() {
                 'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.55) 45%, rgba(0,0,0,0.14) 74%, transparent 92%)',
             }}
           >
-            {backgroundState.bannerPreset ? (
-              <div
-                className="h-full w-full scale-105 blur-xl"
-                style={{
-                  background: backgroundState.bannerPreset.cssGradient,
-                  opacity: (settings.ambientColorIntensity / 100) * 0.75,
-                }}
-              />
-            ) : (
-              <img
-                src={heroAmbientBackdrop}
-                alt=""
-                referrerPolicy="no-referrer"
-                className="h-full w-full scale-110 object-cover blur-2xl"
-                style={{ opacity: (settings.ambientColorIntensity / 100) * 0.4 }}
-              />
-            )}
+            <AmbientColorBackdrop
+              imageUrl={backgroundState.bannerPreset ? undefined : heroAmbientBackdrop}
+              colorGradient={backgroundState.bannerPreset?.cssGradient}
+              intensity={settings.ambientColorIntensity}
+              enabled={settings.dynamicAmbientColors}
+              testId="profile-artwork-ambient"
+              className="h-full"
+            />
           </div>
         )}
 
@@ -783,13 +769,20 @@ export function Profile() {
         </div>
 
         {/* Continuous color-matched mist transition melting directly into palette.topGlow */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-[150px] h-[250px] sm:top-[200px] sm:h-[280px]"
-          style={{
-            background: `linear-gradient(to bottom, transparent 0%, ${palette.topGlow}36 32%, ${palette.topGlow}99 64%, ${palette.topGlow}EA 84%, ${palette.topGlow} 100%)`,
-          }}
-        />
+        <AnimatePresence initial={false} mode="sync">
+          <motion.div
+            key={`profile-mist:${palette.topGlow}`}
+            aria-hidden="true"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.95, ease: 'easeInOut' }}
+            className="pointer-events-none absolute inset-x-0 top-[150px] h-[250px] sm:top-[200px] sm:h-[280px]"
+            style={{
+              background: `linear-gradient(to bottom, transparent 0%, ${palette.topGlow}36 32%, ${palette.topGlow}99 64%, ${palette.topGlow}EA 84%, ${palette.topGlow} 100%)`,
+            }}
+          />
+        </AnimatePresence>
 
         {/* Centered Profile Identity + Stats Badge + 3 Circular Action Buttons */}
         <motion.div

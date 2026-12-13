@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
 export interface AmbientColorBackdropProps {
@@ -8,11 +9,14 @@ export interface AmbientColorBackdropProps {
   fullPage?: boolean;
   testId?: string;
   onError?: () => void;
+  colorGradient?: string;
+  gradientOpacity?: number;
 }
 
-const clampIntensity = (value: number) => Math.max(0, Math.min(100, Number.isFinite(value) ? value : 55));
+const clampIntensity = (value: number) =>
+  Math.max(0, Math.min(100, Number.isFinite(value) ? value : 55));
 
-/** A soft artwork-derived tint layer. Kept separate so artwork changes can crossfade smoothly. */
+/** Artwork tint layer with load-aware crossfades (the previous image stays until its successor is ready). */
 export function AmbientColorBackdrop({
   imageUrl,
   intensity = 55,
@@ -21,16 +25,36 @@ export function AmbientColorBackdrop({
   fullPage = false,
   testId,
   onError,
+  colorGradient,
+  gradientOpacity,
 }: AmbientColorBackdropProps) {
   const reducedMotion = useReducedMotion();
   const amount = clampIntensity(intensity) / 100;
-  if (!enabled || amount === 0 || !imageUrl) return null;
+  const [loadedImage, setLoadedImage] = useState<string | null>(null);
+  const [pendingImage, setPendingImage] = useState<string | null>(null);
+  const desiredImageRef = useRef<string | null>(imageUrl?.trim() || null);
+  desiredImageRef.current = imageUrl?.trim() || null;
 
-  const blur = 38 + amount * 34;
-  const imageOpacity = 0.08 + amount * 0.29;
-  const saturation = 1 + amount * 0.48;
-  const brightness = 0.62 - amount * 0.22;
-  const veilOpacity = 0.18 + amount * 0.2;
+  useEffect(() => {
+    const next = imageUrl?.trim() || null;
+    if (!enabled || amount === 0 || !next) {
+      setPendingImage(null);
+      setLoadedImage(null);
+      return;
+    }
+    if (next !== loadedImage) setPendingImage(next);
+    else setPendingImage(null);
+  }, [imageUrl, enabled, amount, loadedImage]);
+
+  const active = enabled && amount > 0;
+  const duration = reducedMotion ? 0.01 : 0.95;
+  const blur = 38 + amount * 30;
+  const imageOpacity = amount * 0.36;
+  const saturation = 1 + amount * 0.28;
+  const brightness = 0.72 - amount * 0.18;
+  const veilOpacity = 0.08 + amount * 0.24;
+
+  if (!active || (!imageUrl && !colorGradient)) return null;
 
   return (
     <div
@@ -38,27 +62,63 @@ export function AmbientColorBackdrop({
       data-testid={testId}
       className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}
     >
-      <AnimatePresence initial={false} mode="sync">
-        <motion.img
-          key={imageUrl}
-          src={imageUrl}
+      {pendingImage && (
+        <img
+          src={pendingImage}
           alt=""
+          aria-hidden="true"
           referrerPolicy="no-referrer"
-          onError={onError}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: imageOpacity }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: reducedMotion ? 0 : 1, ease: 'easeInOut' }}
-          className={`absolute inset-0 h-full w-full scale-125 object-cover ${fullPage ? 'object-center' : 'object-top'}`}
-          style={{
-            filter: `blur(${blur}px) saturate(${saturation}) brightness(${brightness})`,
-            transition: 'filter 350ms ease, opacity 350ms ease',
+          className="hidden"
+          onLoad={() => {
+            if (desiredImageRef.current !== pendingImage) return;
+            setLoadedImage(pendingImage);
+            setPendingImage(null);
+          }}
+          onError={() => {
+            if (desiredImageRef.current !== pendingImage) return;
+            setPendingImage(null);
+            onError?.();
           }}
         />
+      )}
+
+      <AnimatePresence initial={false} mode="sync">
+        {loadedImage && (
+          <motion.img
+            key={`image:${loadedImage}`}
+            src={loadedImage}
+            alt=""
+            referrerPolicy="no-referrer"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: imageOpacity }}
+            exit={{ opacity: 0 }}
+            transition={{ duration, ease: 'easeInOut' }}
+            className={`absolute inset-0 h-full w-full scale-125 object-cover ${fullPage ? 'object-center' : 'object-top'}`}
+            style={{
+              filter: `blur(${blur}px) saturate(${saturation}) brightness(${brightness})`,
+              transition: `filter ${duration}s ease, opacity ${duration}s ease`,
+            }}
+          />
+        )}
+        {colorGradient && (
+          <motion.div
+            key={`gradient:${colorGradient}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: gradientOpacity ?? amount }}
+            exit={{ opacity: 0 }}
+            transition={{ duration, ease: 'easeInOut' }}
+            className="absolute inset-0"
+            style={{ background: colorGradient }}
+          />
+        )}
       </AnimatePresence>
-      <div
+
+      <motion.div
         className="absolute inset-0"
-        style={{ background: `linear-gradient(to bottom, rgba(0,0,0,${veilOpacity * 0.18}) 0%, rgba(0,0,0,${veilOpacity}) 100%)` }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: veilOpacity }}
+        transition={{ duration, ease: 'easeInOut' }}
+        style={{ background: 'linear-gradient(to bottom, rgba(0,0,0,0.08), rgba(0,0,0,0.78))' }}
       />
     </div>
   );
