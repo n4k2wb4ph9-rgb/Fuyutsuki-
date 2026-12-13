@@ -80,3 +80,15 @@ describe('profileColor extraction and palette derivation', () => {
     assert.ok(animeState.initialPalette.accentHex.startsWith('#'));
   });
 });
+
+describe('palette image loading', () => {
+  it('routes AniList artwork through the same-origin proxy without proxying unrelated hosts', async () => {
+    const { paletteImageSource } = await import('./profileColor');
+    const banner = 'https://s4.anilist.co/file/anilistcdn/user/banner/example.jpg';
+    assert.equal(paletteImageSource(banner), `/api/proxy?url=${encodeURIComponent(banner)}`);
+    assert.equal(paletteImageSource('https://cdn.myanimelist.net/banner.jpg'), null);
+    assert.equal(paletteImageSource('https://example.com/image.jpg'), 'https://example.com/image.jpg');
+    assert.equal(paletteImageSource('/my-banner.jpg'), '/my-banner.jpg');
+    assert.equal(paletteImageSource('https://s4.anilist.co.evil.test/image.jpg'), 'https://s4.anilist.co.evil.test/image.jpg');
+  });
+});
