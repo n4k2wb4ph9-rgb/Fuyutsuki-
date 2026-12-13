@@ -52,6 +52,7 @@ import {
 import {
   BANNER_PRESETS,
   extractPaletteFromImageUrl,
+  deriveProfilePaletteFromHex,
   resolveProfileBackgroundState,
   writeActiveProfilePalette,
   type BannerPresetId,
@@ -356,7 +357,6 @@ export function Profile() {
   );
 
   const heroPortraitUrl = backgroundState.heroImageUrl;
-  const heroAmbientBackdrop = backgroundState.ambientBackdropUrl;
 
   const profileAvatarUrl =
     customAvatarUrl ||
@@ -368,8 +368,15 @@ export function Profile() {
     setAvatarImgError(false);
   }, [profileAvatarUrl]);
 
-  const [palette, setPalette] = useState<ProfileColorPalette>(
+  const [extractedPalette, setPalette] = useState<ProfileColorPalette>(
     () => backgroundState.initialPalette
+  );
+
+  const palette = useMemo(
+    () => userProfile.profileAmbientColor
+      ? deriveProfilePaletteFromHex(userProfile.profileAmbientColor)
+      : extractedPalette,
+    [userProfile.profileAmbientColor, extractedPalette]
   );
 
   useEffect(() => {
@@ -703,29 +710,7 @@ export function Profile() {
       </header>
 
       {/* 1. HERO HEADER (Seamless dissolve into derived background palette) */}
-<section className="relative overflow-visible">
-        {(backgroundState.bannerPreset || heroAmbientBackdrop) && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-[420px] sm:h-[490px]"
-            style={{
-              maskImage:
-                'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.55) 45%, rgba(0,0,0,0.14) 74%, transparent 92%)',
-              WebkitMaskImage:
-                'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.55) 45%, rgba(0,0,0,0.14) 74%, transparent 92%)',
-            }}
-          >
-            <AmbientColorBackdrop
-              imageUrl={backgroundState.bannerPreset ? undefined : heroAmbientBackdrop}
-              colorGradient={backgroundState.bannerPreset?.cssGradient}
-              intensity={settings.ambientColorIntensity}
-              enabled={settings.dynamicAmbientColors}
-              testId="profile-artwork-ambient"
-              className="h-full"
-            />
-          </div>
-        )}
-
+      <section className="relative overflow-visible">
         {/* Centered focal portrait/banner layer with true vertical + horizontal feathering (zero cutoff line) */}
         <div
           className="relative mx-auto flex h-[370px] w-full max-w-4xl items-end justify-center sm:h-[450px]"
@@ -767,35 +752,6 @@ export function Profile() {
             )}
           </div>
         </div>
-
-        {/* Continuous color-matched mist transition melting directly into palette.topGlow */}
-        <AnimatePresence initial={false} mode="sync">
-          <motion.div
-            key={`profile-mist:${palette.topGlow}`}
-            aria-hidden="true"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.95, ease: 'easeInOut' }}
-            className="pointer-events-none absolute inset-x-0 top-[150px] h-[250px] sm:top-[200px] sm:h-[280px]"
-            style={{
-              background: `linear-gradient(to bottom, transparent 0%, ${palette.topGlow}36 32%, ${palette.topGlow}99 64%, ${palette.topGlow}EA 84%, ${palette.topGlow} 100%)`,
-            }}
-          />
-        </AnimatePresence>
-
-        {/* Feather the hero into the page surface with a soft optical blur, not a hard band. */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-56"
-          style={{
-            background: 'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.48) 48%, #000 100%)',
-            backdropFilter: 'blur(16px)',
-            WebkitBackdropFilter: 'blur(16px)',
-            maskImage: 'linear-gradient(to bottom, transparent 0%, #000 38%, #000 100%)',
-            WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, #000 38%, #000 100%)',
-          }}
-        />
 
         {/* Centered Profile Identity + Stats Badge + 3 Circular Action Buttons */}
         <motion.div

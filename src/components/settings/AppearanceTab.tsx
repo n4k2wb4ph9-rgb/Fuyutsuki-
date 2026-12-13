@@ -353,7 +353,7 @@ export function AppearanceTab() {
 
       <SettingsSection title="Artwork">
         <SettingsRangeSlider
-          id="ambient-color-intensity"
+          id="ambient-color-intensity-artwork"
           label="Artwork color intensity"
           valueLabel={`${settings.ambientColorIntensity}%`}
           description="Adjust how strongly artwork colors tint Home, Detail, and Profile backgrounds."

@@ -560,6 +560,8 @@ export function DetailPage() {
 
   const ambientImageUrl =
     activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl;
+  const mobileAmbientImageUrl =
+    activeSeasonMedia.posterUrl || activeSeasonMedia.heroImageUrl;
   const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
@@ -579,26 +581,23 @@ export function DetailPage() {
             : 'absolute inset-x-0 top-0 h-[1350px] sm:h-[1450px]'
         }`}
       >
-        {/* Base dominant color atmosphere fallback from anime artTheme */}
-        <AnimatePresence initial={false} mode="sync">
-          {settings.dynamicAmbientColors && settings.ambientColorIntensity > 0 && (
-            <motion.div
-              key={`detail-color:${anime.id}:${anime.artTheme}`}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: (settings.ambientColorIntensity / 100) * 0.4 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.95, ease: 'easeInOut' }}
-              className={`absolute inset-0 bg-gradient-to-b ${anime.artTheme}`}
-            />
-          )}
-        </AnimatePresence>
-
         <AmbientColorBackdrop
-          imageUrl={ambientImageUrl}
+          imageUrl={mobileAmbientImageUrl}
+          colorHex={anime.coverColor || anime.artTheme.accent}
           intensity={settings.ambientColorIntensity}
           enabled={settings.dynamicAmbientColors}
           fullPage={fullPageAmbient}
+          className="sm:hidden"
           testId="detail-artwork-ambient"
+        />
+        <AmbientColorBackdrop
+          imageUrl={ambientImageUrl}
+          colorHex={anime.coverColor || anime.artTheme.accent}
+          intensity={settings.ambientColorIntensity}
+          enabled={settings.dynamicAmbientColors}
+          fullPage={fullPageAmbient}
+          className="hidden sm:block"
+          testId="detail-desktop-artwork-ambient"
         />
 
         {/* Smooth vertical gradient overlay (fades to solid #000000 or maintains ambient color) */}

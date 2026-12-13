@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { ambientHexGradient, getAmbientColorLevels } from '../utils/ambientColor';
 
 export interface AmbientColorBackdropProps {
   imageUrl?: string | null;
@@ -14,9 +15,6 @@ export interface AmbientColorBackdropProps {
   colorHex?: string;
   gradient?: string;
 }
-
-const clampIntensity = (value: number) =>
-  Math.max(0, Math.min(100, Number.isFinite(value) ? value : 55));
 
 /** Artwork tint layer with load-aware crossfades (the previous image stays until its successor is ready). */
 export function AmbientColorBackdrop({
@@ -33,7 +31,7 @@ export function AmbientColorBackdrop({
   gradient,
 }: AmbientColorBackdropProps) {
   const reducedMotion = useReducedMotion();
-  const amount = clampIntensity(intensity) / 100;
+  const { amount, imageOpacity, gradientOpacity: scaledGradientOpacity } = getAmbientColorLevels(intensity);
   const [loadedImage, setLoadedImage] = useState<string | null>(null);
   const [pendingImage, setPendingImage] = useState<string | null>(null);
   const desiredImageRef = useRef<string | null>(imageUrl?.trim() || null);
@@ -57,14 +55,7 @@ export function AmbientColorBackdrop({
 
   const active = enabled;
   const duration = reducedMotion ? 0.01 : 0.95;
-  const blur = 38 + amount * 30;
-  const imageOpacity = amount * 0.36;
-  const saturation = 1 + amount * 0.28;
-  const brightness = 0.72 - amount * 0.18;
-  const veilOpacity = 0.08 + amount * 0.24;
-  const resolvedGradient =
-    colorGradient || gradient || (colorHex ? `linear-gradient(to bottom, ${colorHex}66 0%, ${colorHex}22 55%, transparent 100%)` : undefined);
-  const hasAmbientSource = amount > 0 && Boolean(imageUrl || resolvedGradient || loadedImage);
+  const resolvedGradient = colorGradient || gradient || ambientHexGradient(colorHex);
 
   if (!active) return null;
 
@@ -107,7 +98,7 @@ export function AmbientColorBackdrop({
             transition={{ duration, ease: 'easeInOut' }}
             className={`absolute inset-0 h-full w-full scale-125 object-cover ${fullPage ? 'object-center' : 'object-top'}`}
             style={{
-              filter: `blur(${blur}px) saturate(${saturation}) brightness(${brightness})`,
+              filter: 'blur(56px) saturate(1.2) brightness(0.8)',
               transition: `filter ${duration}s ease, opacity ${duration}s ease`,
             }}
           />
@@ -116,7 +107,7 @@ export function AmbientColorBackdrop({
           <motion.div
             key={`gradient:${resolvedGradient}`}
             initial={{ opacity: 0 }}
-            animate={{ opacity: gradientOpacity ?? amount }}
+            animate={{ opacity: gradientOpacity ?? scaledGradientOpacity }}
             exit={{ opacity: 0 }}
             transition={{ duration, ease: 'easeInOut' }}
             className="absolute inset-0"
@@ -125,13 +116,6 @@ export function AmbientColorBackdrop({
         )}
       </AnimatePresence>
 
-      <motion.div
-        className="absolute inset-0"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: hasAmbientSource ? veilOpacity : 0 }}
-        transition={{ duration, ease: 'easeInOut' }}
-        style={{ background: 'linear-gradient(to bottom, rgba(0,0,0,0.08), rgba(0,0,0,0.78))' }}
-      />
     </div>
   );
 }

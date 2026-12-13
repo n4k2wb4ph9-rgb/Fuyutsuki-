@@ -210,11 +210,21 @@ export function HomePage() {
       >
         <AmbientColorBackdrop
           enabled={settings.dynamicAmbientColors}
+          imageUrl={activeAnime?.posterUrl || effectiveHeroBackdropUrl}
+          fullPage={settings.fullPageAmbientColors}
+          colorHex={activeAnime?.coverColor || activeAnime?.artTheme.accent}
+          intensity={settings.ambientColorIntensity}
+          className="sm:hidden"
+          testId="home-ambient-background"
+        />
+        <AmbientColorBackdrop
+          enabled={settings.dynamicAmbientColors}
           imageUrl={effectiveHeroBackdropUrl}
           fullPage={settings.fullPageAmbientColors}
           colorHex={activeAnime?.coverColor || activeAnime?.artTheme.accent}
           intensity={settings.ambientColorIntensity}
-          testId="home-ambient-background"
+          className="hidden sm:block"
+          testId="home-desktop-ambient-background"
         />
       </div>
       <HomeHeroSection
