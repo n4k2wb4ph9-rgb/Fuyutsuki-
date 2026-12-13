@@ -328,5 +328,5 @@ export function buildAmbientBackdropGradient(fullPage: boolean): string {
   if (fullPage) {
     return 'linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.28) 40%, rgba(0, 0, 0, 0.44) 75%, rgba(0, 0, 0, 0.54) 100%)';
   }
-  return 'linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.28) 36%, rgba(0, 0, 0, 0.68) 65%, rgba(0, 0, 0, 0.94) 86%, #000000 100%)';
+  return 'linear-gradient(to bottom, rgba(0, 0, 0, 0.08) 0%, rgba(0, 0, 0, 0.12) 40%, rgba(0, 0, 0, 0.35) 65%, rgba(0, 0, 0, 0.75) 86%, #000000 100%)';
 }

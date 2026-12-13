@@ -456,7 +456,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     const selectedPalette = PALETTE_PRESETS.find((palette) => palette.id === settings.palette);
     root.style.setProperty('--anikura-palette-color', selectedPalette?.dotColor || settings.accentColor || '#F472B6');
     root.style.setProperty('--anikura-palette-tint', selectedPalette?.surfaceTint || 'rgba(255, 255, 255, 0.08)');
-    root.style.setProperty('--anikura-ambient-intensity', `${settings.ambientColorIntensity ?? 55}%`);
     root.dataset.dynamicAmbient = String(settings.dynamicAmbientColors !== false);
     root.dataset.palette = settings.palette || 'anikura';
     root.dataset.titleLanguage = settings.titleLanguage || 'english';
