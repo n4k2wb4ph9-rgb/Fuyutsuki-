@@ -27,12 +27,6 @@ import {
   computePlaylistTracklistSummary,
   resolvePlaylistDefinition,
 } from '../utils/profileDetailData';
-import {
-  deriveProfilePaletteFromHex,
-  extractPaletteFromImageUrl,
-  readActiveProfilePalette,
-  type ProfileColorPalette,
-} from '../utils/profileColor';
 
 export function PlaylistDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -298,34 +292,8 @@ export function PlaylistDetailPage() {
       ? userProfile.name
       : 'HAYASE FUYUTSUKI';
 
-  const heroCoverUrl = tracks[0]?.posterUrl || tracks[0]?.heroUrl;
-
-  const initialPlaylistPalette = useMemo(() => {
-    const activeProfilePalette = readActiveProfilePalette();
-    if (tracks[0]?.coverColor) {
-      return deriveProfilePaletteFromHex(tracks[0].coverColor);
-    }
-    return activeProfilePalette;
-  }, [tracks]);
-
-  const [palette, setPalette] = useState<ProfileColorPalette>(initialPlaylistPalette);
-
-  useEffect(() => {
-    setPalette(initialPlaylistPalette);
-  }, [initialPlaylistPalette]);
-
-  useEffect(() => {
-    if (!heroCoverUrl) return;
-    let cancelled = false;
-    extractPaletteFromImageUrl(heroCoverUrl, initialPlaylistPalette).then(
-      (extracted) => {
-        if (!cancelled) setPalette(extracted);
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [heroCoverUrl, initialPlaylistPalette]);
+  // Prefer a single wide hero image to avoid using any generated multi-title playlist collage.
+  const heroCoverUrl = tracks[0]?.heroUrl || tracks[0]?.posterUrl;
 
   const allTracksInLibrary =
     tracks.length > 0 && tracks.every((track) => libraryIds.includes(track.id));
@@ -385,23 +353,25 @@ export function PlaylistDetailPage() {
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-      className="min-h-screen overflow-x-hidden pb-32 text-white"
-      style={{
-        background: `linear-gradient(180deg, ${palette.topGlow} 0px, ${palette.topGlow} 320px, ${palette.midGlow} 720px, ${palette.bottomBg} 1350px, ${palette.deepBg} 100%)`,
-        transition: 'background 450ms ease',
-      }}
-    >
-      {/* Floating Apple Music Album Top Bar */}
-      <header
-        className="pointer-events-none fixed inset-x-0 top-0 z-40"
-        style={{
-          background: `linear-gradient(to bottom, ${palette.topGlow}E0 0%, ${palette.topGlow}7A 58%, transparent 100%)`,
-        }}
+    <div className="relative isolate min-h-screen overflow-x-hidden bg-[#080808] pb-32 text-white">
+      {/* Full-screen ambient cover blur, dimmed to keep album text and controls crisp. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
       >
+        {heroCoverUrl && (
+          <img
+            src={heroCoverUrl}
+            alt=""
+            className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-3xl"
+          />
+        )}
+        <div className="absolute inset-0 bg-black/60" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/55 to-black/90" />
+      </div>
+
+      {/* Floating Apple Music Album Top Bar */}
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-40 bg-gradient-to-b from-black/55 via-black/20 to-transparent backdrop-blur-[2px]">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 pt-[max(env(safe-area-inset-top),0.85rem)] pb-4 sm:px-8 sm:pt-5">
           <motion.button
             type="button"
@@ -492,40 +462,15 @@ export function PlaylistDetailPage() {
       </header>
 
       {/* Main Content */}
-      <main className="relative isolate mx-auto max-w-4xl px-4 pt-20 sm:px-8 sm:pt-24">
+      <main className="relative z-10 mx-auto max-w-4xl px-4 pt-24 sm:px-8 sm:pt-28">
         {/* HERO SECTION (Apple Music album treatment) */}
         <section className="relative isolate flex flex-col items-center text-center">
-          {heroCoverUrl && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-[-18vw] -top-24 -z-10 h-[32rem] overflow-hidden"
-            >
-              <img
-                src={heroCoverUrl}
-                alt=""
-                className="h-full w-full scale-110 object-cover opacity-35 blur-3xl"
-              />
-              <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-black/45 to-black/95" />
-            </div>
-          )}
-
-          {/* Soft ambient halo blending cover art into the derived background palette */}
-          {heroCoverUrl && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-12 h-80 w-80 rounded-full opacity-45 blur-3xl"
-              style={{
-                background: `radial-gradient(circle, ${palette.accentHex}, transparent 70%)`,
-              }}
-            />
-          )}
-
-          {/* Massive Square Cover Art */}
+          {/* Centered single-image artwork, independent of the blurred ambient background. */}
           <motion.div
             initial={{ opacity: 0, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="relative h-64 w-64 overflow-hidden rounded-2xl bg-[#1C1C1E] shadow-[0_24px_64px_rgba(0,0,0,0.85)] ring-1 ring-white/15 sm:h-72 sm:w-72"
+            className="relative aspect-square w-[72vw] max-w-[22rem] overflow-hidden rounded-xl bg-black/30 shadow-[0_18px_48px_rgba(0,0,0,0.45)] ring-1 ring-white/15"
           >
             <ArtworkDisplay
               imageUrl={heroCoverUrl}
@@ -537,26 +482,26 @@ export function PlaylistDetailPage() {
           </motion.div>
 
           {/* Title, Subtitle, Metadata Line */}
-          <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+          <h1 className="mt-6 text-4xl font-bold tracking-tight text-white sm:text-5xl">
             {definition.title}
           </h1>
-          <p className="mt-1 text-lg font-medium text-white/90">
+          <p className="mt-1 text-xl font-normal text-gray-200">
             Created by {displayCreator}
           </p>
-          <p className="mt-1 text-xs font-semibold tabular-nums text-white/75">
+          <p className="mt-1 text-sm font-normal tabular-nums text-gray-400">
             Anime · {isAniListAccountPlaylist ? '' : `${definition.year} · `}{tracks.length}{' '}
             {tracks.length === 1 ? 'Show' : 'Shows'}
           </p>
 
-          {/* Three Action Bar Buttons: Shuffle, Play, Add (+) (IMG_5613 1-to-1) */}
-          <div className="mt-5 flex w-full max-w-sm items-center justify-center gap-4">
+          {/* Apple Music-style Shuffle / Play / Add action bar. */}
+          <div className="mt-6 flex w-full max-w-xl items-center justify-center gap-4 px-3">
             <motion.button
               type="button"
               whileHover={{ scale: 1.06 }}
               whileTap={{ scale: 0.92 }}
               onClick={handleShufflePlay}
               aria-label="Shuffle random episode"
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/14 text-white transition-colors hover:bg-white/24 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white/12 text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
             >
               <Shuffle className="h-5 w-5" aria-hidden="true" />
             </motion.button>
@@ -567,9 +512,9 @@ export function PlaylistDetailPage() {
               whileTap={{ scale: 0.94 }}
               onClick={handlePlayFirst}
               aria-label="Play playlist"
-              className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-black shadow-lg transition-colors hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+              className="flex h-16 flex-1 items-center justify-center gap-3 rounded-full bg-white px-6 text-lg font-bold text-black shadow-lg transition-colors hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
             >
-              <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+              <Play className="h-5 w-5 fill-current" aria-hidden="true" />
               <span>Play</span>
             </motion.button>
 
@@ -579,7 +524,7 @@ export function PlaylistDetailPage() {
               whileTap={{ scale: 0.92 }}
               onClick={handleSavePlaylist}
               aria-label={isSavedPlaylist ? 'Saved playlist' : 'Add playlist to library'}
-              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-[#0A84FF] ${
+              className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-[#0A84FF] ${
                 isSavedPlaylist || allTracksInLibrary
                   ? 'bg-[#0A84FF]/30 text-[#7DD3FC] ring-1 ring-[#0A84FF]/50'
                   : 'bg-white/14 text-white hover:bg-white/24'
@@ -594,15 +539,14 @@ export function PlaylistDetailPage() {
           </div>
 
           {/* Short Description + 'MORE' trigger (IMG_5613 & IMG_5614 1-to-1) */}
-          <div className="mt-5 flex w-full items-end justify-between gap-3 text-left">
-            <p className="line-clamp-2 flex-1 text-sm leading-relaxed text-white/75">
+          <div className="mt-6 flex w-full items-end justify-between gap-3 text-left">
+            <p className="line-clamp-2 flex-1 text-base leading-relaxed text-gray-300">
               {definition.shortDescription}
             </p>
             <button
               type="button"
               onClick={() => setDescriptionModalOpen(true)}
-              className="shrink-0 pb-0.5 text-xs font-extrabold uppercase tracking-wider text-white transition-opacity hover:opacity-80"
-              style={{ color: palette.accentHex }}
+              className="shrink-0 pb-0.5 text-xs font-bold uppercase tracking-wider text-gray-300 transition-opacity hover:opacity-80"
             >
               More
             </button>
@@ -611,7 +555,7 @@ export function PlaylistDetailPage() {
 
         {/* NUMBERED TRACKLIST / ANIME LIST (IMG_5613 & IMG_5615 1-to-1) */}
         <section className="mt-6" aria-label="Playlist Anime List">
-          <div className="divide-y divide-white/10 border-t border-white/10">
+          <div className="border-t border-white/10">
             {tracks.length === 0 && (
               <p className="py-8 text-center text-sm text-white/55">
                 {aniListList
@@ -638,11 +582,6 @@ export function PlaylistDetailPage() {
               const listEntry = aniListEntryById.get(anime.id);
               const episodeTotal = listEntry?.episodes ?? anime.totalEpisodes;
               const progress = listEntry?.progress ?? 0;
-              const progressPercent = episodeTotal
-                ? listEntry?.status === 'COMPLETED'
-                  ? 100
-                  : Math.min(100, Math.max(0, (progress / episodeTotal) * 100))
-                : 0;
               const episodeBadge = listEntry && progress > 0
                 ? `EP ${progress}${episodeTotal ? `/${episodeTotal}` : ''}`
                 : episodeTotal
@@ -660,49 +599,29 @@ export function PlaylistDetailPage() {
                     delay: Math.min(index * 0.02, 0.25),
                     ease: [0.16, 1, 0.3, 1],
                   }}
-                  className="relative flex min-h-[54px] items-center justify-between gap-2 rounded-lg px-1 py-2 transition-colors active:bg-white/5"
+                  className="relative flex min-h-[64px] items-center justify-between gap-3 border-b border-white/10 py-3"
                 >
                   <button
                     type="button"
                     onClick={() => openPlayer(anime.id, 1, 1)}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
                   >
-                    <span className="flex w-7 shrink-0 items-center gap-1.5 text-sm font-medium tabular-nums text-white/75">
-                      {index === 0 ? (
-                        <span
-                          aria-hidden="true"
-                          className="h-1.5 w-1.5 rounded-full bg-white/75"
-                        />
-                      ) : (
-                        <span aria-hidden="true" className="w-1.5" />
-                      )}
-                      <span>{index + 1}</span>
+                    <span className="w-8 shrink-0 text-sm font-normal tabular-nums text-gray-400">
+                      {index + 1}
                     </span>
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="truncate text-[15px] font-medium text-white">
+                        <span className="min-w-0 flex-1 truncate text-base font-bold text-white">
                           {anime.title}
                         </span>
-                        <span className="shrink-0 rounded-md bg-white/12 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white/70">
+                        <span className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-[11px] font-semibold tabular-nums text-gray-300">
                           {episodeBadge}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-white/55">
+                      <p className="mt-1 truncate text-sm text-gray-400">
                         {anime.studio || anime.releaseYear || 'Anime'}
-                        {listEntry?.status ? ` · ${listEntry.status.replace(/_/g, ' ').toLowerCase()}` : ''}
                       </p>
-                      {listEntry && episodeTotal && progress > 0 && (
-                        <div
-                          className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-white/15"
-                          aria-label={`${progress} of ${episodeTotal} episodes watched`}
-                        >
-                          <div
-                            className="h-full rounded-full bg-white/85"
-                            style={{ width: `${progressPercent}%` }}
-                          />
-                        </div>
-                      )}
                     </div>
                   </button>
 
@@ -1141,6 +1060,6 @@ export function PlaylistDetailPage() {
           </motion.div>
         )}
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 }
