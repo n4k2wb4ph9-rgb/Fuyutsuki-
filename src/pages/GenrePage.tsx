@@ -14,6 +14,7 @@ import {
   formatChartGenres,
   formatFeaturedCardMeta,
   formatStandardCardMeta,
+  resolveGenreAmbientColor,
 } from '../utils/genreData';
 import { ALL_ANIME_LIST, type AnimeEntry } from '../data/mockData';
 
@@ -239,8 +240,10 @@ export function GenrePage() {
     sections.heroItem?.bannerImage ||
     sections.heroItem?.heroUrl ||
     sections.heroItem?.posterUrl;
-  const heroColor =
-    sections.heroItem?.coverColor || sections.heroItem?.artTheme?.accent;
+  const heroColor = resolveGenreAmbientColor(
+    genreCategory,
+    sections.heroItem?.coverColor
+  );
 
   return (
     <div className="relative isolate min-h-screen bg-black pb-28 text-white">

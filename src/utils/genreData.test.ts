@@ -4,6 +4,7 @@ import {
   APPLE_TV_GENRE_CATEGORIES,
   findGenreCategory,
   deduplicateAnimeShelves,
+  resolveGenreAmbientColor,
 } from './genreData';
 import { createFallbackAnimeEntry, type AnimeEntry } from '../data/mockData';
 
@@ -23,6 +24,7 @@ test('APPLE_TV_GENRE_CATEGORIES contains expected 3-column Apple TV grid categor
     assert.ok(cat.name.length > 0);
     assert.ok(cat.slug.length > 0);
     assert.ok(cat.gradientClass.includes('from-'));
+    assert.match(cat.accentColor, /^#[\da-f]{6}$/i);
   }
 });
 
@@ -45,6 +47,19 @@ test('findGenreCategory matches slugs and case-insensitively resolves genres', (
   const custom = findGenreCategory('cyberpunk');
   assert.equal(custom.name, 'Cyberpunk');
   assert.equal(custom.queryGenre, 'Cyberpunk');
+});
+
+test('genre ambient colors use artwork hues and retain a genre-specific fallback for every category', () => {
+  const action = findGenreCategory('action');
+  const drama = findGenreCategory('drama');
+
+  assert.equal(resolveGenreAmbientColor(action, '#ABCDEF'), '#ABCDEF');
+  assert.equal(resolveGenreAmbientColor(action, 'not-a-color'), action.accentColor);
+  assert.equal(resolveGenreAmbientColor(drama), drama.accentColor);
+
+  for (const category of APPLE_TV_GENRE_CATEGORIES) {
+    assert.equal(resolveGenreAmbientColor(category), category.accentColor);
+  }
 });
 
 test('deduplicateAnimeShelves separates anime between shelf1 and shelf2 without duplicates', () => {
