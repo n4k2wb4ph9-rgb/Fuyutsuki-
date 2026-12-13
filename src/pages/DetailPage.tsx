@@ -562,22 +562,58 @@ export function DetailPage() {
     activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl;
   const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
-  const dynamicAmbientColors = settings.dynamicAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
   const playerTargetSeasonNum =
     playerTargetAnimeId !== anime.id ? 1 : activeSeasonNumber;
 
   return (
-    <div className="relative isolate min-h-screen overflow-x-clip bg-black pb-16 text-white">
-      <AmbientColorBackdrop
-        enabled={dynamicAmbientColors}
-        imageUrl={ambientImageUrl}
-        fullPage={fullPageAmbient}
-        colorHex={anime.coverColor || anime.artTheme.accent}
-        intensity={settings.ambientColorIntensity}
-        gradient={buildAmbientBackdropGradient(fullPageAmbient)}
-        testId="detail-ambient-background"
-      />
+    <div className="relative min-h-screen overflow-x-clip bg-black pb-16 text-white">
+      {/* Feature 1: Dynamic Ambient Background (top fade-to-black by default, or full-page via Setting) */}
+      <div
+        aria-hidden="true"
+        data-testid="detail-ambient-background"
+        data-full-page={fullPageAmbient ? 'true' : 'false'}
+        className={`pointer-events-none z-0 overflow-hidden ${
+          fullPageAmbient
+            ? 'fixed inset-0'
+            : 'absolute inset-x-0 top-0 h-[1350px] sm:h-[1450px]'
+        }`}
+      >
+        {/* Base dominant color atmosphere fallback from anime artTheme */}
+        <AnimatePresence initial={false} mode="sync">
+          {settings.dynamicAmbientColors && settings.ambientColorIntensity > 0 && (
+            <motion.div
+              key={`detail-color:${anime.id}:${anime.artTheme}`}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: (settings.ambientColorIntensity / 100) * 0.4 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.95, ease: 'easeInOut' }}
+              className={`absolute inset-0 bg-gradient-to-b ${anime.artTheme}`}
+            />
+          )}
+        </AnimatePresence>
+
+        <AmbientColorBackdrop
+          imageUrl={ambientImageUrl}
+          intensity={settings.ambientColorIntensity}
+          enabled={settings.dynamicAmbientColors}
+          fullPage={fullPageAmbient}
+          testId="detail-artwork-ambient"
+        />
+
+        {/* Smooth vertical gradient overlay (fades to solid #000000 or maintains ambient color) */}
+        <AnimatePresence initial={false} mode="sync">
+          <motion.div
+            key={`detail-veil:${fullPageAmbient}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.9, ease: 'easeInOut' }}
+            className="absolute inset-0"
+            style={{ background: buildAmbientBackdropGradient(fullPageAmbient) }}
+          />
+        </AnimatePresence>
+      </div>
 
       {/* Feature 2: Sticky Glassmorphism Header on Scroll */}
       <DetailStickyHeader

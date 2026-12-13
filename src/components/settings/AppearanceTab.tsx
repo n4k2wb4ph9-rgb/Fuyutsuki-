@@ -4,16 +4,18 @@ import { useAppState } from '../../context/AppStateContext';
 import {
   ACCENT_COLOR_SWATCHES,
   PALETTE_PRESETS,
+  SUBTITLE_FONTS,
+  type ProfileNameFontId,
   type SoundVolumeMode,
   type ThemePreference,
 } from '../../utils/settingsData';
 import { useUsernameFont } from '../../utils/fontLoader';
 import {
+  SettingsRangeSlider,
   SettingsRow,
   SettingsSection,
   SettingsSelect,
   SettingsSwitch,
-  SettingsRangeSlider,
 } from './SettingsPrimitives';
 
 const PROFILE_NAME_FONTS = [
@@ -347,6 +349,44 @@ export function AppearanceTab() {
             Your Profile Name
           </p>
         </div>
+      </SettingsSection>
+
+      <SettingsSection title="Artwork">
+        <SettingsRangeSlider
+          id="ambient-color-intensity"
+          label="Artwork color intensity"
+          valueLabel={`${settings.ambientColorIntensity}%`}
+          description="Adjust how strongly artwork colors tint Home, Detail, and Profile backgrounds."
+          value={settings.ambientColorIntensity}
+          min={0}
+          max={100}
+          step={1}
+          onChange={(ambientColorIntensity) => updateSettings({ ambientColorIntensity })}
+        />
+        <SettingsRow
+          label="Dynamic artwork colors"
+          description="Use each title’s artwork to tint the Home, Detail, and Profile backgrounds."
+        >
+          <SettingsSwitch
+            label="Dynamic artwork colors"
+            checked={settings.dynamicAmbientColors}
+            onChange={(dynamicAmbientColors) => updateSettings({ dynamicAmbientColors })}
+          />
+        </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection title="Profile">
+        <SettingsRow
+          label="Profile name font"
+          description="Choose the typeface used for your name on your profile page."
+        >
+          <SettingsSelect<ProfileNameFontId>
+            label="Profile name font"
+            value={settings.profileNameFont}
+            options={SUBTITLE_FONTS.map(({ id, name }) => ({ value: id, label: name }))}
+            onChange={(profileNameFont) => updateSettings({ profileNameFont })}
+          />
+        </SettingsRow>
       </SettingsSection>
 
       {/* Sounds */}

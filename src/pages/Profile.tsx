@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Award,
@@ -22,18 +22,21 @@ import {
   X,
 } from 'lucide-react';
 import { getInitials } from '../utils/libraryData';
+import { SUBTITLE_FONTS } from '../utils/settingsData';
+import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { useAppState } from '../context/AppStateContext';
 import { browseAniListAnime, fetchAnimeMovies } from '../api/anilist';
 import type { AnimeEntry } from '../data/mockData';
 import { pickRandomCatalogId } from '../utils/catalog';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
-import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import {
   buildContinueWatchingBlocks,
   buildFavoriteGenres,
   buildFranchiseCollections,
   buildProfilePlaylists,
   buildProfileTrailers,
+  buildSimilarTasteItems,
+  buildVideoEssays,
   computeProfileStats,
   fetchAniListPublicProfile,
   fetchKitsuPublicProfile,
@@ -47,14 +50,6 @@ import {
   type VideoEssayItem,
 } from '../utils/profileData';
 import {
-  buildSimilarTasteItems,
-  buildVideoEssays,
-  fetchRelatedPodcastEpisodes,
-  hydrateCommunityUsers,
-  fetchActiveAniListUsers,
-} from '../utils/communityAccounts';
-import {
-  deriveProfilePaletteFromHex,
   BANNER_PRESETS,
   extractPaletteFromImageUrl,
   resolveProfileBackgroundState,
@@ -62,7 +57,6 @@ import {
   type BannerPresetId,
   type ProfileColorPalette,
 } from '../utils/profileColor';
-import { useUsernameFont } from '../utils/fontLoader';
 
 const PROFILE_AVATAR_STORAGE_KEY = 'anikura_profile_avatar_v1';
 
@@ -93,64 +87,8 @@ function writeCustomAvatar(url: string) {
   }
 }
 
-function ProfileAnimeShelf({
-  title,
-  items,
-  unavailable,
-}: {
-  title: string;
-  items: AnimeEntry[];
-  unavailable?: boolean;
-}) {
-  return (
-    <section aria-label={title}>
-      <h2 className="mb-3 text-2xl font-extrabold tracking-tight text-white">
-        {title}
-      </h2>
-      {items.length > 0 ? (
-        <div className="scrollbar-hide -mx-4 flex gap-3.5 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-          {items.map((anime) => (
-            <Link
-              key={anime.id}
-              to={`/anime/${anime.id}`}
-              state={{ anime }}
-              className="group w-[142px] shrink-0 sm:w-[162px]"
-            >
-              <div className="aspect-[2/3] overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
-                <ArtworkDisplay
-                  imageUrl={anime.posterUrl || anime.heroUrl}
-                  alt={anime.title}
-                  title={anime.title}
-                  artTheme={anime.artTheme}
-                  variant="poster"
-                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                />
-              </div>
-              <p className="mt-2 line-clamp-2 text-sm font-semibold text-white">
-                {anime.title}
-              </p>
-              <p className="mt-1 truncate text-xs text-white/60">
-                {anime.releaseYear || anime.studio || 'Anime'}
-              </p>
-            </Link>
-          ))}
-        </div>
-      ) : (
-        <p className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-5 text-sm text-white/60">
-          {unavailable
-            ? 'AniList could not load this list right now.'
-            : 'No publicly visible titles in this list.'}
-        </p>
-      )}
-    </section>
-  );
-}
-
 export function Profile() {
   const navigate = useNavigate();
-  const { username: routeUsername } = useParams<{ username?: string }>();
-  const publicUsername = routeUsername?.trim() || '';
-  const isPublicProfile = Boolean(publicUsername);
   const {
     trendingAnime,
     catalogMap,
@@ -172,17 +110,12 @@ export function Profile() {
     openSettings,
     showToast,
   } = useAppState();
-  const { fontStack } = useUsernameFont(userProfile.usernameFont);
 
   const [linkedAccounts, setLinkedAccounts] = useState<
     Record<TrackerProvider, LinkedAccountConfig | null>
   >(() => readLinkedAccounts());
   const [externalProfile, setExternalProfile] = useState<ExternalUserProfile | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [isPublicProfileLoading, setPublicProfileLoading] = useState(
-    Boolean(publicUsername)
-  );
-  const [publicProfileError, setPublicProfileError] = useState(false);
   const [customAvatarUrl, setCustomAvatarUrl] = useState<string>(
     () => readCustomAvatar() || userProfile.avatarUrl || ''
   );
@@ -215,40 +148,8 @@ export function Profile() {
 
   const moreMenuRef = useRef<HTMLDivElement>(null);
 
+  // Sync external AniList / MAL / Kitsu profile whenever linked accounts change
   useEffect(() => {
-    if (!isPublicProfile) {
-      setPublicProfileLoading(false);
-      setPublicProfileError(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    setExternalProfile(null);
-    setPublicProfileError(false);
-    setPublicProfileLoading(true);
-    fetchAniListPublicProfile(publicUsername, undefined, controller.signal)
-      .then((profile) => {
-        if (controller.signal.aborted) return;
-        if (profile) {
-          setExternalProfile(profile);
-          registerEntries(profile.entries || []);
-        } else {
-          setPublicProfileError(true);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setPublicProfileError(true);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setPublicProfileLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [isPublicProfile, publicUsername, registerEntries]);
-
-  // Sync linked providers only for the local owner's profile.
-  useEffect(() => {
-    if (isPublicProfile) return;
     const anilistCfg = linkedAccounts.anilist;
     const malCfg = linkedAccounts.mal;
     const kitsuCfg = linkedAccounts.kitsu;
@@ -297,7 +198,7 @@ export function Profile() {
 
     syncConnectedProfile();
     return () => controller.abort();
-  }, [isPublicProfile, linkedAccounts]);
+  }, [linkedAccounts]);
 
   // Hydrate movies & top-rated catalogs for Movies & OVAs + Completed Masterpieces
   useEffect(() => {
@@ -363,23 +264,22 @@ export function Profile() {
     }
     return Array.from(map.values());
   }, [trendingAnime, extraTopRated, extraMovies]);
-  const profilePool = isPublicProfile ? externalProfile?.entries ?? [] : combinedPool;
 
-  const favoriteEntries = useMemo(() => {
-    if (isPublicProfile) return externalProfile?.favorites ?? [];
-    return favoriteIds.map((id) => catalogMap[id]).filter(Boolean) as AnimeEntry[];
-  }, [isPublicProfile, externalProfile, favoriteIds, catalogMap]);
+  const favoriteEntries = useMemo(
+    () => favoriteIds.map((id) => catalogMap[id]).filter(Boolean) as AnimeEntry[],
+    [favoriteIds, catalogMap]
+  );
 
-  const watchingEntries = useMemo(() => {
-    if (isPublicProfile) return externalProfile?.watching ?? [];
-    return Object.entries(watchStatusMap)
-      .filter(([, s]) => s === 'watching')
-      .map(([id]) => catalogMap[id])
-      .filter(Boolean) as AnimeEntry[];
-  }, [isPublicProfile, externalProfile, watchStatusMap, catalogMap]);
+  const watchingEntries = useMemo(
+    () =>
+      Object.entries(watchStatusMap)
+        .filter(([, s]) => s === 'watching')
+        .map(([id]) => catalogMap[id])
+        .filter(Boolean) as AnimeEntry[],
+    [watchStatusMap, catalogMap]
+  );
 
   const completedEntries = useMemo(() => {
-    if (isPublicProfile) return externalProfile?.completed ?? [];
     const tracked = Object.entries(watchStatusMap)
       .filter(([, s]) => s === 'completed')
       .map(([id]) => catalogMap[id])
@@ -389,18 +289,18 @@ export function Profile() {
       .sort((a, b) => (b.averageScore ?? 0) - (a.averageScore ?? 0))
       .slice(0, 10);
     return [...tracked, ...highRated.filter((a) => !tracked.some((t) => t.id === a.id))];
-  }, [isPublicProfile, externalProfile, watchStatusMap, catalogMap, combinedPool]);
+  }, [watchStatusMap, catalogMap, combinedPool]);
 
-  const planEntries = useMemo(() => {
-    if (isPublicProfile) return externalProfile?.planToWatch ?? [];
-    return Object.entries(watchStatusMap)
-      .filter(([, s]) => s === 'planToWatch')
-      .map(([id]) => catalogMap[id])
-      .filter(Boolean) as AnimeEntry[];
-  }, [isPublicProfile, externalProfile, watchStatusMap, catalogMap]);
+  const planEntries = useMemo(
+    () =>
+      Object.entries(watchStatusMap)
+        .filter(([, s]) => s === 'planToWatch')
+        .map(([id]) => catalogMap[id])
+        .filter(Boolean) as AnimeEntry[],
+    [watchStatusMap, catalogMap]
+  );
 
   const trackedEntries = useMemo(() => {
-    if (isPublicProfile) return externalProfile?.entries ?? [];
     const ids = new Set<string>([
       ...favoriteIds,
       ...libraryIds,
@@ -410,7 +310,7 @@ export function Profile() {
     return Array.from(ids)
       .map((id) => catalogMap[id])
       .filter(Boolean) as AnimeEntry[];
-  }, [isPublicProfile, externalProfile?.entries, favoriteIds, libraryIds, watchStatusMap, watchHistory, catalogMap]);
+  }, [favoriteIds, libraryIds, watchStatusMap, watchHistory, catalogMap]);
 
   const stats = useMemo(
     () =>
@@ -418,28 +318,25 @@ export function Profile() {
         watchStatusMap,
         watchedEpisodes,
         watchHistory,
-        favoriteIds: isPublicProfile
-          ? (externalProfile?.favorites ?? []).map((entry) => entry.id)
-          : favoriteIds,
+        favoriteIds,
         catalogMap,
         externalStats: externalProfile?.stats,
       }),
-    [isPublicProfile, watchStatusMap, watchedEpisodes, watchHistory, favoriteIds, catalogMap, externalProfile]
+    [watchStatusMap, watchedEpisodes, watchHistory, favoriteIds, catalogMap, externalProfile]
   );
 
   // Hero banner backdrop & dedicated PFP URL
-  const topAnimeForHero = isPublicProfile
-    ? favoriteEntries[0] || watchingEntries[0] || trackedEntries[0]
-    : favoriteEntries[0] ||
-      watchingEntries[0] ||
-      trackedEntries[0] ||
-      [...combinedPool].sort((a, b) => (b.averageScore ?? 0) - (a.averageScore ?? 0))[0] ||
-      combinedPool[0];
+  const topAnimeForHero =
+    favoriteEntries[0] ||
+    watchingEntries[0] ||
+    trackedEntries[0] ||
+    [...combinedPool].sort((a, b) => (b.averageScore ?? 0) - (a.averageScore ?? 0))[0] ||
+    combinedPool[0];
 
   const backgroundState = useMemo(
     () =>
       resolveProfileBackgroundState({
-        userBannerSetting: isPublicProfile ? undefined : userProfile.bannerUrl,
+        userBannerSetting: userProfile.bannerUrl,
         externalBannerUrl: externalProfile?.bannerUrl,
         topAnimeHeroUrl: topAnimeForHero?.heroUrl,
         topAnimeBannerImage: topAnimeForHero?.bannerImage,
@@ -449,7 +346,6 @@ export function Profile() {
       }),
     [
       userProfile.bannerUrl,
-      isPublicProfile,
       externalProfile?.bannerUrl,
       topAnimeForHero?.heroUrl,
       topAnimeForHero?.bannerImage,
@@ -461,39 +357,27 @@ export function Profile() {
 
   const heroPortraitUrl = backgroundState.heroImageUrl;
   const heroAmbientBackdrop = backgroundState.ambientBackdropUrl;
-  const dynamicAmbientColors = settings.dynamicAmbientColors;
-  const profileAmbientColor = isPublicProfile
-    ? ''
-    : userProfile.profileAmbientColor || '';
-  const initialProfilePalette = useMemo(
-    () =>
-      profileAmbientColor
-        ? deriveProfilePaletteFromHex(profileAmbientColor)
-        : backgroundState.initialPalette,
-    [profileAmbientColor, backgroundState.initialPalette]
-  );
 
-  const profileAvatarUrl = isPublicProfile
-    ? externalProfile?.avatarUrl || ''
-    : customAvatarUrl ||
-      userProfile.avatarUrl ||
-      externalProfile?.avatarUrl ||
-      '';
+  const profileAvatarUrl =
+    customAvatarUrl ||
+    userProfile.avatarUrl ||
+    externalProfile?.avatarUrl ||
+    '';
 
   useEffect(() => {
     setAvatarImgError(false);
   }, [profileAvatarUrl]);
 
   const [palette, setPalette] = useState<ProfileColorPalette>(
-    () => initialProfilePalette
+    () => backgroundState.initialPalette
   );
 
   useEffect(() => {
-    setPalette(initialProfilePalette);
-  }, [initialProfilePalette]);
+    setPalette(backgroundState.initialPalette);
+  }, [backgroundState.initialPalette]);
 
   useEffect(() => {
-    if (!dynamicAmbientColors || !heroPortraitUrl || profileAmbientColor) return;
+    if (!heroPortraitUrl) return;
     let cancelled = false;
     extractPaletteFromImageUrl(heroPortraitUrl, backgroundState.initialPalette).then(
       (extracted) => {
@@ -505,42 +389,29 @@ export function Profile() {
     return () => {
       cancelled = true;
     };
-  }, [
-    dynamicAmbientColors,
-    heroPortraitUrl,
-    profileAmbientColor,
-    backgroundState.initialPalette,
-  ]);
+  }, [heroPortraitUrl, backgroundState.initialPalette]);
 
   useEffect(() => {
     writeActiveProfilePalette(palette);
   }, [palette]);
 
   const displayUsername = useMemo(() => {
-    if (isPublicProfile) return externalProfile?.username || publicUsername;
     if (externalProfile?.username) return externalProfile.username;
     if (userProfile.name && userProfile.name !== 'Profile') return userProfile.name;
     return linkedAccounts.google?.username || 'HAYASE FUYUTSUKI';
-  }, [isPublicProfile, publicUsername, externalProfile?.username, userProfile.name, linkedAccounts.google?.username]);
+  }, [externalProfile?.username, userProfile.name, linkedAccounts.google?.username]);
 
   // All 13 Apple Music sections data
   const latestReleaseAnime = useMemo(() => {
-    if (isPublicProfile) {
-      return externalProfile?.favorites?.[0] ||
-        externalProfile?.watching?.[0] ||
-        externalProfile?.entries?.[0];
-    }
     if (watchHistory[0]) {
       const fromCatalog = catalogMap[watchHistory[0].animeId];
       if (fromCatalog) return fromCatalog;
     }
     return trackedEntries[0] || combinedPool[0];
-  }, [isPublicProfile, externalProfile, watchHistory, catalogMap, trackedEntries, combinedPool]);
+  }, [watchHistory, catalogMap, trackedEntries, combinedPool]);
 
   const topAnimeList = useMemo(() => {
-    const merged = isPublicProfile
-      ? [...favoriteEntries, ...watchingEntries, ...completedEntries, ...planEntries]
-      : [...favoriteEntries, ...watchingEntries, ...combinedPool];
+    const merged = [...favoriteEntries, ...watchingEntries, ...combinedPool];
     const seen = new Set<string>();
     return merged
       .filter((item) => {
@@ -549,23 +420,23 @@ export function Profile() {
         return true;
       })
       .slice(0, 5);
-  }, [isPublicProfile, favoriteEntries, watchingEntries, completedEntries, planEntries, combinedPool]);
+  }, [favoriteEntries, watchingEntries, combinedPool]);
 
-  const franchises = useMemo(() => buildFranchiseCollections(profilePool, 8), [profilePool]);
+  const franchises = useMemo(() => buildFranchiseCollections(combinedPool, 8), [combinedPool]);
 
   const moviesAndOvas = useMemo(() => {
-    const movies = profilePool.filter(
+    const movies = combinedPool.filter(
       (a) =>
         a.mediaFormat === 'MOVIE' ||
         a.rawFormat === 'OVA' ||
         a.rawFormat === 'SPECIAL'
     );
-    return (movies.length > 0 ? movies : profilePool.slice(5, 13)).slice(0, 8);
-  }, [profilePool]);
+    return (movies.length > 0 ? movies : combinedPool.slice(5, 13)).slice(0, 8);
+  }, [combinedPool]);
 
   const trailersAndOpenings = useMemo(
-    () => buildProfileTrailers(profilePool, 8),
-    [profilePool]
+    () => buildProfileTrailers(combinedPool, 8),
+    [combinedPool]
   );
 
   const continueWatchingBlocks = useMemo(
@@ -579,19 +450,19 @@ export function Profile() {
         favoriteEntries,
         watchingEntries,
         planEntries,
-        fallbackPool: profilePool,
+        fallbackPool: combinedPool,
       }),
-    [favoriteEntries, watchingEntries, planEntries, profilePool]
+    [favoriteEntries, watchingEntries, planEntries, combinedPool]
   );
 
   const favoriteGenres = useMemo(
     () =>
       buildFavoriteGenres(
         trackedEntries,
-        profilePool,
+        combinedPool,
         externalProfile?.stats.favoriteGenres
       ),
-    [trackedEntries, profilePool, externalProfile?.stats.favoriteGenres]
+    [trackedEntries, combinedPool, externalProfile?.stats.favoriteGenres]
   );
 
   const cameosAndCrossovers = useMemo(() => {
@@ -616,87 +487,15 @@ export function Profile() {
       .slice(0, 8);
   }, [trackedEntries, catalogMap, combinedPool]);
 
-  const podcastAnimePool = useMemo(() => {
-    if (!isPublicProfile) {
-      return trackedEntries.length ? trackedEntries : combinedPool;
-    }
-
-    const publicEntries = externalProfile?.entries ?? [];
-    const ranked = [
-      ...watchingEntries,
-      ...completedEntries,
-      ...planEntries,
-      ...favoriteEntries,
-    ];
-    const seen = new Set<string>();
-    return [...ranked, ...publicEntries].filter((anime) => {
-      if (seen.has(anime.id)) return false;
-      seen.add(anime.id);
-      return true;
-    });
-  }, [
-    isPublicProfile,
-    trackedEntries,
-    combinedPool,
-    externalProfile?.entries,
-    watchingEntries,
-    completedEntries,
-    planEntries,
-    favoriteEntries,
-  ]);
-  const [videoEssays, setVideoEssays] = useState(() =>
-    buildVideoEssays(podcastAnimePool)
-  );
-  useEffect(() => {
-    const controller = new AbortController();
-    const fallback = buildVideoEssays(podcastAnimePool);
-    setVideoEssays(fallback);
-    fetchRelatedPodcastEpisodes(podcastAnimePool, controller.signal)
-      .then((episodes) => {
-        if (!controller.signal.aborted) setVideoEssays(episodes);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setVideoEssays(fallback);
-      });
-    return () => controller.abort();
-  }, [podcastAnimePool]);
-  const similarTastesBase = useMemo(
+  const videoEssays = useMemo(() => buildVideoEssays(combinedPool), [combinedPool]);
+  const similarTastes = useMemo(
     () => buildSimilarTasteItems(combinedPool.slice(2)),
     [combinedPool]
   );
-  const [communityUsers, setCommunityUsers] = useState(similarTastesBase);
-  useEffect(() => {
-    setCommunityUsers(similarTastesBase);
-    const controller = new AbortController();
-    (async () => {
-      try {
-        const live = await fetchActiveAniListUsers(40, controller.signal);
-        if (controller.signal.aborted) return;
-        if (live.length > 0) {
-          setCommunityUsers(live);
-          return;
-        }
-        const hydrated = await fetchActiveAniListUsers(40, controller.signal).then(async (live) => {
-        if (live.length > 0) return live;
-        return fetchActiveAniListUsers(40, controller.signal).then(async (live) => {
-        if (live.length > 0) return live;
-        return hydrateCommunityUsers(similarTastesBase, controller.signal);
-      });
-      });
-        if (!controller.signal.aborted) setCommunityUsers(hydrated);
-      } catch {
-        /* keep seed */
-      }
-    })();
-    return () => controller.abort();
-  }, [similarTastesBase]);
-  const similarTastes = communityUsers;
 
-  const connectedProviders = isPublicProfile
-    ? []
-    : (Object.keys(linkedAccounts) as TrackerProvider[]).filter(
-        (p) => Boolean(linkedAccounts[p]?.username || linkedAccounts[p]?.token)
-      );
+  const connectedProviders = (Object.keys(linkedAccounts) as TrackerProvider[]).filter(
+    (p) => Boolean(linkedAccounts[p]?.username || linkedAccounts[p]?.token)
+  );
 
   const handlePlayRandomEpisode = () => {
     const pool = trackedEntries.length > 0 ? trackedEntries : combinedPool;
@@ -735,7 +534,6 @@ export function Profile() {
 
   const handleSaveEditProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isPublicProfile) return;
     const trimmedName = editName.trim() || 'HAYASE FUYUTSUKI';
     const trimmedAvatar = editAvatar.trim();
     updateDisplayName(trimmedName);
@@ -771,57 +569,17 @@ export function Profile() {
     showToast('Profile updated');
   };
 
-  if (
-    isPublicProfile &&
-    (isPublicProfileLoading ||
-      (!publicProfileError &&
-        externalProfile?.username.toLowerCase() !== publicUsername.toLowerCase()))
-  ) {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-screen items-center justify-center bg-black px-6 text-center text-sm text-white/70"
-      >
-        Loading AniList profile…
-      </div>
-    );
-  }
-
-  if (isPublicProfile && (publicProfileError || !externalProfile)) {
-    return (
-      <main className="flex min-h-screen flex-col items-center justify-center bg-black px-6 text-center text-white">
-        <h1 className="text-2xl font-bold">Profile unavailable</h1>
-        <p className="mt-2 max-w-md text-sm text-white/65">
-          AniList could not load @{publicUsername}. The profile may not exist, may be private, or AniList may be temporarily unavailable.
-        </p>
-        <Link
-          to="/profile"
-          className="mt-5 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-black"
-        >
-          Return to your profile
-        </Link>
-      </main>
-    );
-  }
-
   return (
     <div
-      className="relative isolate min-h-screen overflow-x-hidden pb-32 text-white"
+      className="relative min-h-screen overflow-x-hidden pb-32 text-white"
       style={{ background: '#000000' }}
     >
       <AmbientColorBackdrop
-        enabled={dynamicAmbientColors}
+        enabled={settings.dynamicAmbientColors}
         intensity={settings.ambientColorIntensity}
-        imageUrl={heroAmbientBackdrop}
-        fullPage={settings.fullPageAmbientColors}
-        colorHex={profileAmbientColor || palette.sourceHex}
-        gradient={
-          settings.fullPageAmbientColors
-            ? `linear-gradient(to bottom, rgba(0,0,0,0.12) 0%, ${palette.topGlow}66 20%, ${palette.midGlow}CC 50%, ${palette.bottomBg}F2 78%, ${palette.deepBg} 100%)`
-            : `linear-gradient(to bottom, rgba(0,0,0,0.12) 0%, ${palette.topGlow}55 18%, ${palette.midGlow}CC 48%, ${palette.bottomBg}F2 78%, #000000 100%)`
-        }
-        testId="profile-ambient-background"
+        gradientOpacity={settings.ambientColorIntensity / 100}
+        colorGradient={`linear-gradient(180deg, ${palette.topGlow} 0px, ${palette.topGlow} 360px, ${palette.midGlow} 820px, ${palette.bottomBg} 1500px, ${palette.deepBg} 100%)`}
+        testId="profile-palette-ambient"
       />
       {/* Floating Apple Music Top Controls (`<` left, `[Share | ...]` pill right — IMG_5606 1-to-1) */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-40 bg-gradient-to-b from-black/38 via-black/12 to-transparent">
@@ -849,17 +607,15 @@ export function Profile() {
             <Share2 className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
 
-          {!isPublicProfile && (
-            <button
-              type="button"
-              onClick={() => setMoreMenuOpen((prev) => !prev)}
-              aria-label="Profile options"
-              aria-expanded={isMoreMenuOpen}
-              className="flex h-9 w-10 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-            >
-              <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setMoreMenuOpen((prev) => !prev)}
+            aria-label="Profile options"
+            aria-expanded={isMoreMenuOpen}
+            className="flex h-9 w-10 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+          >
+            <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+          </button>
 
           <AnimatePresence>
             {isMoreMenuOpen && (
@@ -870,7 +626,7 @@ export function Profile() {
                 transition={{ duration: 0.16 }}
                 className="liquid-glass-surface absolute top-13 right-0 z-50 w-56 overflow-hidden rounded-2xl p-1.5 shadow-2xl"
               >
-                {!isPublicProfile && <button
+                <button
                   type="button"
                   onClick={() => {
                     setMoreMenuOpen(false);
@@ -882,8 +638,8 @@ export function Profile() {
                 >
                   <Star className="h-4 w-4 text-amber-300" aria-hidden="true" />
                   <span>Edit Profile & Sync Accounts</span>
-                </button>}
-                {!isPublicProfile && <button
+                </button>
+                <button
                   type="button"
                   onClick={() => {
                     setMoreMenuOpen(false);
@@ -894,7 +650,7 @@ export function Profile() {
                 >
                   <ImageIcon className="h-4 w-4 text-pink-300" aria-hidden="true" />
                   <span>Change Background</span>
-                </button>}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -947,9 +703,8 @@ export function Profile() {
       </header>
 
       {/* 1. HERO HEADER (Seamless dissolve into derived background palette) */}
-<section className="relative z-10 overflow-hidden">
-        {/* Soft full-bleed ambient color atmosphere behind focal art (fades to 0% cleanly before bottom) */}
-        {dynamicAmbientColors && (backgroundState.bannerPreset || heroAmbientBackdrop) && (
+<section className="relative overflow-visible">
+        {(backgroundState.bannerPreset || heroAmbientBackdrop) && (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-[420px] sm:h-[490px]"
@@ -960,19 +715,14 @@ export function Profile() {
                 'linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.55) 45%, rgba(0,0,0,0.14) 74%, transparent 92%)',
             }}
           >
-            {backgroundState.bannerPreset ? (
-              <div
-                className="h-full w-full scale-105 opacity-75 blur-xl"
-                style={{ background: backgroundState.bannerPreset.cssGradient }}
-              />
-            ) : (
-              <img
-                src={heroAmbientBackdrop}
-                alt=""
-                referrerPolicy="no-referrer"
-                className="h-full w-full scale-110 object-cover opacity-40 blur-2xl"
-              />
-            )}
+            <AmbientColorBackdrop
+              imageUrl={backgroundState.bannerPreset ? undefined : heroAmbientBackdrop}
+              colorGradient={backgroundState.bannerPreset?.cssGradient}
+              intensity={settings.ambientColorIntensity}
+              enabled={settings.dynamicAmbientColors}
+              testId="profile-artwork-ambient"
+              className="h-full"
+            />
           </div>
         )}
 
@@ -1019,13 +769,31 @@ export function Profile() {
         </div>
 
         {/* Continuous color-matched mist transition melting directly into palette.topGlow */}
+        <AnimatePresence initial={false} mode="sync">
+          <motion.div
+            key={`profile-mist:${palette.topGlow}`}
+            aria-hidden="true"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.95, ease: 'easeInOut' }}
+            className="pointer-events-none absolute inset-x-0 top-[150px] h-[250px] sm:top-[200px] sm:h-[280px]"
+            style={{
+              background: `linear-gradient(to bottom, transparent 0%, ${palette.topGlow}36 32%, ${palette.topGlow}99 64%, ${palette.topGlow}EA 84%, ${palette.topGlow} 100%)`,
+            }}
+          />
+        </AnimatePresence>
+
+        {/* Feather the hero into the page surface with a soft optical blur, not a hard band. */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-[150px] h-[250px] sm:top-[200px] sm:h-[280px]"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-56"
           style={{
-            background: dynamicAmbientColors
-              ? `linear-gradient(to bottom, transparent 0%, ${palette.topGlow}36 32%, ${palette.topGlow}99 64%, ${palette.topGlow}EA 84%, ${palette.topGlow} 100%)`
-              : 'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.6) 58%, #000000 100%)',
+            background: 'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.48) 48%, #000 100%)',
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
+            maskImage: 'linear-gradient(to bottom, transparent 0%, #000 38%, #000 100%)',
+            WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, #000 38%, #000 100%)',
           }}
         />
 
@@ -1038,12 +806,10 @@ export function Profile() {
         >
           {/* Username */}
           <h1
-            className={`mt-2.5 max-w-full break-words text-4xl font-black tracking-tight text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.45)] sm:text-5xl md:text-6xl ${
-              isPublicProfile ? '' : 'uppercase'
-            }`}
+            className="mt-2.5 max-w-full break-words text-4xl font-black uppercase tracking-tight text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.45)] sm:text-5xl md:text-6xl"
             style={{
-              fontFamily: isPublicProfile ? undefined : fontStack,
-              color: isPublicProfile ? undefined : userProfile.usernameColor || undefined,
+              fontFamily:
+                SUBTITLE_FONTS.find((font) => font.id === settings.profileNameFont)?.fontFamily,
             }}
           >
             {displayUsername}
@@ -1066,12 +832,6 @@ export function Profile() {
             </div>
           )}
 
-          {isPublicProfile && externalProfile && (
-            <p className="mt-2 text-sm font-medium text-white/75">
-              {stats.completedCount.toLocaleString()} completed · {stats.episodesWatched.toLocaleString()} episodes · ★ {stats.meanScore}
-            </p>
-          )}
-
           {/* Profile actions: Stats + Avatar + Edit */}
           <div className="mt-5 flex items-center justify-center gap-7 sm:gap-9">
             <motion.button
@@ -1090,15 +850,13 @@ export function Profile() {
               whileHover={{ scale: 1.06 }}
               whileTap={{ scale: 0.94 }}
               onClick={() => {
-                if (isPublicProfile) return;
                 setEditName(displayUsername);
                 setEditAvatar(profileAvatarUrl);
                 setEditModalOpen(true);
               }}
-              disabled={isPublicProfile}
               aria-label={`Change ${displayUsername} profile picture`}
               title="Change profile picture"
-              className="group relative flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border-2 border-white/85 bg-[#1C1C1E] text-white shadow-[0_14px_36px_rgba(0,0,0,0.55)] ring-4 ring-black/20 transition-transform focus-visible:outline-2 focus-visible:outline-[#0A84FF] disabled:cursor-default sm:h-[88px] sm:w-[88px]"
+              className="group relative flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border-2 border-white/85 bg-[#1C1C1E] text-white shadow-[0_14px_36px_rgba(0,0,0,0.55)] ring-4 ring-black/20 transition-transform focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:h-[88px] sm:w-[88px]"
             >
               {profileAvatarUrl && !avatarImgError ? (
                 <img
@@ -1115,17 +873,15 @@ export function Profile() {
                   </span>
                 </div>
               )}
-              {!isPublicProfile && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100"
-                >
-                  <Camera className="h-5 w-5 text-white" />
-                </span>
-              )}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100"
+              >
+                <Camera className="h-5 w-5 text-white" />
+              </span>
             </motion.button>
 
-            {!isPublicProfile && <motion.button
+            <motion.button
               type="button"
               whileHover={{ scale: 1.08 }}
               whileTap={{ scale: 0.92 }}
@@ -1138,59 +894,13 @@ export function Profile() {
               className="flex h-12 w-12 items-center justify-center rounded-full border border-white/18 bg-white/14 text-white shadow-lg backdrop-blur-xl transition-colors hover:bg-white/24 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
             >
               <Star className="h-5 w-5" aria-hidden="true" />
-            </motion.button>}
+            </motion.button>
           </div>
         </motion.div>
       </section>
 
       {/* Main Content Sections */}
-      <main className="relative z-10 mx-auto mt-7 max-w-5xl space-y-9 px-4 sm:px-8">
-        {isPublicProfile && (
-          <>
-            {externalProfile?.publicDataIncomplete && (
-              <p
-                role="status"
-                className="rounded-xl border border-amber-300/20 bg-amber-300/5 px-4 py-3 text-sm text-amber-100/80"
-              >
-                Some AniList list details could not be loaded. The profile information is available, but lists may be incomplete.
-              </p>
-            )}
-            {externalProfile?.about && (
-              <section aria-labelledby="public-profile-about-heading">
-                <h2
-                  id="public-profile-about-heading"
-                  className="mb-2 text-2xl font-extrabold tracking-tight text-white"
-                >
-                  About {displayUsername}
-                </h2>
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-white/75">
-                  {externalProfile.about}
-                </p>
-              </section>
-            )}
-            <ProfileAnimeShelf
-              title="Favorites"
-              items={favoriteEntries}
-              unavailable={externalProfile?.publicDataIncomplete}
-            />
-            <ProfileAnimeShelf
-              title="Watching"
-              items={watchingEntries}
-              unavailable={externalProfile?.publicDataIncomplete}
-            />
-            <ProfileAnimeShelf
-              title="Completed"
-              items={completedEntries}
-              unavailable={externalProfile?.publicDataIncomplete}
-            />
-            <ProfileAnimeShelf
-              title="Plan to Watch"
-              items={planEntries}
-              unavailable={externalProfile?.publicDataIncomplete}
-            />
-          </>
-        )}
-
+      <main className="mx-auto mt-7 max-w-5xl space-y-9 px-4 sm:px-8">
         {/* 2. LATEST RELEASE CARD (IMG_5606 1-to-1) */}
         {latestReleaseAnime && (
           <motion.section
@@ -1232,31 +942,29 @@ export function Profile() {
                 </div>
               </Link>
 
-              {!isPublicProfile && (
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() =>
-                    toggleLibrary(latestReleaseAnime.id, latestReleaseAnime.title)
-                  }
-                  aria-label={
-                    isInLibrary(latestReleaseAnime.id)
-                      ? `Remove ${latestReleaseAnime.title} from watchlist`
-                      : `Add ${latestReleaseAnime.title} to watchlist`
-                  }
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                    isInLibrary(latestReleaseAnime.id)
-                      ? 'border-[#38BDF8]/50 bg-[#38BDF8]/25 text-white'
-                      : 'border-white/15 bg-white/14 text-white hover:bg-white/24'
-                  }`}
-                >
-                  {isInLibrary(latestReleaseAnime.id) ? (
-                    <Check className="h-5 w-5" aria-hidden="true" />
-                  ) : (
-                    <Plus className="h-5 w-5" aria-hidden="true" />
-                  )}
-                </motion.button>
-              )}
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.9 }}
+                onClick={() =>
+                  toggleLibrary(latestReleaseAnime.id, latestReleaseAnime.title)
+                }
+                aria-label={
+                  isInLibrary(latestReleaseAnime.id)
+                    ? `Remove ${latestReleaseAnime.title} from watchlist`
+                    : `Add ${latestReleaseAnime.title} to watchlist`
+                }
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                  isInLibrary(latestReleaseAnime.id)
+                    ? 'border-[#38BDF8]/50 bg-[#38BDF8]/25 text-white'
+                    : 'border-white/15 bg-white/14 text-white hover:bg-white/24'
+                }`}
+              >
+                {isInLibrary(latestReleaseAnime.id) ? (
+                  <Check className="h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <Plus className="h-5 w-5" aria-hidden="true" />
+                )}
+              </motion.button>
             </div>
           </motion.section>
         )}
@@ -1264,35 +972,24 @@ export function Profile() {
         {/* 3. TOP ANIME LIST (IMG_5606 & IMG_5609 1-to-1) */}
         <section aria-labelledby="profile-top-anime-heading">
           <div className="mb-2.5 flex items-center justify-between gap-3">
-            {isPublicProfile ? (
-              <h2
-                id="profile-top-anime-heading"
-                className="text-2xl font-extrabold tracking-tight text-white"
-              >
-                Top Anime
-              </h2>
-            ) : (
-              <>
-                <Link
-                  to="/profile/top-anime"
-                  id="profile-top-anime-heading"
-                  className="group inline-flex items-center gap-1 text-2xl font-extrabold tracking-tight text-white hover:text-sky-200"
-                >
-                  <span>Top Anime</span>
-                  <ChevronRight
-                    className="h-5 w-5 stroke-[2.5] text-white/55 transition-transform group-hover:translate-x-0.5"
-                    aria-hidden="true"
-                  />
-                </Link>
-                <Link
-                  to="/profile/top-anime"
-                  className="inline-flex min-h-[36px] items-center rounded-full px-2.5 text-xs font-bold transition-colors hover:bg-white/10 hover:text-white"
-                  style={{ color: palette.accentHex }}
-                >
-                  See All
-                </Link>
-              </>
-            )}
+            <Link
+              to="/profile/top-anime"
+              id="profile-top-anime-heading"
+              className="group inline-flex items-center gap-1 text-2xl font-extrabold tracking-tight text-white hover:text-sky-200"
+            >
+              <span>Top Anime</span>
+              <ChevronRight
+                className="h-5 w-5 stroke-[2.5] text-white/55 transition-transform group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </Link>
+            <Link
+              to="/profile/top-anime"
+              className="inline-flex min-h-[36px] items-center rounded-full px-2.5 text-xs font-bold transition-colors hover:bg-white/10 hover:text-white"
+              style={{ color: palette.accentHex }}
+            >
+              See All
+            </Link>
           </div>
 
           <div className="divide-y divide-white/10">
@@ -1331,8 +1028,7 @@ export function Profile() {
                     </div>
                   </Link>
 
-                  {!isPublicProfile && (
-                    <div data-profile-row-menu className="relative shrink-0">
+                  <div data-profile-row-menu className="relative shrink-0">
                     <button
                       type="button"
                       onClick={() =>
@@ -1397,8 +1093,7 @@ export function Profile() {
                         </motion.div>
                       )}
                     </AnimatePresence>
-                    </div>
-                  )}
+                  </div>
                 </motion.div>
               );
             })}
@@ -1557,7 +1252,6 @@ export function Profile() {
         </section>
 
         {/* 7. CONTINUE WATCHING (replaces 'All Upcoming Concerts' date-block rows in IMG_5610 & IMG_5611) */}
-        {!isPublicProfile && (
         <section aria-labelledby="profile-continue-heading">
           <div className="mb-2.5 flex items-center justify-between">
             <Link
@@ -1622,10 +1316,9 @@ export function Profile() {
             ))}
           </div>
         </section>
-        )}
 
         {/* 8. MY PLAYLISTS (replaces 'Artist Playlists' colored header cards in IMG_5611) */}
-        {!isPublicProfile && <section aria-labelledby="profile-playlists-heading">
+        <section aria-labelledby="profile-playlists-heading">
           <h2
             id="profile-playlists-heading"
             className="mb-3 text-2xl font-extrabold tracking-tight text-white"
@@ -1670,7 +1363,6 @@ export function Profile() {
             ))}
           </div>
         </section>
-        }
 
         {/* 9. COMPLETED MASTERPIECES (replaces 'Live Albums' in IMG_5611) */}
         <section aria-labelledby="profile-completed-heading">
@@ -1878,16 +1570,12 @@ export function Profile() {
                             type="button"
                             onClick={() => {
                               setOpenRowMenuId(null);
-                              if (essay.url) {
-                                window.open(essay.url, '_blank', 'noopener,noreferrer');
-                              } else {
-                                setActiveEssay(essay);
-                              }
+                              setActiveEssay(essay);
                             }}
                             className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
                           >
                             <Play className="h-3.5 w-3.5" />
-                            <span>{essay.url ? 'Open Podcast' : 'Open Summary'}</span>
+                            <span>Open Summary</span>
                           </button>
                           {essay.relatedAnimeId && (
                             <button
@@ -1912,63 +1600,47 @@ export function Profile() {
           </div>
         </section>
 
-        {!isPublicProfile && (
-          <section aria-labelledby="profile-similar-heading">
-            <div className="mb-3 flex items-center justify-between">
-              <Link
-                to="/discover"
-                id="profile-similar-heading"
-                className="group inline-flex items-center gap-1 text-2xl font-extrabold tracking-tight text-white hover:text-sky-200"
-              >
-                <span>Accounts</span>
-                <ChevronRight
-                  className="h-5 w-5 stroke-[2.5] text-white/55 transition-transform group-hover:translate-x-0.5"
-                  aria-hidden="true"
-                />
-              </Link>
-            </div>
+        {/* 13. SIMILAR TASTES (replaces 'Similar Artists' circular avatar carousel in IMG_5608) */}
+        <section aria-labelledby="profile-similar-heading">
+          <div className="mb-3 flex items-center justify-between">
+            <Link
+              to="/discover"
+              id="profile-similar-heading"
+              className="group inline-flex items-center gap-1 text-2xl font-extrabold tracking-tight text-white hover:text-sky-200"
+            >
+              <span>Similar Tastes</span>
+              <ChevronRight
+                className="h-5 w-5 stroke-[2.5] text-white/55 transition-transform group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </Link>
+          </div>
 
-            <div className="scrollbar-hide -mx-4 flex gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0">
-              {similarTastes.map((item) => (
-                <motion.div
-                  key={item.id}
-                  whileTap={{ scale: 0.96 }}
-                  className="w-[116px] shrink-0 text-center sm:w-[132px]"
-                >
-                  <Link
-                    to={
-                      item.profileUrl?.startsWith('/')
-                        ? item.profileUrl
-                        : `/u/${encodeURIComponent(item.name)}`
-                    }
-                    className="group block"
-                  >
-                    <div className="mx-auto h-28 w-28 overflow-hidden rounded-full bg-black/45 shadow-lg ring-1 ring-white/15 sm:h-32 sm:w-32">
-                      {item.avatarUrl ? (
-                        <ArtworkDisplay
-                          imageUrl={item.avatarUrl}
-                          alt={item.name}
-                          variant="poster"
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0A84FF]/70 to-[#1C1C1E] text-2xl font-black text-white">
-                          {(item.name || '?').slice(0, 1).toUpperCase()}
-                        </div>
-                      )}
-                    </div>
-                    <p className="mt-2 truncate text-xs font-bold text-white">
-                      {item.name}
-                    </p>
-                    <p className="truncate text-[11px] text-white/60">
-                      {item.subtitle}
-                    </p>
-                  </Link>
-                </motion.div>
-              ))}
-            </div>
-          </section>
-        )}
+          <div className="scrollbar-hide -mx-4 flex gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0">
+            {similarTastes.map((item) => (
+              <motion.div
+                key={item.id}
+                whileTap={{ scale: 0.96 }}
+                className="w-[116px] shrink-0 text-center sm:w-[132px]"
+              >
+                <Link to={`/anime/${item.animeId}`} className="group block">
+                  <div className="mx-auto h-28 w-28 overflow-hidden rounded-full bg-black/45 shadow-lg ring-1 ring-white/15 sm:h-32 sm:w-32">
+                    <ArtworkDisplay
+                      imageUrl={item.avatarUrl}
+                      alt={item.name}
+                      variant="poster"
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                  </div>
+                  <p className="mt-2 truncate text-xs font-bold text-white">
+                    {item.name}
+                  </p>
+                  <p className="truncate text-[11px] text-white/60">{item.subtitle}</p>
+                </Link>
+              </motion.div>
+            ))}
+          </div>
+        </section>
       </main>
 
       {/* INFO MODAL: Anime Stats (Days Watched, Breakdown, Synced Trackers) */}
@@ -2050,7 +1722,7 @@ export function Profile() {
                 </span>
               </div>
 
-              {!isPublicProfile && <div className="mt-5 flex justify-end">
+              <div className="mt-5 flex justify-end">
                 <button
                   type="button"
                   onClick={() => {
@@ -2063,7 +1735,7 @@ export function Profile() {
                 >
                   Sync AniList / MAL / Kitsu
                 </button>
-              </div>}
+              </div>
             </motion.div>
           </motion.div>
         )}
@@ -2071,7 +1743,7 @@ export function Profile() {
 
       {/* EDIT PROFILE & LINKED ACCOUNTS MODAL (triggered by ★ or More menu) */}
       <AnimatePresence>
-        {isEditModalOpen && !isPublicProfile && (
+        {isEditModalOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -2345,19 +2017,6 @@ export function Profile() {
               <p className="mt-3 text-sm leading-relaxed text-white/75">
                 {activeEssay.description}
               </p>
-              {activeEssay.url && (
-                <a
-                  href={activeEssay.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#0A84FF] px-4 text-sm font-bold text-white"
-                >
-                  <Play className="h-4 w-4" />
-                  {activeEssay.platform
-                    ? `Open on ${activeEssay.platform}`
-                    : 'Open Podcast / Essay'}
-                </a>
-              )}
               {activeEssay.relatedAnimeId && (
                 <div className="mt-5 flex justify-end">
                   <button
@@ -2380,7 +2039,7 @@ export function Profile() {
 
       {/* Change profile background modal */}
       <AnimatePresence>
-        {isBannerModalOpen && !isPublicProfile && (
+        {isBannerModalOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}

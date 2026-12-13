@@ -18,6 +18,7 @@ import {
 import type { AnimeEntry } from '../data/mockData';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from './ArtworkDisplay';
+import { AmbientColorBackdrop } from './AmbientColorBackdrop';
 import { HeroTitle } from './HeroTitle';
 import { WATCH_STATUS_LABELS, type WatchStatus } from '../utils/catalog';
 import { splitDetailTitle } from '../utils/detailFormatters';
@@ -63,6 +64,7 @@ export function HomeHeroSection({
   const navigate = useNavigate();
   const {
     userProfile,
+    settings,
     setProfileOpen,
     openPlayer,
     isInLibrary,
@@ -140,8 +142,41 @@ export function HomeHeroSection({
   const hasSavedState = inLibrary || Boolean(watchStatus);
 
   return (
-    <section aria-label="Featured Showcase" className="relative z-10 w-full overflow-hidden bg-black">
+    <section aria-label="Featured Showcase" className="relative isolate w-full bg-black">
       <h1 className="sr-only">Home</h1>
+
+      {/* Ambient color extends beyond the hero and feathers into the next shelf. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-[810px] sm:h-[850px] lg:h-[900px]"
+        style={{
+          maskImage:
+            'linear-gradient(to bottom, #000 0%, #000 69%, rgba(0,0,0,0.88) 78%, rgba(0,0,0,0.52) 89%, transparent 100%)',
+          WebkitMaskImage:
+            'linear-gradient(to bottom, #000 0%, #000 69%, rgba(0,0,0,0.88) 78%, rgba(0,0,0,0.52) 89%, transparent 100%)',
+        }}
+      >
+        <AmbientColorBackdrop
+          imageUrl={effectiveHeroBackdropUrl}
+          intensity={settings.ambientColorIntensity}
+          enabled={settings.dynamicAmbientColors}
+          className="h-full"
+          testId="home-artwork-ambient"
+        />
+      </div>
+
+      {/* Softly dissolve the hero into the black shelf surface; blur the artwork, not the controls. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[8] h-52"
+        style={{
+          background: 'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.42) 42%, #000 100%)',
+          backdropFilter: 'blur(14px)',
+          WebkitBackdropFilter: 'blur(14px)',
+          maskImage: 'linear-gradient(to bottom, transparent 0%, #000 36%, #000 100%)',
+          WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, #000 36%, #000 100%)',
+        }}
+      />
 
       {/* Floating Top-Right Profile Control (paired cleanly with AppSidebar top-left button) */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-30 mx-auto flex max-w-7xl items-center justify-end px-4 pt-4 sm:px-8 sm:pt-5">

@@ -9,6 +9,7 @@ export type SettingsTab =
   | 'preferences';
 
 export type ThemePreference = 'dark' | 'light' | 'system';
+export type ProfileNameFontId = 'sans' | 'serif' | 'mono' | 'rounded' | 'casual' | 'condensed' | 'impact';
 export type SoundVolumeMode = 'normal' | 'quiet' | 'off';
 export type ProfileVisibility = 'public' | 'private';
 export type StreamServerPreference =
@@ -87,6 +88,7 @@ export interface KeyboardShortcutsMap {
 
 export interface AppSettingsState {
   theme: ThemePreference;
+  profileNameFont: ProfileNameFontId;
   compactCards: boolean;
   dynamicAmbientColors: boolean;
   fullPageAmbientColors: boolean;
@@ -187,6 +189,7 @@ export const DEFAULT_KEYBOARD_SHORTCUTS: KeyboardShortcutsMap = {
 
 export const DEFAULT_APP_SETTINGS: AppSettingsState = {
   theme: 'dark',
+  profileNameFont: 'sans',
   compactCards: false,
   dynamicAmbientColors: true,
   fullPageAmbientColors: false,
@@ -724,24 +727,23 @@ export function mergeSettingsWithDefaults(saved: unknown): AppSettingsState {
       ? (obj.keyboardShortcuts as Partial<KeyboardShortcutsMap>)
       : {};
 
+  const rawAmbientIntensity = obj.ambientColorIntensity;
+  const ambientColorIntensity = typeof rawAmbientIntensity === 'number' && Number.isFinite(rawAmbientIntensity)
+    ? Math.round(Math.max(0, Math.min(100, rawAmbientIntensity)))
+    : DEFAULT_APP_SETTINGS.ambientColorIntensity;
+  const dynamicAmbientColors = typeof obj.dynamicAmbientColors === 'boolean'
+    ? obj.dynamicAmbientColors
+    : DEFAULT_APP_SETTINGS.dynamicAmbientColors;
+
   return {
     ...DEFAULT_APP_SETTINGS,
     ...obj,
-    dynamicAmbientColors:
-      typeof obj.dynamicAmbientColors === 'boolean'
-        ? obj.dynamicAmbientColors
-        : DEFAULT_APP_SETTINGS.dynamicAmbientColors,
+    dynamicAmbientColors,
     fullPageAmbientColors:
       typeof obj.fullPageAmbientColors === 'boolean'
         ? obj.fullPageAmbientColors
         : DEFAULT_APP_SETTINGS.fullPageAmbientColors,
-    ambientColorIntensity: (() => {
-      const raw = obj.ambientColorIntensity;
-      if (typeof raw !== 'number' || !Number.isFinite(raw)) {
-        return DEFAULT_APP_SETTINGS.ambientColorIntensity;
-      }
-      return Math.max(0, Math.min(100, Math.round(raw)));
-    })(),
+    ambientColorIntensity,
     subtitles: {
       ...DEFAULT_SUBTITLE_STYLE,
       ...rawSub,
