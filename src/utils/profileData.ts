@@ -821,6 +821,8 @@ const ANILIST_USER_FAVORITES_QUERY = `
             idMal
             title { romaji english native }
             coverImage { large extraLarge color }
+            bannerImage
+            trailer { id site thumbnail }
             seasonYear
             episodes
             duration
@@ -845,6 +847,8 @@ const ANILIST_USER_LIST_QUERY = `
           idMal
           title { romaji english native }
           coverImage { large extraLarge color }
+          bannerImage
+          trailer { id site thumbnail }
           seasonYear
           episodes
           duration
@@ -875,6 +879,7 @@ interface AniListMediaNode {
     color?: string | null;
   } | null;
   bannerImage?: string | null;
+  trailer?: { id?: string | null; site?: string | null; thumbnail?: string | null } | null;
   seasonYear?: number | null;
   episodes?: number | null;
   duration?: number | null;
@@ -924,6 +929,12 @@ function mapAniListMediaNodeToEntry(media: AniListMediaNode, index: number = 0):
     bannerImage: banner,
     heroUrl: banner || poster,
     coverColor: media.coverImage?.color || undefined,
+    trailers: media.trailer?.site?.toLowerCase() === 'youtube' && /^[a-zA-Z0-9_-]+$/.test(media.trailer.id || '') ? [{
+      id: media.trailer.id!,
+      title: `${title} Trailer`,
+      url: `https://www.youtube.com/watch?v=${media.trailer.id}`,
+      thumbnailUrl: media.trailer.thumbnail || undefined,
+    }] : [],
     mediaFormat: format === 'MOVIE' ? 'MOVIE' : 'TV',
     rawFormat: format || undefined,
     totalEpisodes: media.episodes ?? undefined,

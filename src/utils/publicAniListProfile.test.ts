@@ -17,6 +17,7 @@ test('fetchAniListPublicProfile maps profile identity, stats, favorites, and lis
       color: '#123456',
     },
     bannerImage: `https://img.example/${id}-banner.jpg`,
+    trailer: { id: `trailer_${id}`, site: 'youtube', thumbnail: `https://img.example/${id}-trailer.jpg` },
     genres: ['Fantasy'],
     episodes: 12,
     duration: 24,
@@ -98,6 +99,9 @@ test('fetchAniListPublicProfile maps profile identity, stats, favorites, and lis
     assert.equal(profile.bannerUrl, 'https://img.example/banner.jpg');
     assert.equal(profile.about, 'Hello AniList');
     assert.equal(profile.stats.completedCount, 15);
+    assert.equal(profile.favorites?.[0].trailers?.[0].url, 'https://www.youtube.com/watch?v=trailer_1');
+    assert.equal(profile.favorites?.[0].bannerImage, 'https://img.example/1-banner.jpg');
+    assert.ok(requests.filter(({ query }) => /favourites\s*\{|mediaList\(/.test(query)).every(({ query }) => query.includes('trailer { id site thumbnail }')));
     assert.equal(profile.stats.watchingCount, 3);
     assert.equal(profile.stats.planToWatchCount, 20);
     assert.deepEqual(profile.favorites?.map((entry) => [entry.id, entry.title]), [
