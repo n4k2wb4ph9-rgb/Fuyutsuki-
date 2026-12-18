@@ -3,6 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { ExternalLink, Image as ImageIcon, Lock, Shield, X } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { readLinkedAccounts } from '../../utils/profileData';
+import {
+  readTrackerSyncPrefs,
+  writeTrackerSyncPrefs,
+  type TrackerSyncPrefs,
+} from '../../services/tracking';
+import { readReauthFlags } from '../../services/tracking/syncQueue';
 import { SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from './SettingsPrimitives';
 
 const PRESET_BANNERS = [
@@ -96,6 +102,19 @@ export function AccountTab() {
   };
 
   const linkedCount = Object.values(readLinkedAccounts()).filter(Boolean).length;
+  const [syncPrefs, setSyncPrefs] = useState<TrackerSyncPrefs>(() => readTrackerSyncPrefs());
+  const reauth = readReauthFlags();
+
+  const updateSyncPref = (key: keyof TrackerSyncPrefs, value: boolean) => {
+    const next = { ...syncPrefs, [key]: value };
+    setSyncPrefs(next);
+    writeTrackerSyncPrefs(next);
+    showToast(
+      value
+        ? `Progress sync enabled for ${key === 'mal' ? 'MAL' : key === 'anilist' ? 'AniList' : 'Kitsu'}`
+        : `Progress sync disabled for ${key === 'mal' ? 'MAL' : key === 'anilist' ? 'AniList' : 'Kitsu'}`
+    );
+  };
 
   if (!isAuthenticated) {
     return (
@@ -132,7 +151,40 @@ export function AccountTab() {
       </h2>
 
       {/* Profile Section */}
-      <SettingsSection title="Profile">
+      
+      <SettingsSection title="Tracker sync">
+        <SettingsRow
+          label="Sync progress to AniList"
+          description={reauth.anilist ? 'Token needs re-auth — reconnect AniList.' : 'Push episode progress and list status to AniList.'}
+        >
+          <SettingsSwitch
+            label="Sync progress to AniList"
+            checked={syncPrefs.anilist}
+            onChange={(v) => updateSyncPref('anilist', v)}
+          />
+        </SettingsRow>
+        <SettingsRow
+          label="Sync progress to MAL"
+          description={reauth.mal ? 'Token needs re-auth — reconnect MyAnimeList.' : 'Push progress to MyAnimeList (form-urlencoded API).'}
+        >
+          <SettingsSwitch
+            label="Sync progress to MAL"
+            checked={syncPrefs.mal}
+            onChange={(v) => updateSyncPref('mal', v)}
+          />
+        </SettingsRow>
+        <SettingsRow
+          label="Sync progress to Kitsu"
+          description={reauth.kitsu ? 'Token needs re-auth — reconnect Kitsu.' : 'Push progress to Kitsu library entries.'}
+        >
+          <SettingsSwitch
+            label="Sync progress to Kitsu"
+            checked={syncPrefs.kitsu}
+            onChange={(v) => updateSyncPref('kitsu', v)}
+          />
+        </SettingsRow>
+      </SettingsSection>
+<SettingsSection title="Profile">
         <div>
           {/* Banner Area */}
           <div className="relative h-28 w-full overflow-hidden bg-zinc-800 sm:h-36">

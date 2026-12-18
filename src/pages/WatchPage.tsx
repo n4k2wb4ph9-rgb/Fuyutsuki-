@@ -11,6 +11,9 @@ import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import type { AnimeEntry } from '../data/mockData';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
 import { getSavedResumeTime } from '../utils/catalog';
+import { useTrackerSync } from '../hooks/useTrackerSync';
+import { TrackerSyncStatus } from '../components/TrackerSyncStatus';
+import { toLocalWatchStatus } from '../services/tracking';
 import {
   AppleTVPlayer,
   STREAM_PROVIDER_OPTIONS,
@@ -35,6 +38,8 @@ export function WatchPage() {
     isFavorite,
     toggleFavorite,
     showToast,
+    getWatchStatus,
+    setWatchStatus,
   } = useAppState();
 
   const seasonNum = Math.max(1, Number(searchParams.get('s') || '1') || 1);
@@ -135,7 +140,31 @@ export function WatchPage() {
     });
   };
 
+
+  const totalEps = anime.totalEpisodes || anime.seasons?.[0]?.episodes?.length;
+  const localStatus = getWatchStatus(anime.id);
+  const {
+    syncState,
+    onPlaybackProgress,
+    onMarkWatched,
+    onStartPlayback,
+  } = useTrackerSync({
+    anilistId: id ?? anime.anilistId ?? anime.id,
+    malId: anime.malId,
+    kitsuId: kitsuId ?? anime.kitsuId,
+    totalEpisodes: totalEps,
+    previousLocalStatus: localStatus,
+    showToast,
+    enableQueueFlush: true,
+  });
+
+  useEffect(() => {
+    onStartPlayback(episodeNum);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anime.id, episodeNum]);
+
   return (
+    <>
     <AppleTVPlayer
       variant="fullscreen"
       kitsuId={kitsuId}
@@ -184,7 +213,14 @@ export function WatchPage() {
       isFavorite={isFavorite(anime.id)}
       onToggleFavorite={() => toggleFavorite(anime.id, anime.title)}
       isWatched={isEpisodeWatched(anime.id, seasonNum, episodeNum)}
-      onToggleWatched={() => toggleEpisodeWatched(anime.id, seasonNum, episodeNum)}
+      onToggleWatched={() => {
+        toggleEpisodeWatched(anime.id, seasonNum, episodeNum);
+        void onMarkWatched(episodeNum).then((result) => {
+          if (result?.status) {
+            setWatchStatus(anime.id, toLocalWatchStatus(result.status), anime.title);
+          }
+        });
+      }}
       episodes={episodes}
       onSelectEpisode={handleSwitchEpisode}
       onOpenAnimeDetails={() =>
@@ -192,6 +228,7 @@ export function WatchPage() {
       }
       initialTime={initialResumeTime}
       onTimeProgress={(progressPercent, curTime, dur) => {
+        onPlaybackProgress(progressPercent, episodeNum);
         if (anime?.id) {
           recordWatchHistory({
             animeId: anime.id,
@@ -210,5 +247,13 @@ export function WatchPage() {
       }}
       onNotify={(message) => showToast(message)}
     />
+    <div className="pointer-events-none fixed bottom-20 left-1/2 z-[60] -translate-x-1/2 rounded-full bg-black/55 px-3 py-1.5 backdrop-blur-md">
+      <TrackerSyncStatus
+        anilist={syncState.anilist}
+        mal={syncState.mal}
+        kitsu={syncState.kitsu}
+      />
+    </div>
+    </>
   );
 }
