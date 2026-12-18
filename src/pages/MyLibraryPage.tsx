@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Check, ListFilter, Star } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { AnimeTitleText } from '../components/AnimeTitleText';
 import {
   AddListIcon,
   CreateListModal,
@@ -319,6 +320,7 @@ export function MyLibraryPage() {
                       <ArtworkDisplay
                         imageUrl={item.coverUrl}
                         alt={item.title}
+                        anime={item.anime}
                         artTheme={item.artTheme}
                         variant="poster"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -328,7 +330,11 @@ export function MyLibraryPage() {
 
                   <div className="mt-2 flex items-center gap-1">
                     <p className="truncate text-[15px] font-semibold tracking-tight text-white">
-                      {item.title}
+                      {item.kind === 'anime' && item.anime ? (
+                        <AnimeTitleText anime={item.anime} />
+                      ) : (
+                        item.title
+                      )}
                     </p>
                     {item.isFavoriteTile && (
                       <Star

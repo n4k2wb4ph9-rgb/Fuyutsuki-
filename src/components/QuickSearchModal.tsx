@@ -11,6 +11,7 @@ import {
 import type { AnimeEntry } from '../data/mockData';
 import { groupSequelsForSearch } from '../utils/searchGrouping';
 import { ArtworkDisplay } from './ArtworkDisplay';
+import { AnimeTitleText } from './AnimeTitleText';
 
 export function QuickSearchModal() {
   const navigate = useNavigate();
@@ -167,13 +168,14 @@ export function QuickSearchModal() {
                       <ArtworkDisplay
                         imageUrl={item.posterUrl}
                         alt={item.title}
+                        anime={item}
                         artTheme={item.artTheme}
                         variant="poster"
                       />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold">
-                        {item.title}
+                        <AnimeTitleText anime={item} />
                       </p>
                       <p className="truncate text-xs text-gray-600 dark:text-gray-400">
                         {item.genre} · {item.releaseYear} · {item.studio}

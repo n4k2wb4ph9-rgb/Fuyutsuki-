@@ -99,6 +99,7 @@ export interface FavoriteGenreCard {
   count: number;
   coverUrl?: string;
   artTheme?: AnimeEntry['artTheme'];
+  coverAnime?: AnimeEntry;
 }
 
 export interface VideoEssayItem {
@@ -554,6 +555,7 @@ export function buildFavoriteGenres(
       count: info.count,
       coverUrl: info.sample?.posterUrl || info.sample?.heroUrl,
       artTheme: info.sample?.artTheme,
+      coverAnime: info.sample,
     }));
 }
 

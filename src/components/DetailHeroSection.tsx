@@ -66,12 +66,14 @@ function CrossfadeHeroArt({
   imageUrl,
   alt,
   artTheme,
+  anime,
   className,
   onError,
 }: {
   imageUrl?: string;
   alt: string;
   artTheme: AnimeEntry['artTheme'];
+  anime: AnimeEntry;
   className: string;
   onError: () => void;
 }) {
@@ -111,6 +113,7 @@ function CrossfadeHeroArt({
         <ArtworkDisplay
           imageUrl={activeUrl}
           alt={alt}
+          anime={anime}
           artTheme={artTheme}
           variant="hero"
           onError={onError}
@@ -123,17 +126,19 @@ function CrossfadeHeroArt({
             incomingVisible ? 'opacity-100' : 'opacity-0'
           }`}
         >
-          <img
-            src={incomingUrl}
+          <ArtworkDisplay
+            imageUrl={incomingUrl}
             alt={alt}
-            referrerPolicy="no-referrer"
+            anime={anime}
+            artTheme={artTheme}
+            variant="hero"
             onLoad={() => setIncomingVisible(true)}
             onError={() => {
               setIncomingUrl(undefined);
               setIncomingVisible(false);
               onError();
             }}
-            className={`h-full w-full object-cover ${className}`}
+            className={className}
           />
         </div>
       )}
@@ -143,6 +148,7 @@ function CrossfadeHeroArt({
 
 interface DetailHeroSectionProps {
   anime: AnimeEntry;
+  artworkSource?: AnimeEntry;
   resolvedId?: string;
   resolvedTitle: string;
   resolvedSubtitle?: string;
@@ -171,6 +177,7 @@ interface DetailHeroSectionProps {
 
 export function DetailHeroSection({
   anime,
+  artworkSource = anime,
   resolvedId,
   resolvedTitle,
   resolvedSubtitle,
@@ -296,6 +303,13 @@ export function DetailHeroSection({
   };
   const mobileArtUrl = posterUrl || heroImageUrl;
   const desktopArtUrl = heroImageUrl || posterUrl;
+  const artworkAnime: AnimeEntry = {
+    ...artworkSource,
+    title: resolvedTitle,
+    posterUrl: posterUrl || artworkSource.posterUrl,
+    bannerImage: heroImageUrl || artworkSource.bannerImage,
+    heroUrl: heroImageUrl || artworkSource.heroUrl,
+  };
   const titleArtKey = `s${currentSeasonNumber}:${logoUrl || ''}:${mainTitle}:${titleNameParts.subtitle || ''}`;
 
   return (
@@ -359,7 +373,8 @@ export function DetailHeroSection({
               key={`mobile-${anime.id}`}
               imageUrl={mobileArtUrl}
               alt={resolvedTitle}
-              artTheme={anime.artTheme}
+              anime={artworkAnime}
+              artTheme={artworkAnime.artTheme}
               onError={onBackgroundError}
               className="h-full w-full object-cover object-top"
             />
@@ -371,7 +386,8 @@ export function DetailHeroSection({
               key={`desktop-${anime.id}`}
               imageUrl={desktopArtUrl}
               alt={resolvedTitle}
-              artTheme={anime.artTheme}
+              anime={artworkAnime}
+              artTheme={artworkAnime.artTheme}
               onError={onBackgroundError}
               className="h-full w-full object-cover object-[50%_22%]"
             />

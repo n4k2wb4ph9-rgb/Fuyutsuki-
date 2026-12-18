@@ -326,6 +326,8 @@ export function mapAniListMediaToAnimeEntry(
       edge.node!.title?.english ||
       edge.node!.title?.romaji ||
       `Anime #${edge.node!.id}`,
+    englishTitle: edge.node!.title?.english || undefined,
+    romajiTitle: edge.node!.title?.romaji || undefined,
     nativeTitle: edge.node!.title?.native || undefined,
     posterUrl:
       edge.node!.coverImage?.extraLarge ||
@@ -349,6 +351,8 @@ export function mapAniListMediaToAnimeEntry(
     id: String(media.id),
     malId: media.idMal && media.idMal > 0 ? media.idMal : undefined,
     title,
+    englishTitle: media.title.english || undefined,
+    romajiTitle: media.title.romaji || undefined,
     subtitle: media.title.native || undefined,
     nativeTitle: media.title.native || undefined,
     logoTitle: title.toUpperCase(),
@@ -453,6 +457,8 @@ export async function fetchSequelChain(
         ...startAnime,
         id: nextSequelRel.id,
         title: nextSequelRel.title,
+        englishTitle: nextSequelRel.englishTitle ?? startAnime.englishTitle,
+        romajiTitle: nextSequelRel.romajiTitle ?? startAnime.romajiTitle,
         nativeTitle: nextSequelRel.nativeTitle ?? startAnime.nativeTitle,
         posterUrl: nextSequelRel.posterUrl ?? startAnime.posterUrl,
         bannerImage: nextSequelRel.bannerImage ?? startAnime.bannerImage,
@@ -956,6 +962,9 @@ function mapStaffEdgesToWorks(
     const draft: ActorFilmographyItem = {
       id: String(node.id),
       title,
+      englishTitle: node.title?.english || undefined,
+      romajiTitle: node.title?.romaji || undefined,
+      nativeTitle: node.title?.native || undefined,
       subtitle: '',
       format: node.format || 'TV',
       genres: genres.length > 0 ? genres : ['Anime'],

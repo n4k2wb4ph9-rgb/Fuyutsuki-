@@ -31,6 +31,10 @@ import type { AnimeEntry } from '../data/mockData';
 import { pickRandomCatalogId } from '../utils/catalog';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import {
+  AnimeTitleText,
+  useAnimeTitleResolver,
+} from '../components/AnimeTitleText';
+import {
   buildContinueWatchingBlocks,
   buildFavoriteGenres,
   buildFranchiseCollections,
@@ -90,6 +94,7 @@ function writeCustomAvatar(url: string) {
 
 export function Profile() {
   const navigate = useNavigate();
+  const getAnimeTitle = useAnimeTitleResolver();
   const {
     trendingAnime,
     catalogMap,
@@ -528,7 +533,7 @@ export function Profile() {
       1,
       Math.floor(Math.random() * Math.min(anime?.totalEpisodes ?? 12, 12)) + 1
     );
-    showToast(`Playing ${anime?.title || 'Anime'} · Episode ${randomEp}`);
+    showToast(`Playing ${anime ? getAnimeTitle(anime) : 'Anime'} · Episode ${randomEp}`);
     openPlayer(pickedId, 1, randomEp);
   };
 
@@ -889,7 +894,8 @@ export function Profile() {
                 <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-black/40 shadow-md">
                   <ArtworkDisplay
                     imageUrl={latestReleaseAnime.posterUrl || latestReleaseAnime.heroUrl}
-                    alt={latestReleaseAnime.title}
+                    alt={getAnimeTitle(latestReleaseAnime)}
+                    anime={latestReleaseAnime}
                     artTheme={latestReleaseAnime.artTheme}
                     variant="poster"
                     className="h-full w-full object-cover"
@@ -902,7 +908,7 @@ export function Profile() {
                       : latestReleaseAnime.releaseYear || '2026'}
                   </p>
                   <p className="mt-0.5 line-clamp-2 text-base font-bold leading-snug tracking-tight text-white">
-                    {latestReleaseAnime.title}
+                    <AnimeTitleText anime={latestReleaseAnime} />
                   </p>
                   <p className="mt-0.5 truncate text-xs text-white/60">
                     {latestReleaseAnime.totalEpisodes
@@ -917,12 +923,12 @@ export function Profile() {
                 type="button"
                 whileTap={{ scale: 0.9 }}
                 onClick={() =>
-                  toggleLibrary(latestReleaseAnime.id, latestReleaseAnime.title)
+                  toggleLibrary(latestReleaseAnime.id, getAnimeTitle(latestReleaseAnime))
                 }
                 aria-label={
                   isInLibrary(latestReleaseAnime.id)
-                    ? `Remove ${latestReleaseAnime.title} from watchlist`
-                    : `Add ${latestReleaseAnime.title} to watchlist`
+                    ? `Remove ${getAnimeTitle(latestReleaseAnime)} from watchlist`
+                    : `Add ${getAnimeTitle(latestReleaseAnime)} to watchlist`
                 }
                 className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors ${
                   isInLibrary(latestReleaseAnime.id)
@@ -997,6 +1003,7 @@ export function Profile() {
                       <ArtworkDisplay
                         imageUrl={anime.posterUrl || anime.heroUrl}
                         alt={anime.title}
+                        anime={anime}
                         artTheme={anime.artTheme}
                         variant="poster"
                         className="h-full w-full object-cover"
@@ -1004,7 +1011,7 @@ export function Profile() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[15px] font-semibold text-white">
-                        {anime.title}
+                        <AnimeTitleText anime={anime} />
                       </p>
                       <p className="mt-0.5 truncate text-xs text-white/60">
                         {anime.studio} · {anime.releaseYear || '2025'}
@@ -1018,7 +1025,7 @@ export function Profile() {
                       onClick={() =>
                         setOpenRowMenuId((prev) => (prev === menuKey ? null : menuKey))
                       }
-                      aria-label={`More actions for ${anime.title}`}
+                      aria-label={`More actions for ${getAnimeTitle(anime)}`}
                       className="flex h-11 w-11 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/12 hover:text-white"
                     >
                       <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
@@ -1048,7 +1055,7 @@ export function Profile() {
                             type="button"
                             onClick={() => {
                               setOpenRowMenuId(null);
-                              toggleFavorite(anime.id, anime.title);
+                              toggleFavorite(anime.id, getAnimeTitle(anime));
                             }}
                             className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
                           >
@@ -1065,7 +1072,7 @@ export function Profile() {
                             type="button"
                             onClick={() => {
                               setOpenRowMenuId(null);
-                              toggleLibrary(anime.id, anime.title);
+                              toggleLibrary(anime.id, getAnimeTitle(anime));
                             }}
                             className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
                           >
@@ -1107,14 +1114,15 @@ export function Profile() {
                   <div className="aspect-square w-full overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={franchise.coverUrl}
-                      alt={franchise.name}
+                      alt={getAnimeTitle(franchise.primaryAnime)}
+                      anime={franchise.primaryAnime}
                       artTheme={franchise.primaryAnime.artTheme}
                       variant="poster"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </div>
                   <p className="mt-2 truncate text-sm font-semibold text-white">
-                    {franchise.name}
+                    {getAnimeTitle(franchise.primaryAnime)}
                   </p>
                   <p className="truncate text-xs tabular-nums text-white/60">
                     {franchise.year} · {franchise.entryCount}{' '}
@@ -1157,14 +1165,15 @@ export function Profile() {
                   <div className="aspect-square w-full overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={movie.posterUrl || movie.heroUrl}
-                      alt={movie.title}
+                      alt={getAnimeTitle(movie)}
+                      anime={movie}
                       artTheme={movie.artTheme}
                       variant="poster"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </div>
                   <p className="mt-2 truncate text-sm font-semibold text-white">
-                    {movie.title}
+                    <AnimeTitleText anime={movie} />
                   </p>
                   <p className="truncate text-xs tabular-nums text-white/60">
                     {movie.releaseYear || '2025'}
@@ -1212,6 +1221,7 @@ export function Profile() {
                   <ArtworkDisplay
                     imageUrl={trailer.thumbnailUrl}
                     alt={trailer.title}
+                    anime={trailer.anime}
                     artTheme={trailer.anime.artTheme}
                     variant="hero"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -1280,7 +1290,11 @@ export function Profile() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <p className="truncate text-[15px] font-semibold text-white">
-                      {item.title}
+                      {catalogMap[item.animeId] ? (
+                        <AnimeTitleText anime={catalogMap[item.animeId]} />
+                      ) : (
+                        item.title
+                      )}
                     </p>
                     <span className="shrink-0 text-xs font-medium tabular-nums text-white/65">
                       {item.minutesLeftLabel}
@@ -1332,6 +1346,7 @@ export function Profile() {
                       <ArtworkDisplay
                         imageUrl={playlist.coverUrl}
                         alt={playlist.title}
+                        anime={playlist.items[0]}
                         artTheme={playlist.items[0]?.artTheme}
                         variant="poster"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -1372,13 +1387,14 @@ export function Profile() {
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
                       alt={anime.title}
+                      anime={anime}
                       artTheme={anime.artTheme}
                       variant="poster"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </div>
                   <p className="mt-2 truncate text-sm font-semibold text-white">
-                    {anime.title}
+                    <AnimeTitleText anime={anime} />
                   </p>
                   <p className="truncate text-xs tabular-nums text-white/60">
                     {anime.averageScore ? `★ ${anime.averageScore}% · ` : ''}
@@ -1410,6 +1426,7 @@ export function Profile() {
                     <ArtworkDisplay
                       imageUrl={item.coverUrl}
                       alt={item.genre}
+                      anime={item.coverAnime}
                       artTheme={item.artTheme}
                       variant="poster"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -1466,13 +1483,14 @@ export function Profile() {
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
                       alt={anime.title}
+                      anime={anime}
                       artTheme={anime.artTheme}
                       variant="poster"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </div>
                   <p className="mt-2 truncate text-sm font-semibold text-white">
-                    {anime.title}
+                    <AnimeTitleText anime={anime} />
                   </p>
                   <p className="truncate text-xs text-white/60">{anime.studio}</p>
                 </Link>
@@ -1906,7 +1924,7 @@ export function Profile() {
               ) : (
                 <div className="flex flex-col items-center gap-4 py-8">
                   <p className="text-sm text-white/75">
-                    Ready to stream {activeTrailer.anime.title}.
+                    Ready to stream {getAnimeTitle(activeTrailer.anime)}.
                   </p>
                   <button
                     type="button"

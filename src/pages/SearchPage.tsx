@@ -27,6 +27,10 @@ import {
   type RecentSearchItem,
 } from '../utils/searchHistory';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import {
+  AnimeTitleText,
+  useAnimeTitleResolver,
+} from '../components/AnimeTitleText';
 
 const KEYBOARD_ROWS = [
   ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
@@ -57,6 +61,7 @@ interface SpeechRecognitionInstanceLike {
 
 export function SearchPage() {
   const navigate = useNavigate();
+  const getAnimeTitle = useAnimeTitleResolver();
   const [searchParams, setSearchParams] = useSearchParams();
   const {
     trendingAnime,
@@ -538,8 +543,9 @@ export function SearchPage() {
                             <div className="relative aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-[10px] bg-[#1C1C1E] ring-1 ring-white/10 sm:w-16">
                               <ArtworkDisplay
                                 imageUrl={posterUrl}
-                                alt={item.title}
+                                alt={getAnimeTitle(catalogMatch || item)}
                                 title={posterUrl ? undefined : item.title}
+                                anime={catalogMatch || item}
                                 artTheme={catalogMatch?.artTheme}
                                 variant="poster"
                                 className="h-full w-full object-cover"
@@ -547,7 +553,7 @@ export function SearchPage() {
                             </div>
                             <div className="min-w-0 flex-1">
                               <p className="line-clamp-2 text-[16px] font-bold leading-snug tracking-tight text-white transition-colors group-hover:text-[#0A84FF] sm:text-[17px]">
-                                {item.title}
+                                <AnimeTitleText anime={catalogMatch || item} />
                               </p>
                               <p className="mt-0.5 truncate text-[13px] font-medium text-[#8E8E93] sm:text-sm">
                                 {metaLine}
@@ -563,7 +569,7 @@ export function SearchPage() {
                                 e.stopPropagation();
                                 setOpenMenuKey(menuOpen ? null : menuKey);
                               }}
-                              aria-label={`${item.title} options`}
+                              aria-label={`${getAnimeTitle(catalogMatch || item)} options`}
                               aria-expanded={menuOpen}
                               className="flex h-11 w-11 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                             >
@@ -589,7 +595,7 @@ export function SearchPage() {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    toggleLibrary(item.id, item.title);
+                                    toggleLibrary(item.id, getAnimeTitle(catalogMatch || item));
                                     setOpenMenuKey(null);
                                   }}
                                   className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/10"
@@ -689,8 +695,9 @@ export function SearchPage() {
                             <div className="relative aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-[10px] bg-[#1C1C1E] ring-1 ring-white/10 sm:w-16">
                               <ArtworkDisplay
                                 imageUrl={item.posterUrl}
-                                alt={item.title}
+                                alt={getAnimeTitle(item)}
                                 title={item.posterUrl ? undefined : item.title}
+                                anime={item}
                                 artTheme={item.artTheme}
                                 variant="poster"
                                 className="h-full w-full object-cover"
@@ -698,7 +705,7 @@ export function SearchPage() {
                             </div>
                             <div className="min-w-0 flex-1">
                               <p className="line-clamp-2 text-[16px] font-bold leading-snug tracking-tight text-white transition-colors group-hover:text-[#0A84FF] sm:text-[17px]">
-                                {item.title}
+                                <AnimeTitleText anime={item} />
                               </p>
                               <p className="mt-0.5 truncate text-[13px] font-medium text-[#8E8E93] sm:text-sm">
                                 {metaLine}
@@ -714,7 +721,7 @@ export function SearchPage() {
                                 e.stopPropagation();
                                 setOpenMenuKey(menuOpen ? null : menuKey);
                               }}
-                              aria-label={`${item.title} options`}
+                              aria-label={`${getAnimeTitle(item)} options`}
                               aria-expanded={menuOpen}
                               className="flex h-11 w-11 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                             >
@@ -745,7 +752,7 @@ export function SearchPage() {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    toggleLibrary(item.id, item.title);
+                                    toggleLibrary(item.id, getAnimeTitle(item));
                                     setOpenMenuKey(null);
                                   }}
                                   className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/10"

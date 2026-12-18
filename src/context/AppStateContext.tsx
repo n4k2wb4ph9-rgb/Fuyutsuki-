@@ -71,6 +71,10 @@ import {
   clearCachedUserStorage,
   hasAuthenticatedSession,
 } from '../utils/authFlow';
+import {
+  cleanOAuthCallbackUrl,
+  readOAuthCallbackParams,
+} from '../utils/oauthCallback';
 
 interface PlayerSession {
   animeId: string;
@@ -145,6 +149,7 @@ interface AppStateContextValue {
   isAuthenticated: boolean;
   isAuthChecking: boolean;
   requestAuth: (redirectTo?: string, onAuthenticated?: () => void) => void;
+  getPendingAuthPath: () => string | null;
   updateDisplayName: (name: string) => void;
   settings: AppSettingsState;
   effectiveTheme: 'dark' | 'light';
@@ -459,6 +464,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
+
+  const getPendingAuthPath = useCallback(() => pendingAuthPathRef.current, []);
 
   const flushPendingAuthIntent = useCallback(() => {
     const targetPath = pendingAuthPathRef.current;
@@ -884,29 +891,32 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
     async function restoreSession() {
       try {
-        const params = new URLSearchParams(window.location.search);
-        const oauthCode = params.get('auth_code');
+        const callback = readOAuthCallbackParams(window.location.search);
+        const oauthCode = callback.authCode;
         let oauthToken: string | null = null;
-        const authError = params.get('auth_error');
+        const authError = callback.authError;
         if (authError) {
           showToast(authError);
-          const clean = new URL(window.location.href);
-          clean.searchParams.delete('auth_error');
-          window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+          window.history.replaceState(
+            {},
+            '',
+            cleanOAuthCallbackUrl(window.location.href)
+          );
         }
-        if (params.has('auth_token') && !oauthCode) {
-          const clean = new URL(window.location.href);
-          clean.searchParams.delete('auth_token');
-          window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+        if (callback.hasAuthToken && !oauthCode) {
+          window.history.replaceState(
+            {},
+            '',
+            cleanOAuthCallbackUrl(window.location.href)
+          );
         }
         if (oauthCode) {
-          const importLists = params.get('import_lists') === '1';
-          const clean = new URL(window.location.href);
-          clean.searchParams.delete('auth_code');
-          clean.searchParams.delete('auth_token');
-          clean.searchParams.delete('provider');
-          clean.searchParams.delete('import_lists');
-          window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+          const importLists = callback.importLists;
+          window.history.replaceState(
+            {},
+            '',
+            cleanOAuthCallbackUrl(window.location.href)
+          );
           const exchange = await exchangeOAuthCode(oauthCode);
           if (!exchange.ok) {
             if (!cancelled) {
@@ -1486,6 +1496,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated,
         isAuthChecking,
         requestAuth,
+        getPendingAuthPath,
         updateDisplayName,
         settings,
         effectiveTheme,

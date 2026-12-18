@@ -273,6 +273,7 @@ export function LibraryListsPage() {
                   <ArtworkDisplay
                     imageUrl={item.coverUrl}
                     alt={item.title}
+                    anime={catalogMap[item.animeIds[0]]}
                     variant="poster"
                     className="h-full w-full object-cover"
                   />

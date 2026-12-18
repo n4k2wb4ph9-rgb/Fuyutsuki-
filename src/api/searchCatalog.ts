@@ -37,7 +37,12 @@ export function searchLocalAnime(
   const matches = new Map<string, { entry: AnimeEntry; rank: number }>();
   for (const entry of entries) {
     if (!entry?.id || !entry.title) continue;
-    const titles = [entry.title, entry.nativeTitle || ''];
+    const titles = [
+      entry.title,
+      entry.englishTitle || '',
+      entry.romajiTitle || '',
+      entry.nativeTitle || '',
+    ];
     const normalizedTitles = titles.map(normalizeSearchText).filter(Boolean);
     const titleMatch = normalizedTitles.some((title) => title.includes(normalizedQuery));
     const titlePrefix = normalizedTitles.some((title) => title.startsWith(normalizedQuery));
@@ -118,6 +123,8 @@ function baseEntry(partial: {
   malId?: number;
   kitsuId?: number;
   title: string;
+  englishTitle?: string;
+  romajiTitle?: string;
   nativeTitle?: string;
   synopsis?: string;
   posterUrl?: string;
@@ -139,6 +146,8 @@ function baseEntry(partial: {
     malId: partial.malId,
     kitsuId: partial.kitsuId,
     title: partial.title,
+    englishTitle: partial.englishTitle,
+    romajiTitle: partial.romajiTitle,
     nativeTitle: partial.nativeTitle,
     genre: genres[0],
     genres,
@@ -233,6 +242,11 @@ async function searchJikan(
           id: alId ? String(alId) : `mal-${malId}`,
           malId,
           title,
+          englishTitle:
+            row.title_english?.trim() ||
+            row.titles?.find((item) => item.type === 'English')?.title ||
+            undefined,
+          romajiTitle: row.title || undefined,
           nativeTitle: row.title_japanese || undefined,
           synopsis: stripHtml(row.synopsis),
           posterUrl:
@@ -315,6 +329,8 @@ async function searchKitsu(
         id: Number.isFinite(kitsuId) && kitsuId > 0 ? `kitsu-${kitsuId}` : `kitsu-${row.id}`,
         kitsuId: Number.isFinite(kitsuId) ? kitsuId : undefined,
         title,
+        englishTitle: titles.en || titles.en_us || undefined,
+        romajiTitle: titles.en_jp || undefined,
         nativeTitle: titles.ja_jp || undefined,
         synopsis: stripHtml(a.synopsis || a.description),
         posterUrl:

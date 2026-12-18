@@ -13,10 +13,15 @@ import {
 import { fetchAnimeById } from '../api/anilist';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import {
+  AnimeTitleText,
+  useAnimeTitleResolver,
+} from '../components/AnimeTitleText';
 import { buildContinueWatchingListItems } from '../utils/continueWatchingData';
 
 export function ContinueWatchingPage() {
   const navigate = useNavigate();
+  const getAnimeTitle = useAnimeTitleResolver();
   const {
     isAuthenticated,
     requestAuth,
@@ -208,12 +213,13 @@ export function ContinueWatchingPage() {
                         row.resumeTime
                       )
                     }
-                    aria-label={`Play ${row.title} ${row.subtitle}`}
+                    aria-label={`Play ${row.anime ? getAnimeTitle(row.anime) : row.title} ${row.subtitle}`}
                     className="group relative my-2 aspect-video w-[104px] shrink-0 overflow-hidden rounded-[10px] bg-[#1C1C1E] ring-1 ring-white/10 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:my-2.5 sm:w-[136px] sm:rounded-xl"
                   >
                     <ArtworkDisplay
                       imageUrl={row.imageUrl}
-                      alt={row.title}
+                      alt={row.anime ? getAnimeTitle(row.anime) : row.title}
+                      anime={row.anime}
                       artTheme={row.artTheme}
                       variant="landscape"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -239,7 +245,7 @@ export function ContinueWatchingPage() {
                       className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                     >
                       <p className="truncate text-[15px] font-semibold leading-snug tracking-tight text-white sm:text-[17px]">
-                        {row.title}
+                        {row.anime ? <AnimeTitleText anime={row.anime} /> : row.title}
                       </p>
                       <p className="mt-0.5 truncate text-[11px] font-bold uppercase tracking-[0.01em] text-[#9A9AA0] tabular-nums sm:text-[12px] sm:tracking-[0.02em]">
                         {row.subtitle}
@@ -252,7 +258,7 @@ export function ContinueWatchingPage() {
                         onClick={() =>
                           setOpenMenuKey((prev) => (prev === row.key ? null : row.key))
                         }
-                        aria-label={`More options for ${row.title}`}
+                        aria-label={`More options for ${row.anime ? getAnimeTitle(row.anime) : row.title}`}
                         aria-expanded={isMenuOpen}
                         className="-mr-1 flex h-10 w-8 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/10 hover:text-white active:scale-95 sm:mr-0 sm:h-11 sm:w-11"
                       >
@@ -303,7 +309,7 @@ export function ContinueWatchingPage() {
                               type="button"
                               onClick={() => {
                                 setOpenMenuKey(null);
-                                toggleLibrary(row.animeId, row.title);
+                                toggleLibrary(row.animeId, row.anime ? getAnimeTitle(row.anime) : row.title);
                               }}
                               className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
                             >

@@ -4,9 +4,14 @@ import { motion } from 'framer-motion';
 import { ChevronLeft, ArrowUpRight } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import {
+  AnimeTitleText,
+  useAnimeTitleResolver,
+} from '../components/AnimeTitleText';
 import type { AnimeEntry } from '../data/mockData';
 
 export function CategoryListPage() {
+  const getAnimeTitle = useAnimeTitleResolver();
   const [searchParams] = useSearchParams();
   const type = searchParams.get('type') || 'top10';
   const title = searchParams.get('title') || 'Top 10';
@@ -74,7 +79,7 @@ export function CategoryListPage() {
                 <Link
                   to={`/anime/${item.id}`}
                   state={{ anime: item }}
-                  aria-label={`#${rank} ${item.title}`}
+                  aria-label={`#${rank} ${getAnimeTitle(item)}`}
                   className="flex items-center gap-4 sm:gap-6"
                 >
                   {/* Rank Number (for top10) or Thumbnail */}
@@ -88,6 +93,7 @@ export function CategoryListPage() {
                       <ArtworkDisplay
                         imageUrl={item.posterUrl}
                         alt={item.title}
+                        anime={item}
                         artTheme={item.artTheme}
                         variant="poster"
                         className="h-full w-full object-cover"
@@ -98,7 +104,7 @@ export function CategoryListPage() {
                   {/* Title & Subtitle */}
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-base font-bold tracking-tight text-white transition-colors group-hover:text-[#0A84FF] sm:text-lg">
-                      {item.title}
+                      <AnimeTitleText anime={item} />
                     </p>
                     <p className="mt-0.5 text-xs font-semibold text-white/55 sm:text-sm">
                       {subtitleText}

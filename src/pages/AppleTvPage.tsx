@@ -4,6 +4,8 @@ import { motion } from 'framer-motion';
 import { Play, Tv } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { AnimeTitleText } from '../components/AnimeTitleText';
+import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { HeroTitle } from '../components/HeroTitle';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
@@ -64,6 +66,9 @@ export function AppleTvPage() {
     featured?.bannerImage ||
     featured?.heroUrl ||
     featured?.posterUrl;
+  const featuredDisplayTitle = featured
+    ? getAnimeDisplayTitle(featured, settings.titleLanguage)
+    : '';
 
   return (
     <div className="relative isolate min-h-screen pb-16 text-white">
@@ -97,7 +102,8 @@ export function AppleTvPage() {
                 featured.heroUrl ||
                 featured.posterUrl
               }
-              alt={featured.title}
+              alt={featuredDisplayTitle}
+              anime={featured}
               artTheme={featured.artTheme}
               variant="hero"
               className="absolute inset-0"
@@ -109,7 +115,7 @@ export function AppleTvPage() {
                 Featured TV Series
               </p>
               <HeroTitle
-                title={featured.title}
+                title={featuredDisplayTitle}
                 logoUrl={featuredLogoUrl}
                 loading={!aioFeaturedResolved}
                 align="left"
@@ -187,12 +193,13 @@ export function AppleTvPage() {
                         imageUrl={item.posterUrl}
                         alt={item.title}
                         title={item.posterUrl ? undefined : item.title}
+                        anime={item}
                         artTheme={item.artTheme}
                         variant="poster"
                       />
                     </div>
                     <p className="mt-2 truncate text-sm font-bold tracking-tight text-gray-900 dark:text-white">
-                      {item.title}
+                      <AnimeTitleText anime={item} />
                     </p>
                     <p className="truncate text-xs text-gray-600 dark:text-gray-400">
                       {item.categoryLabel}

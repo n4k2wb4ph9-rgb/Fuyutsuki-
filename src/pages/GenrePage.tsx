@@ -6,6 +6,8 @@ import { useAppState } from '../context/AppStateContext';
 import { fetchGenreCategoryShowcase } from '../api/anilist';
 import { fetchAioMeta } from '../api/aioMeta';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { AnimeTitleText } from '../components/AnimeTitleText';
+import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { HeroTitle } from '../components/HeroTitle';
 import {
   buildGenrePageSections,
@@ -42,6 +44,8 @@ const cardVariants = {
 };
 
 function FeaturedGenreCard({ anime }: { anime: AnimeEntry }) {
+  const { settings } = useAppState();
+  const displayTitle = getAnimeDisplayTitle(anime, settings.titleLanguage);
   const [logoUrl, setLogoUrl] = useState<string | null>(anime.logoUrl || null);
   const [logoFailed, setLogoFailed] = useState(false);
 
@@ -72,7 +76,7 @@ function FeaturedGenreCard({ anime }: { anime: AnimeEntry }) {
   }, [anime.id, anime.title, anime.mediaFormat, anime.posterUrl, anime.logoUrl]);
 
   const metaLine = formatFeaturedCardMeta(anime);
-  const synopsis = anime.synopsis?.trim() || `${anime.title} is trending now.`;
+  const synopsis = anime.synopsis?.trim() || `${displayTitle} is trending now.`;
   const isMovie = anime.mediaFormat === 'MOVIE';
 
   return (
@@ -83,12 +87,13 @@ function FeaturedGenreCard({ anime }: { anime: AnimeEntry }) {
       <Link
         to={`/anime/${anime.id}`}
         state={{ anime }}
-        aria-label={`${anime.title} — ${metaLine}`}
+        aria-label={`${displayTitle} — ${metaLine}`}
         className="group relative block aspect-[3/4] w-full overflow-hidden rounded-[22px] border border-white/12 bg-zinc-900 shadow-[0_20px_48px_rgba(0,0,0,0.7)] transition-transform duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:rounded-[26px]"
       >
         <ArtworkDisplay
           imageUrl={anime.posterUrl || anime.heroUrl || anime.bannerImage}
-          alt={anime.title}
+          alt={displayTitle}
+          anime={anime}
           artTheme={anime.artTheme}
           variant="poster"
           className="h-full w-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.03]"
@@ -104,7 +109,7 @@ function FeaturedGenreCard({ anime }: { anime: AnimeEntry }) {
           {/* Transparent Logo / Typographic Title */}
           <div className="w-full">
             <HeroTitle
-              title={anime.title}
+              title={displayTitle}
               logoUrl={!logoFailed ? logoUrl : null}
               align="left"
               maxHeightClassName="max-h-[54px] sm:max-h-[64px]"
@@ -138,7 +143,7 @@ export function GenrePage() {
   const { genreName, genre } = useParams<{ genreName?: string; genre?: string }>();
   const rawGenreParam = genreName ?? genre;
   const navigate = useNavigate();
-  const { trendingAnime, catalogMap, registerEntries } = useAppState();
+  const { trendingAnime, catalogMap, registerEntries, settings } = useAppState();
   const catalogMapRef = useRef(catalogMap);
   catalogMapRef.current = catalogMap;
 
@@ -264,6 +269,7 @@ export function GenrePage() {
               sections.heroItem?.posterUrl
             }
             alt={genreCategory.name}
+            anime={sections.heroItem ?? undefined}
             artTheme={sections.heroItem?.artTheme}
             variant="hero"
             className="h-full w-full object-cover object-center"
@@ -376,13 +382,14 @@ export function GenrePage() {
                     <Link
                       to={`/anime/${item.id}`}
                       state={{ anime: item }}
-                      aria-label={`#${rank} ${item.title} — ${genreTag}`}
+                      aria-label={`#${rank} ${getAnimeDisplayTitle(item, settings.titleLanguage)} — ${genreTag}`}
                       className="group block transition-transform duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                     >
                       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 shadow-xl transition-colors duration-200 group-hover:border-white/25">
                         <ArtworkDisplay
                           imageUrl={item.posterUrl}
                           alt={item.title}
+                          anime={item}
                           artTheme={item.artTheme}
                           variant="poster"
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
@@ -406,7 +413,7 @@ export function GenrePage() {
                           className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/90 via-black/50 to-transparent"
                         />
                         <p className="absolute right-2.5 bottom-2.5 left-2.5 z-10 truncate text-center text-[12px] font-bold tracking-tight text-white drop-shadow">
-                          {item.title}
+                          <AnimeTitleText anime={item} />
                         </p>
                       </div>
 
@@ -466,20 +473,21 @@ export function GenrePage() {
                   <Link
                     to={`/anime/${item.id}`}
                     state={{ anime: item }}
-                    aria-label={item.title}
+                    aria-label={getAnimeDisplayTitle(item, settings.titleLanguage)}
                     className="group block transition-transform duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                   >
                     <div className="aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 shadow-lg transition-colors duration-200 group-hover:border-white/25">
                       <ArtworkDisplay
                         imageUrl={item.posterUrl}
                         alt={item.title}
+                        anime={item}
                         artTheme={item.artTheme}
                         variant="poster"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
                     </div>
                     <p className="mt-2 truncate text-[13px] font-bold tracking-tight text-white group-hover:text-[#0A84FF] sm:text-sm">
-                      {item.title}
+                      <AnimeTitleText anime={item} />
                     </p>
                     <p className="truncate text-xs text-gray-400">
                       {formatStandardCardMeta(item)}
@@ -535,20 +543,21 @@ export function GenrePage() {
                   <Link
                     to={`/anime/${item.id}`}
                     state={{ anime: item }}
-                    aria-label={item.title}
+                    aria-label={getAnimeDisplayTitle(item, settings.titleLanguage)}
                     className="group block transition-transform duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                   >
                     <div className="aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 shadow-lg transition-colors duration-200 group-hover:border-white/25">
                       <ArtworkDisplay
                         imageUrl={item.posterUrl}
                         alt={item.title}
+                        anime={item}
                         artTheme={item.artTheme}
                         variant="poster"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
                     </div>
                     <p className="mt-2 truncate text-[13px] font-bold tracking-tight text-white group-hover:text-[#0A84FF] sm:text-sm">
-                      {item.title}
+                      <AnimeTitleText anime={item} />
                     </p>
                     <p className="truncate text-xs text-gray-400">
                       {formatStandardCardMeta(item)}

@@ -60,6 +60,7 @@ export function BrowsePage() {
       return {
         ...category,
         imageUrl,
+        anime: match,
         artTheme: match?.artTheme,
       };
     });
@@ -143,6 +144,7 @@ export function BrowsePage() {
                     <ArtworkDisplay
                       imageUrl={card.imageUrl}
                       alt={card.name}
+                      anime={card.anime}
                       artTheme={card.artTheme}
                       variant="poster"
                       className="absolute inset-0 h-full w-full object-cover opacity-90 transition-transform duration-500 ease-out group-hover:scale-105"

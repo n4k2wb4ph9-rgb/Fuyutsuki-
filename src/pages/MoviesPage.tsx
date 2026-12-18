@@ -6,6 +6,8 @@ import { type AnimeEntry } from '../data/mockData';
 import { fetchAnimeMovies } from '../api/anilist';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { AnimeTitleText } from '../components/AnimeTitleText';
+import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { HeroTitle } from '../components/HeroTitle';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
@@ -104,7 +106,9 @@ export function MoviesPage() {
     spotlight?.bannerImage ||
     spotlight?.heroUrl ||
     spotlight?.posterUrl;
-
+  const spotlightDisplayTitle = spotlight
+    ? getAnimeDisplayTitle(spotlight, settings.titleLanguage)
+    : '';
 
   return (
     <div className="relative isolate min-h-screen pb-16 text-white">
@@ -162,7 +166,8 @@ export function MoviesPage() {
                 spotlight.heroUrl ||
                 spotlight.posterUrl
               }
-              alt={spotlight.title}
+              alt={spotlightDisplayTitle}
+              anime={spotlight}
               artTheme={spotlight.artTheme}
               variant="hero"
               className="absolute inset-0"
@@ -174,7 +179,7 @@ export function MoviesPage() {
                 Featured Film
               </span>
               <HeroTitle
-                title={spotlight.title}
+                title={spotlightDisplayTitle}
                 logoUrl={spotlightLogoUrl}
                 loading={!aioSpotlightResolved}
                 align="left"
@@ -200,11 +205,11 @@ export function MoviesPage() {
                   type="button"
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
-                  onClick={() => toggleLibrary(spotlight.id, spotlight.title)}
+                  onClick={() => toggleLibrary(spotlight.id, spotlightDisplayTitle)}
                   aria-label={
                     isInLibrary(spotlight.id)
-                      ? `Remove ${spotlight.title} from Library`
-                      : `Add ${spotlight.title} to Library`
+                      ? `Remove ${spotlightDisplayTitle} from Library`
+                      : `Add ${spotlightDisplayTitle} to Library`
                   }
                   className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-white"
                 >
@@ -263,12 +268,13 @@ export function MoviesPage() {
                         imageUrl={item.posterUrl}
                         alt={item.title}
                         title={item.posterUrl ? undefined : item.title}
+                        anime={item}
                         artTheme={item.artTheme}
                         variant="poster"
                       />
                     </div>
                     <p className="mt-2 truncate text-sm font-bold tracking-tight text-gray-900 dark:text-white">
-                      {item.title}
+                      <AnimeTitleText anime={item} />
                     </p>
                     <p className="truncate text-xs text-gray-600 dark:text-gray-400">
                       {item.genre} · {item.releaseYear}

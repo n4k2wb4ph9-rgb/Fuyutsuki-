@@ -14,6 +14,7 @@ import {
 import { useAppState } from '../context/AppStateContext';
 import { pickRandomCatalogId } from '../utils/catalog';
 import { ArtworkDisplay } from './ArtworkDisplay';
+import { AnimeTitleText } from './AnimeTitleText';
 
 const MENU_PRIMARY_CATEGORIES = [
   { to: '/', label: 'Home' },
@@ -294,6 +295,7 @@ export function AppSidebar() {
                                     <ArtworkDisplay
                                       imageUrl={item.posterUrl}
                                       alt={item.title}
+                                      anime={item}
                                       artTheme={item.artTheme}
                                       variant="poster"
                                       className="h-full w-full object-cover"
@@ -301,7 +303,7 @@ export function AppSidebar() {
                                   </div>
                                   <div className="min-w-0 flex-1">
                                     <p className="truncate text-xs font-semibold text-white">
-                                      {item.title}
+                                      <AnimeTitleText anime={item} />
                                     </p>
                                     <p className="truncate text-[11px] text-[#8E8E93]">
                                       {item.genre} · {item.studio}

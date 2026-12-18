@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { useAnimeTitleResolver } from '../components/AnimeTitleText';
 import {
   LibraryPlayShuffleBar,
   LibrarySubHeader,
@@ -29,6 +30,7 @@ import {
 
 export function LibraryEpisodesPage() {
   const navigate = useNavigate();
+  const getAnimeTitle = useAnimeTitleResolver();
   const [searchParams, setSearchParams] = useSearchParams();
   const downloadedOnly = searchParams.get('downloaded') === '1';
 
@@ -111,17 +113,28 @@ export function LibraryEpisodesPage() {
     [episodes, groupBy]
   );
 
+  const getEpisodeDisplayTitle = (episode: LibraryEpisodeItem): string => {
+    const anime = catalogMap[episode.animeId];
+    if (!anime) return episode.title;
+    if (episode.title === episode.animeTitle) return getAnimeTitle(anime);
+    const generatedEpisodePrefix = `${episode.animeTitle} · Episode `;
+    if (episode.title.startsWith(generatedEpisodePrefix)) {
+      return `${getAnimeTitle(anime)}${episode.title.slice(episode.animeTitle.length)}`;
+    }
+    return episode.title;
+  };
+
   const handlePlay = () => {
     const first = groups[0]?.items[0];
     if (!first) return;
-    showToast(`Playing ${first.title}`);
+    showToast(`Playing ${getEpisodeDisplayTitle(first)}`);
     openPlayer(first.animeId, first.season, first.episodeNumber);
   };
 
   const handleShuffle = () => {
     const picked = pickRandomItem(episodes);
     if (!picked) return;
-    showToast(`Shuffling ${picked.title}`);
+    showToast(`Shuffling ${getEpisodeDisplayTitle(picked)}`);
     openPlayer(picked.animeId, picked.season, picked.episodeNumber);
   };
 
@@ -133,8 +146,8 @@ export function LibraryEpisodesPage() {
     const isNowSaved = next.includes(targetId);
     showToast(
       isNowSaved
-        ? `Downloaded "${ep.title}"`
-        : `Removed download for "${ep.title}"`
+        ? `Downloaded "${getEpisodeDisplayTitle(ep)}"`
+        : `Removed download for "${getEpisodeDisplayTitle(ep)}"`
     );
   };
 
@@ -296,7 +309,8 @@ export function LibraryEpisodesPage() {
                             <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#1C1C1E] ring-1 ring-white/10">
                               <ArtworkDisplay
                                 imageUrl={ep.coverUrl}
-                                alt={ep.title}
+                                alt={getEpisodeDisplayTitle(ep)}
+                                anime={catalogMap[ep.animeId]}
                                 artTheme={ep.artTheme}
                                 variant="poster"
                                 className="h-full w-full object-cover"
@@ -304,7 +318,7 @@ export function LibraryEpisodesPage() {
                             </div>
                             <div className="min-w-0 flex-1">
                               <p className="truncate text-[16px] font-medium tracking-tight text-white">
-                                {ep.title}
+                                {getEpisodeDisplayTitle(ep)}
                               </p>
                               <p className="truncate text-[13px] text-gray-400">
                                 {ep.studio}
@@ -321,7 +335,7 @@ export function LibraryEpisodesPage() {
                                   prev === ep.id ? null : ep.id
                                 )
                               }
-                              aria-label={`More actions for ${ep.title}`}
+                              aria-label={`More actions for ${getEpisodeDisplayTitle(ep)}`}
                               aria-expanded={menuOpen}
                               className="flex h-10 w-10 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white"
                             >

@@ -6,6 +6,10 @@ import { fetchAiringSchedule, type AiringScheduleEntry } from '../api/anilist';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import {
+  AnimeTitleText,
+  useAnimeTitleResolver,
+} from '../components/AnimeTitleText';
+import {
   formatScheduleClock,
   formatScheduleCountdown,
   getScheduleDayKey,
@@ -13,6 +17,7 @@ import {
 
 export function SchedulePage() {
   const { registerEntries } = useAppState();
+  const getAnimeTitle = useAnimeTitleResolver();
   const [entries, setEntries] = useState<AiringScheduleEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -60,7 +65,13 @@ export function SchedulePage() {
     for (const entry of entries) {
       const countdown = formatScheduleCountdown(entry.airingAt, nowSec);
       if (hideAired && countdown.isAired) continue;
-      if (q && !entry.media.title.toLowerCase().includes(q)) continue;
+      const titles = [
+        getAnimeTitle(entry.media),
+        entry.media.englishTitle,
+        entry.media.romajiTitle,
+        entry.media.nativeTitle,
+      ];
+      if (q && !titles.some((title) => title?.toLowerCase().includes(q))) continue;
 
       const dayKey = getScheduleDayKey(entry.airingAt, nowMs);
       const list = map.get(dayKey) ?? [];
@@ -69,7 +80,7 @@ export function SchedulePage() {
     }
 
     return map;
-  }, [entries, hideAired, searchQuery, nowSec, nowMs]);
+  }, [entries, getAnimeTitle, hideAired, searchQuery, nowSec, nowMs]);
 
   const orderedDays = useMemo(() => {
     const keys = Array.from(groupedByDay.keys());
@@ -217,8 +228,9 @@ export function SchedulePage() {
                     >
                       <ArtworkDisplay
                         imageUrl={item.media.posterUrl}
-                        alt={item.media.title}
-                        title={item.media.posterUrl ? undefined : item.media.title}
+                        alt={getAnimeTitle(item.media)}
+                        title={item.media.posterUrl ? undefined : getAnimeTitle(item.media)}
+                        anime={item.media}
                         artTheme={item.media.artTheme}
                         variant="poster"
                       />
@@ -233,7 +245,7 @@ export function SchedulePage() {
                       </span>
                     </div>
                     <p className="mt-2 truncate text-sm font-bold tracking-tight">
-                      {item.media.title}
+                      <AnimeTitleText anime={item.media} />
                     </p>
                     <p className="truncate text-xs tabular-nums text-gray-400">
                       {clock} · Ep {item.episode}

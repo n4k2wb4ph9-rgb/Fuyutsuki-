@@ -52,9 +52,12 @@ export interface TrailerItem {
 export interface RelatedAnimePreview {
   id: string;
   title: string;
+  englishTitle?: string;
+  romajiTitle?: string;
   nativeTitle?: string;
   posterUrl?: string;
   bannerImage?: string;
+  artTheme?: ArtTheme;
   genre?: string;
   relationType?: string;
   format?: string;
@@ -68,6 +71,17 @@ export interface ExternalLinkItem {
   url: string;
 }
 
+export interface AnimeArtworkVariantSet {
+  poster?: string;
+  landscape?: string;
+}
+
+export interface AnimeArtworkVariants {
+  international?: AnimeArtworkVariantSet;
+  japanese?: AnimeArtworkVariantSet;
+  textless?: AnimeArtworkVariantSet;
+}
+
 export interface AnimeEntry {
   id: string;
   /** MyAnimeList ID (for AniSkip, etc.) */
@@ -76,6 +90,8 @@ export interface AnimeEntry {
   kitsuId?: number;
   tmdbId?: number;
   title: string;
+  englishTitle?: string;
+  romajiTitle?: string;
   subtitle?: string;
   nativeTitle?: string;
   logoTitle?: string;
@@ -101,6 +117,8 @@ export interface AnimeEntry {
   badges: string[];
   synopsis: string;
   posterUrl?: string;
+  /** Optional localized or textless artwork supplied by metadata providers. */
+  artworkVariants?: AnimeArtworkVariants;
   bannerImage?: string;
   heroUrl?: string;
   heroImageUrl?: string;
