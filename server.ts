@@ -904,7 +904,7 @@ async function createServer() {
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6_000);
+    const timeout = setTimeout(() => controller.abort(), 12_000);
     res.on('close', () => {
       if (!res.writableEnded) controller.abort();
     });
@@ -912,11 +912,26 @@ async function createServer() {
     try {
       const upstreamUrl = new URL(`https://anikura.club/api/v1${endpoint.path}`);
       upstreamUrl.search = params.toString();
-      const upstream = await fetch(upstreamUrl, {
+      const upstreamHeaders: Record<string, string> = {
+        Accept: 'application/json',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        Referer: 'https://anikura.club/',
+        'Accept-Language': 'en-US,en;q=0.9',
+      };
+      let upstream = await fetch(upstreamUrl, {
         method: 'GET',
-        headers: { Accept: 'application/json' },
+        headers: upstreamHeaders,
         signal: controller.signal,
       });
+      if (!upstream.ok && [403, 429, 500, 502, 503].includes(upstream.status)) {
+        await new Promise((r) => setTimeout(r, 400));
+        upstream = await fetch(upstreamUrl, {
+          method: 'GET',
+          headers: upstreamHeaders,
+          signal: controller.signal,
+        });
+      }
       const payload = await upstream.json() as unknown;
       const envelope = payload && typeof payload === 'object' && !Array.isArray(payload)
         ? payload as { ok?: unknown; data?: unknown; error?: unknown }

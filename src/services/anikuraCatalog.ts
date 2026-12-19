@@ -4,12 +4,12 @@ import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 const API_PREFIX = '/api/metadata/anikura';
 const KITSU_EDGE = 'https://kitsu.io/api/edge';
 const ANILIST_GRAPHQL = 'https://graphql.anilist.co';
-const REQUEST_TIMEOUT_MS = 6_000;
+const REQUEST_TIMEOUT_MS = 12_000;
 const CATALOG_TTL_MS = 10 * 60 * 1_000;
 const FEED_TTL_MS = 5 * 60 * 1_000;
 const COMMENTS_TTL_MS = 4 * 60 * 1_000;
 const KITSU_MAPPING_STORAGE_KEY = 'anikura.kitsu-mappings.v1';
-const RESPONSE_CACHE_STORAGE_PREFIX = 'anikura.response-cache.v4:';
+const RESPONSE_CACHE_STORAGE_PREFIX = 'anikura.response-cache.v5:';
 const MAX_PERSISTED_RESPONSE_CACHE_ENTRIES = 100;
 const MAX_PERSISTED_RESPONSE_CACHE_CHARS = 300_000;
 
@@ -530,23 +530,45 @@ function withRequestTimeout(parentSignal?: AbortSignal): { signal: AbortSignal; 
   };
 }
 
+async function parseAnikuraEnvelope(response: Response, path: string): Promise<unknown> {
+  const payload = await response.json() as unknown;
+  const envelope = asRecord(payload);
+  if (!response.ok || envelope?.ok !== true) {
+    const message = nonEmptyString(envelope?.error) || `Anikura ${path} request failed.`;
+    throw new Error(message);
+  }
+  return envelope.data;
+}
+
 async function fetchAnikuraData(path: string, params: URLSearchParams, signal?: AbortSignal): Promise<unknown> {
   const query = params.toString();
-  const url = `${API_PREFIX}/${path}${query ? `?${query}` : ''}`;
+  const proxyUrl = `${API_PREFIX}/${path}${query ? `?${query}` : ''}`;
+  const directUrl = `https://anikura.club/api/v1/${path}${query ? `?${query}` : ''}`;
   const timeout = withRequestTimeout(signal);
   try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: timeout.signal,
-    });
-    const payload = await response.json() as unknown;
-    const envelope = asRecord(payload);
-    if (!response.ok || envelope?.ok !== true) {
-      const message = nonEmptyString(envelope?.error) || `Anikura ${path} request failed.`;
-      throw new Error(message);
+    try {
+      const response = await fetch(proxyUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: timeout.signal,
+      });
+      return await parseAnikuraEnvelope(response, path);
+    } catch (proxyError) {
+      if (typeof console !== 'undefined') {
+        console.warn('[Anikura] proxy failed, trying direct API', proxyError);
+      }
+      const response = await fetch(directUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: timeout.signal,
+        mode: 'cors',
+      });
+      const data = await parseAnikuraEnvelope(response, path);
+      if (typeof console !== 'undefined') {
+        console.log('[Anikura] direct API ok', path, query);
+      }
+      return data;
     }
-    return envelope.data;
   } finally {
     timeout.dispose();
   }

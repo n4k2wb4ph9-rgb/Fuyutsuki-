@@ -220,7 +220,7 @@ test('Anikura response caches survive a page-level memory reset in localStorage 
     assert.equal(requestCount, 1);
     assert.equal(first[0]?.title, 'Erased');
     assert.ok(
-      [...values.keys()].some((key) => key.startsWith('anikura.response-cache.v4:discovery:')),
+      [...values.keys()].some((key) => key.startsWith('anikura.response-cache.v5:discovery:')),
       'normalized feed response should be persisted'
     );
 
