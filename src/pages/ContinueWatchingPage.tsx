@@ -202,7 +202,7 @@ export function ContinueWatchingPage() {
                   }}
                   className="flex items-center gap-3 sm:gap-4"
                 >
-                  {/* 16:9 Rounded Landscape Thumbnail */}
+                  {/* Anikura poster thumbnail in the shared 2:3 card format */}
                   <button
                     type="button"
                     onClick={() =>
@@ -214,14 +214,14 @@ export function ContinueWatchingPage() {
                       )
                     }
                     aria-label={`Play ${row.anime ? getAnimeTitle(row.anime) : row.title} ${row.subtitle}`}
-                    className="group relative my-2 aspect-video w-[104px] shrink-0 overflow-hidden rounded-[10px] bg-[#1C1C1E] ring-1 ring-white/10 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:my-2.5 sm:w-[136px] sm:rounded-xl"
+                    className="group relative my-2 aspect-[2/3] w-[74px] shrink-0 overflow-hidden rounded-[10px] bg-[#1C1C1E] ring-1 ring-white/10 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:my-2.5 sm:w-[92px] sm:rounded-xl"
                   >
                     <ArtworkDisplay
                       imageUrl={row.imageUrl}
                       alt={row.anime ? getAnimeTitle(row.anime) : row.title}
                       anime={row.anime}
                       artTheme={row.artTheme}
-                      variant="landscape"
+                      variant="poster"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </button>

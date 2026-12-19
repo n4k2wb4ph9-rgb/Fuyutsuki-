@@ -89,6 +89,15 @@ export interface AnimeEntry {
   anilistId?: number;
   kitsuId?: number;
   tmdbId?: number;
+  anikuraId?: number | string;
+  /** Primary poster returned by Anikura; retained separately for strict artwork precedence. */
+  anikuraPoster?: string;
+  /** Primary wide banner returned by Anikura; never reused as a poster fallback. */
+  anikuraBanner?: string;
+  /** True when season episode names/numbers came from Anikura and should beat generic feeds. */
+  anikuraEpisodes?: boolean;
+  anikuraTitle?: string;
+  anikuraSynopsis?: string;
   title: string;
   englishTitle?: string;
   romajiTitle?: string;

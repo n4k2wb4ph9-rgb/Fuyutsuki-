@@ -350,6 +350,7 @@ export function mapAniListMediaToAnimeEntry(
   return {
     id: String(media.id),
     malId: media.idMal && media.idMal > 0 ? media.idMal : undefined,
+    anilistId: media.id,
     title,
     englishTitle: media.title.english || undefined,
     romajiTitle: media.title.romaji || undefined,

@@ -118,11 +118,12 @@ export function HomeContinueWatchingCarousel() {
             catalogAnime?.episodeDurationMinutes ?? 24
           ),
           imageUrl:
+            catalogAnime?.anikuraPoster ||
+            catalogAnime?.posterUrl ||
+            rec.posterUrl ||
             catalogAnime?.heroUrl ||
             catalogAnime?.bannerImage ||
-            catalogAnime?.posterUrl ||
-            rec.heroUrl ||
-            rec.posterUrl,
+            rec.heroUrl,
           artTheme: catalogAnime?.artTheme ?? {
             from: '#111827',
             via: '#1f2937',
@@ -225,9 +226,9 @@ export function HomeContinueWatchingCarousel() {
           return (
             <div
               key={card.key}
-              className="relative w-[262px] shrink-0 sm:w-[304px]"
+              className="relative w-[140px] shrink-0 sm:w-[168px]"
             >
-              <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E]">
+              <div className="relative aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E]">
                 <button
                   type="button"
                   onClick={() =>
@@ -246,7 +247,7 @@ export function HomeContinueWatchingCarousel() {
                     alt={card.catalogAnime ? getAnimeTitle(card.catalogAnime) : card.title}
                     anime={card.catalogAnime}
                     artTheme={card.artTheme}
-                    variant="landscape"
+                    variant="poster"
                     className="transition-transform duration-300 group-hover:scale-[1.03]"
                   />
                   <div

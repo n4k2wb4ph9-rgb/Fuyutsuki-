@@ -822,6 +822,134 @@ async function createServer() {
 
 
 
+  app.get('/api/metadata/anikura/:resource', async (req: Request, res: Response) => {
+    const resource = parseBoundedText(req.params.resource, 20)?.toLowerCase();
+    const endpointByResource: Record<string, { path: string; cacheSeconds: number }> = {
+      catalog: { path: '/catalog', cacheSeconds: 600 },
+      search: { path: '/search', cacheSeconds: 300 },
+      top: { path: '/top', cacheSeconds: 300 },
+      trending: { path: '/trending', cacheSeconds: 300 },
+      schedule: { path: '/schedule', cacheSeconds: 300 },
+      comments: { path: '/comments', cacheSeconds: 240 },
+    };
+    const endpoint = resource ? endpointByResource[resource] : undefined;
+    if (!endpoint) {
+      res.status(404).json({ ok: false, error: 'Unknown Anikura metadata endpoint.' });
+      return;
+    }
+
+    const params = new URLSearchParams();
+    const readId = (name: string, allowLabel = false): string | undefined => {
+      const raw = parseBoundedText(req.query[name], 80);
+      if (!raw) return undefined;
+      return allowLabel ? (/^[a-zA-Z0-9_-]+$/.test(raw) ? raw : undefined) : (parsePositiveInt(raw) ? raw : undefined);
+    };
+
+    if (resource === 'catalog') {
+      for (const name of ['mal', 'anilist', 'tmdb']) {
+        const value = readId(name);
+        if (value) params.set(name, value);
+      }
+      const anikuraId = readId('id', true);
+      if (anikuraId) params.set('id', anikuraId);
+      if (params.size === 0) {
+        res.status(400).json({ ok: false, error: 'Provide a MAL, AniList, TMDB, or Anikura ID.' });
+        return;
+      }
+    } else if (resource === 'search') {
+      const query = parseBoundedText(req.query.q, 200);
+      if (!query) {
+        res.status(400).json({ ok: false, error: 'Provide a search query.' });
+        return;
+      }
+      params.set('q', query);
+      const light = parseBoundedText(req.query.light, 5)?.toLowerCase();
+      if (light === 'true' || light === 'false') params.set('light', light);
+    } else if (resource === 'top') {
+      const filter = parseBoundedText(req.query.filter, 20)?.toLowerCase();
+      if (filter !== 'airing' && filter !== 'popular') {
+        res.status(400).json({ ok: false, error: 'Top filter must be airing or popular.' });
+        return;
+      }
+      const page = parsePositiveInt(req.query.page) || 1;
+      const limit = Math.min(50, parsePositiveInt(req.query.limit) || 24);
+      params.set('filter', filter);
+      params.set('page', String(page));
+      params.set('limit', String(limit));
+    } else if (resource === 'trending') {
+      const windowName = parseBoundedText(req.query.window, 20) || '24h';
+      if (!/^[a-zA-Z0-9_-]+$/.test(windowName)) {
+        res.status(400).json({ ok: false, error: 'Invalid trending window.' });
+        return;
+      }
+      const limit = Math.min(50, parsePositiveInt(req.query.limit) || 10);
+      params.set('window', windowName);
+      params.set('limit', String(limit));
+    } else if (resource === 'schedule') {
+      const date = parseBoundedText(req.query.date, 10);
+      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        res.status(400).json({ ok: false, error: 'Schedule date must use YYYY-MM-DD.' });
+        return;
+      }
+      params.set('date', date);
+    } else if (resource === 'comments') {
+      const mal = readId('mal');
+      const episode = readId('episode');
+      if (!mal || !episode) {
+        res.status(400).json({ ok: false, error: 'A MAL ID and episode number are required.' });
+        return;
+      }
+      params.set('mal', mal);
+      params.set('episode', episode);
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6_000);
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+      const upstreamUrl = new URL(`https://anikura.club/api/v1${endpoint.path}`);
+      upstreamUrl.search = params.toString();
+      const upstream = await fetch(upstreamUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      const payload = await upstream.json() as unknown;
+      const envelope = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as { ok?: unknown; data?: unknown; error?: unknown }
+        : null;
+
+      if (!upstream.ok || envelope?.ok !== true) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(502).json({
+          ok: false,
+          error: typeof envelope?.error === 'string' && envelope.error.trim()
+            ? envelope.error.slice(0, 300)
+            : 'Anikura metadata is temporarily unavailable.',
+        });
+        return;
+      }
+
+      res.setHeader('Cache-Control', `public, max-age=${endpoint.cacheSeconds}, stale-while-revalidate=60`);
+      res.json({ ok: true, data: envelope.data });
+    } catch {
+      if (!res.headersSent && !res.writableEnded) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(controller.signal.aborted ? 504 : 502).json({
+          ok: false,
+          error: controller.signal.aborted
+            ? 'Anikura metadata request timed out.'
+            : 'Anikura metadata is temporarily unavailable.',
+        });
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
+
   app.get('/api/meta/:id', async (req: Request, res: Response) => {
     const rawId = parseBoundedText(req.params.id, 120);
     if (!rawId) {

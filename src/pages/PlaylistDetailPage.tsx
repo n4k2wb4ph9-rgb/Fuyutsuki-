@@ -780,7 +780,7 @@ export function PlaylistDetailPage() {
                   state={{ anime }}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
                       alt={anime.title}
@@ -826,15 +826,15 @@ export function PlaylistDetailPage() {
                     });
                   }
                 }}
-                className="group w-[290px] shrink-0 text-left sm:w-[332px]"
+                className="group w-[150px] shrink-0 text-left sm:w-[178px]"
               >
-                <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/15">
+                <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/15">
                   <ArtworkDisplay
-                    imageUrl={trailer.thumbnailUrl}
+                    imageUrl={trailer.anime.anikuraPoster || trailer.anime.posterUrl}
                     alt={trailer.title}
                     anime={trailer.anime}
                     artTheme={trailer.anime.artTheme}
-                    variant="hero"
+                    variant="poster"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                   <span className="absolute right-3 bottom-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-md ring-1 ring-white/20">
@@ -879,7 +879,7 @@ export function PlaylistDetailPage() {
                   state={{ anime }}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
                       alt={anime.title}
@@ -928,7 +928,7 @@ export function PlaylistDetailPage() {
                   state={{ anime: item.targetAnime }}
                   className="group block"
                 >
-                  <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
+                  <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={item.coverUrl}
                       alt={item.title}
@@ -978,7 +978,7 @@ export function PlaylistDetailPage() {
                   state={{ anime }}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
                       alt={anime.title}

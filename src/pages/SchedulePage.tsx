@@ -3,6 +3,10 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { CalendarDays, Search as SearchIcon, SlidersHorizontal } from 'lucide-react';
 import { fetchAiringSchedule, type AiringScheduleEntry } from '../api/anilist';
+import {
+  fetchAnikuraSchedule,
+  mapAnikuraScheduleEntry,
+} from '../services/anikuraCatalog';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import {
@@ -35,19 +39,41 @@ export function SchedulePage() {
     let mounted = true;
     setIsLoading(true);
 
-    fetchAiringSchedule(7, controller.signal)
-      .then((list) => {
-        if (!mounted) return;
+    const dayKeys = Array.from({ length: 7 }, (_, offset) => {
+      const date = new Date();
+      date.setUTCDate(date.getUTCDate() + offset);
+      return date.toISOString().slice(0, 10);
+    });
+
+    async function loadSchedule() {
+      const anikuraDays = await Promise.allSettled(
+        dayKeys.map((date) => fetchAnikuraSchedule(date, { signal: controller.signal }))
+      );
+      if (!mounted || controller.signal.aborted) return;
+      const anikuraEntries = anikuraDays.flatMap((result) =>
+        result.status === 'fulfilled' ? result.value : []
+      );
+      if (anikuraEntries.length > 0) {
+        const list = anikuraEntries.map((entry, index) => mapAnikuraScheduleEntry(entry, index));
         setEntries(list);
-        if (list.length > 0) registerEntries(list.map((e) => e.media));
-      })
-      .catch(() => {
-        if (!mounted) return;
-        setEntries([]);
-      })
-      .finally(() => {
-        if (mounted) setIsLoading(false);
-      });
+        registerEntries(list.map((entry) => entry.media));
+        setIsLoading(false);
+        return;
+      }
+
+      try {
+        const fallback = await fetchAiringSchedule(7, controller.signal);
+        if (!mounted || controller.signal.aborted) return;
+        setEntries(fallback);
+        if (fallback.length > 0) registerEntries(fallback.map((entry) => entry.media));
+      } catch {
+        if (mounted && !controller.signal.aborted) setEntries([]);
+      } finally {
+        if (mounted && !controller.signal.aborted) setIsLoading(false);
+      }
+    }
+
+    void loadSchedule();
 
     return () => {
       mounted = false;

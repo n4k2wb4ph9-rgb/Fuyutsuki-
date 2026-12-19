@@ -63,7 +63,7 @@ test('buildSeasonsFromAioVideos groups seasons, puts specials last, and preserve
   assert.equal(seasons[1].label, 'Specials');
 });
 
-test('resolveDetailHeroMedia applies meta.background, meta.poster, meta.logo, and falls back gracefully', () => {
+test('resolveDetailHeroMedia keeps poster art out of the full-bleed hero and falls back to wide artwork', () => {
   const full = resolveDetailHeroMedia({
     aioMeta: {
       id: 'kitsu:46231',
@@ -88,6 +88,26 @@ test('resolveDetailHeroMedia applies meta.background, meta.poster, meta.logo, an
   assert.equal(full.heroImageUrl, 'https://example.com/bg.jpg');
   assert.equal(full.logoUrl, 'https://example.com/logo.png');
 
+  const anikuraBannerWins = resolveDetailHeroMedia({
+    aioMeta: {
+      id: 'kitsu:46231',
+      name: 'AIO title',
+      description: 'AIO description',
+      poster: 'https://example.com/poster.jpg',
+      background: 'https://example.com/aio-bg.jpg',
+      logo: 'https://example.com/logo.png',
+      year: null,
+      genres: [],
+      runtime: null,
+      status: null,
+      videos: [],
+    },
+    primaryBanner: 'https://anikura.example/erased-banner.jpg',
+    fallbackTitle: 'Fallback Title',
+    fallbackDescription: 'Fallback description',
+  });
+  assert.equal(anikuraBannerWins.heroImageUrl, 'https://anikura.example/erased-banner.jpg');
+
   const missingBgAndLogo = resolveDetailHeroMedia({
     aioMeta: {
       id: 'kitsu:46231',
@@ -108,7 +128,7 @@ test('resolveDetailHeroMedia applies meta.background, meta.poster, meta.logo, an
     fallbackLogo: 'https://example.com/old-logo.png',
   });
 
-  assert.equal(missingBgAndLogo.heroImageUrl, 'https://example.com/poster.jpg');
+  assert.equal(missingBgAndLogo.heroImageUrl, 'https://example.com/old-bg.jpg');
   assert.equal(missingBgAndLogo.logoUrl, '');
 
   const failedBackground = resolveDetailHeroMedia({
@@ -131,7 +151,7 @@ test('resolveDetailHeroMedia applies meta.background, meta.poster, meta.logo, an
     fallbackDescription: 'Fallback description',
   });
 
-  assert.equal(failedBackground.heroImageUrl, 'https://example.com/poster.jpg');
+  assert.equal(failedBackground.heroImageUrl, undefined);
   assert.equal(failedBackground.logoUrl, '');
   assert.equal(failedBackground.description, 'Fallback description');
   assert.equal(formatAioRuntime('24min'), '24m');

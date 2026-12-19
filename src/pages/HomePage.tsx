@@ -15,9 +15,15 @@ import {
   fetchAnimeMovies,
   fetchSimulcasts,
 } from '../api/anilist';
-import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
+import type { AioMetaData } from '../api/aioMeta';
 import type { AnimeEntry } from '../data/mockData';
 import { ALL_ANIME_LIST } from '../data/mockData';
+import {
+  fetchAnikuraTop,
+  fetchAnikuraTrending,
+  fetchMergedAnimeMetadata,
+  type AnikuraMetadata,
+} from '../services/anikuraCatalog';
 
 const HOME_GENRES = ['Comedy', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
@@ -25,9 +31,12 @@ export function HomePage() {
   const [currentHeroIndex, setCurrentHeroIndex] = useState(0);
   const [simulcasts, setSimulcasts] = useState<AnimeEntry[]>([]);
   const [moviesPool, setMoviesPool] = useState<AnimeEntry[]>([]);
+  const [anikuraTrending, setAnikuraTrending] = useState<AnimeEntry[]>([]);
+  const [anikuraTop, setAnikuraTop] = useState<AnimeEntry[]>([]);
   const [genrePools, setGenrePools] = useState<Record<string, AnimeEntry[]>>({});
   const [isHeroPaused, setIsHeroPaused] = useState(false);
   const [aioHeroMeta, setAioHeroMeta] = useState<AioMetaData | null>(null);
+  const [anikuraHeroMeta, setAnikuraHeroMeta] = useState<AnikuraMetadata | null>(null);
   const [aioHeroResolved, setAioHeroResolved] = useState(false);
   const [aioHeroLogoFailed, setAioHeroLogoFailed] = useState(false);
 
@@ -44,7 +53,10 @@ export function HomePage() {
     const controller = new AbortController();
 
     async function loadHomeFeeds() {
-      const [simResult, moviesResult, ...genreResults] = await Promise.allSettled([
+      const [trendingResult, airingTopResult, popularTopResult, simResult, moviesResult, ...genreResults] = await Promise.allSettled([
+        fetchAnikuraTrending({ window: '24h', limit: 10, signal: controller.signal }),
+        fetchAnikuraTop('airing', { page: 1, limit: 24, signal: controller.signal }),
+        fetchAnikuraTop('popular', { page: 1, limit: 24, signal: controller.signal }),
         fetchSimulcasts(14, controller.signal),
         fetchAnimeMovies(14, controller.signal),
         ...HOME_GENRES.map((genre) =>
@@ -58,6 +70,26 @@ export function HomePage() {
       if (controller.signal.aborted) return;
 
       const allToRegister: AnimeEntry[] = [];
+
+      if (trendingResult.status === 'fulfilled' && trendingResult.value.length > 0) {
+        setAnikuraTrending(trendingResult.value);
+        allToRegister.push(...trendingResult.value);
+      }
+
+      const topCandidates = [
+        ...(popularTopResult.status === 'fulfilled' ? popularTopResult.value : []),
+        ...(airingTopResult.status === 'fulfilled' ? airingTopResult.value : []),
+      ];
+      const seenTopIds = new Set<string>();
+      const uniqueTop = topCandidates.filter((entry) => {
+        if (seenTopIds.has(entry.id)) return false;
+        seenTopIds.add(entry.id);
+        return true;
+      });
+      if (uniqueTop.length > 0) {
+        setAnikuraTop(uniqueTop);
+        allToRegister.push(...uniqueTop);
+      }
 
       if (simResult.status === 'fulfilled' && simResult.value.length > 0) {
         setSimulcasts(simResult.value);
@@ -97,11 +129,13 @@ export function HomePage() {
   // Curated hero deck — banners first, then heroUrl fallbacks, then ALL_ANIME_LIST fallback
   const heroItems = useMemo(() => {
     const source =
-      heroAnime.length > 0
-        ? heroAnime
-        : trendingAnime.length > 0
-        ? trendingAnime
-        : ALL_ANIME_LIST;
+      anikuraTrending.length > 0
+        ? anikuraTrending
+        : heroAnime.length > 0
+          ? heroAnime
+          : trendingAnime.length > 0
+            ? trendingAnime
+            : ALL_ANIME_LIST;
     const withBanner = source.filter(
       (a) => typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0
     );
@@ -120,7 +154,7 @@ export function HomePage() {
     );
     const pool = [...withBanner, ...withHero, ...withPoster, ...source].slice(0, 12);
     return pool.length > 0 ? pool.slice(0, Math.min(7, pool.length)) : ALL_ANIME_LIST.slice(0, 5);
-  }, [heroAnime, trendingAnime]);
+  }, [anikuraTrending, heroAnime, trendingAnime]);
 
   const safeHeroIndex =
     heroItems.length > 0 ? currentHeroIndex % heroItems.length : 0;
@@ -137,31 +171,35 @@ export function HomePage() {
   useEffect(() => {
     if (!activeAnime?.id) {
       setAioHeroMeta(null);
+      setAnikuraHeroMeta(null);
       setAioHeroResolved(true);
       return;
     }
     const controller = new AbortController();
     setAioHeroMeta(null);
+    setAnikuraHeroMeta(null);
     setAioHeroResolved(false);
     setAioHeroLogoFailed(false);
 
-    fetchAioMeta(activeAnime.id, {
-      title: activeAnime.title,
-      type: activeAnime.mediaFormat === 'MOVIE' ? 'movie' : 'series',
-      signal: controller.signal,
-    })
-      .then((meta) => {
-        if (!controller.signal.aborted) setAioHeroMeta(meta);
+    fetchMergedAnimeMetadata(activeAnime, { signal: controller.signal })
+      .then(({ anikura, aioMeta, anime: mergedAnime }) => {
+        if (controller.signal.aborted) return;
+        setAnikuraHeroMeta(anikura);
+        setAioHeroMeta(aioMeta);
+        registerEntries([mergedAnime]);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setAioHeroMeta(null);
+        if (!controller.signal.aborted) {
+          setAnikuraHeroMeta(null);
+          setAioHeroMeta(null);
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setAioHeroResolved(true);
       });
 
     return () => controller.abort();
-  }, [activeAnime?.id, activeAnime?.title, activeAnime?.mediaFormat]);
+  }, [activeAnime?.id, activeAnime?.title, activeAnime?.mediaFormat, activeAnime?.anilistId, activeAnime?.malId, activeAnime?.kitsuId, activeAnime?.tmdbId, registerEntries]);
 
   // Auto-rotate hero slides every 7s; pause while user is interacting
   useEffect(() => {
@@ -176,25 +214,29 @@ export function HomePage() {
     !aioHeroLogoFailed && aioHeroMeta?.logo && aioHeroMeta.logo.trim()
       ? aioHeroMeta.logo.trim()
       : '';
-  const posterUrl = activeAnime?.posterUrl || aioHeroMeta?.poster || '';
+  const posterUrl =
+    activeAnime?.anikuraPoster || anikuraHeroMeta?.poster || activeAnime?.posterUrl || aioHeroMeta?.poster || '';
   const effectiveHeroLogoUrl =
     aioLogo && aioLogo !== posterUrl ? aioLogo : '';
 
   const effectiveHeroBackdropUrl =
+    anikuraHeroMeta?.banner ||
+    activeAnime?.anikuraBanner ||
     aioHeroMeta?.background ||
     activeAnime?.bannerImage ||
     activeAnime?.heroUrl ||
     activeAnime?.posterUrl;
 
+  const homeTrending = anikuraTrending.length > 0 ? anikuraTrending : trendingAnime;
   const collections = useMemo(
     () =>
       buildHomeCarouselCollections({
-        trending: trendingAnime,
+        trending: homeTrending,
         moviesPool,
         simulcastsPool: simulcasts,
         genrePools,
       }),
-    [trendingAnime, moviesPool, simulcasts, genrePools]
+    [homeTrending, moviesPool, simulcasts, genrePools]
   );
 
   return (
@@ -245,7 +287,7 @@ export function HomePage() {
       <main className="relative z-10 mx-auto mt-6 max-w-7xl space-y-9 sm:mt-8 sm:space-y-11">
         <HomeContinueWatchingCarousel />
 
-        <HomeTop10Carousel items={collections.top10} />
+        <HomeTop10Carousel items={anikuraTop.length > 0 ? anikuraTop.slice(0, 10) : collections.top10} />
 
         <HomePosterCarousel
           id="heading-tv-shows"

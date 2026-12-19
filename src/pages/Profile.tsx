@@ -891,7 +891,7 @@ export function Profile() {
                 state={{ anime: latestReleaseAnime }}
                 className="flex min-w-0 flex-1 items-center gap-3.5"
               >
-                <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-black/40 shadow-md">
+                <div className="h-24 w-16 shrink-0 overflow-hidden rounded-xl bg-black/40 shadow-md">
                   <ArtworkDisplay
                     imageUrl={latestReleaseAnime.posterUrl || latestReleaseAnime.heroUrl}
                     alt={getAnimeTitle(latestReleaseAnime)}
@@ -999,7 +999,7 @@ export function Profile() {
                     state={{ anime }}
                     className="flex min-w-0 flex-1 items-center gap-3.5"
                   >
-                    <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-black/40">
+                    <div className="h-12 w-8 shrink-0 overflow-hidden rounded-lg bg-black/40">
                       <ArtworkDisplay
                         imageUrl={anime.posterUrl || anime.heroUrl}
                         alt={anime.title}
@@ -1111,7 +1111,7 @@ export function Profile() {
                   state={{ anime: franchise.primaryAnime }}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={franchise.coverUrl}
                       alt={getAnimeTitle(franchise.primaryAnime)}
@@ -1162,7 +1162,7 @@ export function Profile() {
                   state={{ anime: movie }}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={movie.posterUrl || movie.heroUrl}
                       alt={getAnimeTitle(movie)}
@@ -1215,15 +1215,15 @@ export function Profile() {
                     });
                   }
                 }}
-                className="group w-[292px] shrink-0 text-left sm:w-[340px]"
+                className="group w-[150px] shrink-0 text-left sm:w-[178px]"
               >
-                <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black/50 shadow-xl ring-1 ring-white/15">
+                <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/50 shadow-xl ring-1 ring-white/15">
                   <ArtworkDisplay
-                    imageUrl={trailer.thumbnailUrl}
+                    imageUrl={trailer.anime.anikuraPoster || trailer.anime.posterUrl}
                     alt={trailer.title}
                     anime={trailer.anime}
                     artTheme={trailer.anime.artTheme}
-                    variant="hero"
+                    variant="poster"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                   <div
@@ -1342,7 +1342,7 @@ export function Profile() {
                         {playlist.kicker}
                       </span>
                     </div>
-                    <div className="aspect-square w-full overflow-hidden bg-black/50">
+                    <div className="aspect-[2/3] w-full overflow-hidden bg-black/50">
                       <ArtworkDisplay
                         imageUrl={playlist.coverUrl}
                         alt={playlist.title}
@@ -1383,7 +1383,7 @@ export function Profile() {
                   state={{ anime }}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
                       alt={anime.title}
@@ -1422,7 +1422,7 @@ export function Profile() {
                 className="w-[162px] shrink-0 sm:w-[186px]"
               >
                 <Link to={`/genre/${encodeURIComponent(item.slug)}`} className="group block">
-                  <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
+                  <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={item.coverUrl}
                       alt={item.genre}
@@ -1479,7 +1479,7 @@ export function Profile() {
                   state={{ anime }}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-black/40 shadow-lg ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
                       alt={anime.title}
@@ -1510,6 +1510,7 @@ export function Profile() {
 
           <div className="divide-y divide-white/10">
             {videoEssays.map((essay) => {
+              const essayAnime = combinedPool.find((item) => item.id === essay.relatedAnimeId);
               const menuKey = `essay-${essay.id}`;
               const isMenuOpen = openRowMenuId === menuKey;
               return (
@@ -1522,10 +1523,11 @@ export function Profile() {
                     onClick={() => setActiveEssay(essay)}
                     className="flex min-w-0 flex-1 items-center gap-3.5 text-left"
                   >
-                    <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-black/50 ring-1 ring-white/12">
+                    <div className="relative h-24 w-16 shrink-0 overflow-hidden rounded-xl bg-black/50 ring-1 ring-white/12">
                       <ArtworkDisplay
-                        imageUrl={essay.coverUrl}
+                        imageUrl={essayAnime?.anikuraPoster || essayAnime?.posterUrl || essay.coverUrl}
                         alt={essay.title}
+                        anime={essayAnime}
                         variant="poster"
                         className="h-full w-full object-cover"
                       />

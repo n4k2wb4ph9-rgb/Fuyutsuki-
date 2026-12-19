@@ -298,7 +298,7 @@ export function MyLibraryPage() {
                   state={item.anime ? { anime: item.anime } : undefined}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/10">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/10">
                     {item.kind === 'list' ? (
                       item.isFavoriteTile ? (
                         <FavoriteStarTile size="md" />

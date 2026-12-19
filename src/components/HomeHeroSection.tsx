@@ -206,7 +206,7 @@ export function HomeHeroSection({
                     {/* Mobile portrait key art (1-to-1 with Apple TV iOS vertical framing) */}
                     <div className="h-full w-full sm:hidden">
                       <ArtworkDisplay
-                        imageUrl={activeAnime.posterUrl || effectiveHeroBackdropUrl}
+                        imageUrl={effectiveHeroBackdropUrl || activeAnime.anikuraBanner || activeAnime.bannerImage || activeAnime.heroUrl}
                         alt={displayTitle}
                         anime={activeAnime}
                         artTheme={activeAnime.artTheme}

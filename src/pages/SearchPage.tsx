@@ -27,6 +27,7 @@ import {
   type RecentSearchItem,
 } from '../utils/searchHistory';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { fetchAnikuraSearch } from '../services/anikuraCatalog';
 import {
   AnimeTitleText,
   useAnimeTitleResolver,
@@ -181,7 +182,7 @@ export function SearchPage() {
     setSearchParams({ q: trimmed }, { replace: true });
   }, [query, setSearchParams]);
 
-  // Live AniList debounced query search
+  // Prefer the Anikura search index, retaining the multi-source catalog as fallback.
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -202,14 +203,26 @@ export function SearchPage() {
     setIsLoading(true);
     const timer = window.setTimeout(async () => {
       try {
-        const res = await searchAnime(trimmed, 50, controller.signal, (primary) => {
-          if (controller.signal.aborted) return;
-          registerEntries(primary);
-          setLiveResults({ query: trimmed, entries: primary });
-        });
+        let entries: AnimeEntry[] = [];
+        try {
+          entries = await fetchAnikuraSearch(trimmed, {
+            light: true,
+            signal: controller.signal,
+          });
+        } catch {
+          // Anikura is primary; the established search providers remain the fallback.
+        }
         if (controller.signal.aborted) return;
-        registerEntries(res);
-        setLiveResults({ query: trimmed, entries: res });
+        if (entries.length === 0) {
+          entries = await searchAnime(trimmed, 50, controller.signal, (primary) => {
+            if (controller.signal.aborted) return;
+            registerEntries(primary);
+            setLiveResults({ query: trimmed, entries: primary });
+          });
+        }
+        if (controller.signal.aborted) return;
+        registerEntries(entries);
+        setLiveResults({ query: trimmed, entries });
       } catch (err) {
         if (!controller.signal.aborted) {
           // Keep prior results if any; otherwise empty list (not null) so UI shows "No Results".
@@ -221,7 +234,7 @@ export function SearchPage() {
       } finally {
         if (!controller.signal.aborted) setIsLoading(false);
       }
-    }, 120);
+    }, 300);
 
     return () => {
       window.clearTimeout(timer);

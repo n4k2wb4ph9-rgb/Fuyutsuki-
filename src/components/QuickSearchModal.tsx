@@ -164,7 +164,7 @@ export function QuickSearchModal() {
                     }}
                     className="flex w-full items-center gap-3 rounded-2xl p-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
                   >
-                    <div className="h-12 w-9 shrink-0 overflow-hidden rounded-lg bg-[#1C1C1E]">
+                    <div className="aspect-[2/3] h-12 shrink-0 overflow-hidden rounded-lg bg-[#1C1C1E]">
                       <ArtworkDisplay
                         imageUrl={item.posterUrl}
                         alt={item.title}

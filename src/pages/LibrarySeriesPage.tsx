@@ -237,7 +237,7 @@ export function LibrarySeriesPage() {
           <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4" aria-busy="true">
             {Array.from({ length: 6 }).map((_, idx) => (
               <div key={idx}>
-                <div className="aspect-square w-full animate-pulse rounded-xl bg-white/10" />
+                <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-white/10" />
                 <div className="mt-2 h-4 w-3/4 animate-pulse rounded bg-white/10" />
                 <div className="mt-1 h-3 w-1/2 animate-pulse rounded bg-white/10" />
               </div>
@@ -260,7 +260,7 @@ export function LibrarySeriesPage() {
                   state={{ anime }}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/10">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/10">
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
                       alt={anime.title}

@@ -58,7 +58,7 @@ function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
         to={`/anime/${anime.id}`}
         state={{ anime }}
         aria-label={`${displayTitle} — ${callout.callout}`}
-        className="group relative block aspect-[3/4] w-full overflow-hidden rounded-[22px] border border-white/14 bg-[#141416] text-left shadow-[0_18px_42px_rgba(0,0,0,0.65)] focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+        className="group relative block aspect-[2/3] w-full overflow-hidden rounded-[22px] border border-white/14 bg-[#141416] text-left shadow-[0_18px_42px_rgba(0,0,0,0.65)] focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
       >
         <ArtworkDisplay
           imageUrl={anime.posterUrl || anime.heroUrl || anime.bannerImage}

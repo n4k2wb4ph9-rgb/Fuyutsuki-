@@ -68,6 +68,7 @@ function CrossfadeHeroArt({
   artTheme,
   anime,
   className,
+  strictWideArtwork,
   onError,
 }: {
   imageUrl?: string;
@@ -75,6 +76,7 @@ function CrossfadeHeroArt({
   artTheme: AnimeEntry['artTheme'];
   anime: AnimeEntry;
   className: string;
+  strictWideArtwork?: boolean;
   onError: () => void;
 }) {
   const [activeUrl, setActiveUrl] = useState<string | undefined>(imageUrl);
@@ -116,6 +118,7 @@ function CrossfadeHeroArt({
           anime={anime}
           artTheme={artTheme}
           variant="hero"
+          strictWideArtwork={strictWideArtwork}
           onError={onError}
           className={className}
         />
@@ -132,6 +135,7 @@ function CrossfadeHeroArt({
             anime={anime}
             artTheme={artTheme}
             variant="hero"
+            strictWideArtwork={strictWideArtwork}
             onLoad={() => setIncomingVisible(true)}
             onError={() => {
               setIncomingUrl(undefined);
@@ -301,8 +305,8 @@ export function DetailHeroSection({
     duration: shouldReduceMotion ? 0.01 : 0.45,
     ease: [0.22, 1, 0.36, 1] as const,
   };
-  const mobileArtUrl = posterUrl || heroImageUrl;
-  const desktopArtUrl = heroImageUrl || posterUrl;
+  const mobileArtUrl = heroImageUrl;
+  const desktopArtUrl = heroImageUrl;
   const artworkAnime: AnimeEntry = {
     ...artworkSource,
     title: resolvedTitle,
@@ -375,6 +379,7 @@ export function DetailHeroSection({
               alt={resolvedTitle}
               anime={artworkAnime}
               artTheme={artworkAnime.artTheme}
+              strictWideArtwork
               onError={onBackgroundError}
               className="h-full w-full object-cover object-top"
             />
@@ -388,6 +393,7 @@ export function DetailHeroSection({
               alt={resolvedTitle}
               anime={artworkAnime}
               artTheme={artworkAnime.artTheme}
+              strictWideArtwork
               onError={onBackgroundError}
               className="h-full w-full object-cover object-[50%_22%]"
             />

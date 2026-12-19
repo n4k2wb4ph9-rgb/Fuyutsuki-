@@ -291,7 +291,7 @@ export function AppSidebar() {
                                   onClick={handleClose}
                                   className="flex items-center gap-2.5 rounded-lg px-1 py-2 transition-colors hover:bg-white/10"
                                 >
-                                  <div className="h-10 w-7 shrink-0 overflow-hidden rounded bg-[#1C1C1E]">
+                                  <div className="aspect-[2/3] h-10 shrink-0 overflow-hidden rounded bg-[#1C1C1E]">
                                     <ArtworkDisplay
                                       imageUrl={item.posterUrl}
                                       alt={item.title}

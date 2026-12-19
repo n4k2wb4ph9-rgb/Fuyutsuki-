@@ -5,10 +5,23 @@ import type {
 } from './settingsData';
 
 export type AnimeTitleSource = Pick<AnimeEntry, 'title'> &
-  Partial<Pick<AnimeEntry, 'englishTitle' | 'romajiTitle' | 'nativeTitle'>>;
+  Partial<Pick<AnimeEntry, 'id' | 'englishTitle' | 'romajiTitle' | 'nativeTitle'>>;
 
 export type AnimeArtworkSource = Partial<
-  Pick<AnimeEntry, 'posterUrl' | 'bannerImage' | 'heroUrl' | 'artworkVariants'>
+  Pick<
+    AnimeEntry,
+    | 'posterUrl'
+    | 'bannerImage'
+    | 'heroUrl'
+    | 'artworkVariants'
+    | 'anikuraId'
+    | 'anikuraPoster'
+    | 'anikuraBanner'
+    | 'malId'
+    | 'anilistId'
+    | 'kitsuId'
+    | 'tmdbId'
+  >
 >;
 
 export type AnimePresentationSource = AnimeTitleSource & AnimeArtworkSource;

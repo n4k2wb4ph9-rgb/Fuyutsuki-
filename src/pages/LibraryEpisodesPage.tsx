@@ -306,7 +306,7 @@ export function LibraryEpisodesPage() {
                             }
                             className="flex min-w-0 flex-1 items-center gap-3 text-left"
                           >
-                            <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#1C1C1E] ring-1 ring-white/10">
+                            <div className="h-12 w-8 shrink-0 overflow-hidden rounded-lg bg-[#1C1C1E] ring-1 ring-white/10">
                               <ArtworkDisplay
                                 imageUrl={ep.coverUrl}
                                 alt={getEpisodeDisplayTitle(ep)}

@@ -88,7 +88,7 @@ function FeaturedGenreCard({ anime }: { anime: AnimeEntry }) {
         to={`/anime/${anime.id}`}
         state={{ anime }}
         aria-label={`${displayTitle} — ${metaLine}`}
-        className="group relative block aspect-[3/4] w-full overflow-hidden rounded-[22px] border border-white/12 bg-zinc-900 shadow-[0_20px_48px_rgba(0,0,0,0.7)] transition-transform duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:rounded-[26px]"
+        className="group relative block aspect-[2/3] w-full overflow-hidden rounded-[22px] border border-white/12 bg-zinc-900 shadow-[0_20px_48px_rgba(0,0,0,0.7)] transition-transform duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:rounded-[26px]"
       >
         <ArtworkDisplay
           imageUrl={anime.posterUrl || anime.heroUrl || anime.bannerImage}
@@ -322,7 +322,7 @@ export function GenrePage() {
               {Array.from({ length: 3 }).map((_, i) => (
                 <div
                   key={`skeleton-feat-${i}`}
-                  className="aspect-[3/4] w-[80vw] max-w-[400px] shrink-0 snap-start animate-pulse rounded-[22px] bg-zinc-900 sm:w-[350px]"
+                  className="aspect-[2/3] w-[80vw] max-w-[400px] shrink-0 snap-start animate-pulse rounded-[22px] bg-zinc-900 sm:w-[350px]"
                 />
               ))}
             </div>

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ArtTheme } from '../data/mockData';
 import { useAppState } from '../context/AppStateContext';
+import { fetchAnikuraCatalog } from '../services/anikuraCatalog';
 import {
   getAnimeArtworkUrl,
   getAnimeDisplayTitle,
@@ -23,6 +24,8 @@ interface ArtworkDisplayProps {
   artTheme?: ArtTheme;
   className?: string;
   variant?: 'poster' | 'landscape' | 'hero';
+  /** Prevent a poster from ever being promoted into the full-bleed detail backdrop. */
+  strictWideArtwork?: boolean;
   onError?: () => void;
   onLoad?: () => void;
 }
@@ -35,17 +38,98 @@ export function ArtworkDisplay({
   artTheme = DEFAULT_ART_THEME,
   className = '',
   variant = 'poster',
+  strictWideArtwork = false,
   onError,
   onLoad,
 }: ArtworkDisplayProps) {
   const { settings } = useAppState();
   const safeTheme = artTheme ?? DEFAULT_ART_THEME;
-  const selectedImageUrl = getAnimeArtworkUrl(
-    anime,
-    settings.artworkStyle,
-    variant,
-    imageUrl
+  const lookupKey = useMemo(
+    () =>
+      JSON.stringify([
+        anime?.id || '',
+        anime?.anikuraId || '',
+        anime?.malId || '',
+        anime?.anilistId || '',
+        anime?.kitsuId || '',
+        anime?.tmdbId || '',
+        anime?.title || '',
+      ]),
+    [
+      anime?.id,
+      anime?.anikuraId,
+      anime?.malId,
+      anime?.anilistId,
+      anime?.kitsuId,
+      anime?.tmdbId,
+      anime?.title,
+    ]
   );
+  const [resolvedAnikuraPoster, setResolvedAnikuraPoster] = useState<{
+    key: string;
+    url: string;
+  } | null>(null);
+  const anikuraPoster =
+    (variant === 'poster' ? anime?.anikuraPoster : undefined) ||
+    (resolvedAnikuraPoster?.key === lookupKey ? resolvedAnikuraPoster.url : undefined);
+
+  useEffect(() => {
+    if (variant !== 'poster' || !anime || anikuraPoster) return;
+    const numericId = /^\d+$/.test(anime.id || '') ? Number(anime.id) : undefined;
+    const controller = new AbortController();
+    fetchAnikuraCatalog(
+      {
+        id: anime.anikuraId,
+        anikuraId: anime.anikuraId,
+        malId: anime.malId,
+        anilistId: anime.anilistId || numericId,
+        kitsuId: anime.kitsuId,
+        tmdbId: anime.tmdbId,
+        title: anime.title,
+      },
+      { signal: controller.signal }
+    )
+      .then((metadata) => {
+        if (controller.signal.aborted || !metadata?.poster) return;
+        setResolvedAnikuraPoster({ key: lookupKey, url: metadata.poster });
+      })
+      .catch(() => {
+        // Existing poster artwork remains available if Anikura is offline.
+      });
+    return () => controller.abort();
+  }, [
+    variant,
+    anikuraPoster,
+    lookupKey,
+    anime?.id,
+    anime?.anikuraId,
+    anime?.malId,
+    anime?.anilistId,
+    anime?.kitsuId,
+    anime?.tmdbId,
+    anime?.title,
+  ]);
+
+  const imageIsLandscapeFallback = Boolean(
+    imageUrl && (imageUrl === anime?.bannerImage || imageUrl === anime?.heroUrl)
+  );
+  const selectedImageUrl =
+    variant === 'poster'
+      ? anikuraPoster ||
+        getAnimeArtworkUrl(
+          anime,
+          settings.artworkStyle,
+          'poster',
+          imageIsLandscapeFallback ? undefined : imageUrl
+        )
+      : strictWideArtwork && variant === 'hero'
+        ? [imageUrl, anime?.anikuraBanner, anime?.bannerImage, anime?.heroUrl].find(
+            (candidate) =>
+              Boolean(candidate?.trim()) &&
+              candidate !== anime?.posterUrl &&
+              candidate !== anime?.anikuraPoster
+          )
+        : getAnimeArtworkUrl(anime, settings.artworkStyle, variant, imageUrl);
   const displayTitle = anime
     ? getAnimeDisplayTitle(anime, settings.titleLanguage)
     : title;
@@ -71,12 +155,25 @@ export function ArtworkDisplay({
         src={selectedImageUrl}
         alt={displayAlt}
         referrerPolicy="no-referrer"
-        onLoad={onLoad}
+        onLoad={(event) => {
+          if (
+            strictWideArtwork &&
+            variant === 'hero' &&
+            event.currentTarget.naturalWidth > 0 &&
+            event.currentTarget.naturalHeight > 0 &&
+            event.currentTarget.naturalWidth / event.currentTarget.naturalHeight < 1.2
+          ) {
+            setImgFailed(true);
+            onError?.();
+            return;
+          }
+          onLoad?.();
+        }}
         onError={() => {
           setImgFailed(true);
           onError?.();
         }}
-        className={`h-full w-full object-cover ${className}`}
+        className={`${variant === 'poster' ? 'aspect-[2/3] object-cover' : 'object-cover'} h-full w-full ${className}`}
       />
     );
   }
