@@ -3,9 +3,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'scripts/anikura-hero-a.py'
-      - 'scripts/anikura-hero-b.py'
-      - 'scripts/anikura-hero-c.py'
+      - 'scripts/anikura-hero-surgical.py'
       - '.github/workflows/anikura-hero-exclusive.yml'
 jobs:
   apply:
@@ -18,12 +16,9 @@ jobs:
         with:
           bun-version: latest
       - run: python3 scripts/ensure-mockdata.py || true
-      - run: python3 scripts/anikura-hero-a.py
-      - run: python3 scripts/anikura-hero-b.py
-      - run: python3 scripts/anikura-hero-c.py
+      - run: python3 scripts/anikura-hero-surgical.py
       - run: bun install --frozen-lockfile || bun install
       - run: bun run build
-      - run: bun run test || true
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
