@@ -537,22 +537,32 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     async function loadTrending() {
       setIsLoadingTrending(true);
       try {
-        const [trending, seasonal] = await Promise.all([
-          fetchTrendingAnime(30, controller.signal),
-          fetchSimulcasts(20, controller.signal).catch(() => [] as AnimeEntry[]),
-        ]);
-        if (!mounted) return;
-        const byId = new Map<string, AnimeEntry>();
-        for (const entry of [...trending, ...seasonal]) {
-          if (!byId.has(entry.id)) byId.set(entry.id, entry);
+        let liveEntries: AnimeEntry[] = [];
+        for (let attempt = 0; attempt < 3 && mounted && !controller.signal.aborted; attempt++) {
+          try {
+            const [trending, seasonal] = await Promise.all([
+              fetchTrendingAnime(30, controller.signal),
+              fetchSimulcasts(20, controller.signal).catch(() => [] as AnimeEntry[]),
+            ]);
+            if (!mounted) return;
+            const byId = new Map<string, AnimeEntry>();
+            for (const entry of [...trending, ...seasonal]) {
+              if (!byId.has(entry.id)) byId.set(entry.id, entry);
+            }
+            liveEntries = Array.from(byId.values());
+            if (liveEntries.length > 0) break;
+          } catch {
+            // retry
+          }
+          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
         }
-        const liveEntries = Array.from(byId.values());
+        if (!mounted) return;
         if (liveEntries.length === 0) return;
         setTrendingAnime(liveEntries);
         setIsLiveAniList(true);
         registerEntries(liveEntries);
       } catch {
-        // Retain fallback catalog if offline or aborted
+        // Retain prior catalog if offline or aborted
       } finally {
         if (mounted) {
           setIsLoadingTrending(false);

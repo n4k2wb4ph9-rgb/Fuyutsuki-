@@ -223,6 +223,39 @@ async function createServer() {
     res.json({ ok: true });
   });
 
+
+  // Public AniList GraphQL proxy — avoids client CORS/rate-limit flakes on mobile.
+  app.post('/api/anilist/graphql', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as { query?: unknown; variables?: unknown };
+      const query = typeof body?.query === 'string' ? body.query.trim() : '';
+      if (!query || query.length > 12000) {
+        res.status(400).json({ errors: [{ message: 'Invalid GraphQL query' }] });
+        return;
+      }
+      const variables =
+        body?.variables && typeof body.variables === 'object' ? body.variables : {};
+      const upstream = await fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': 'Fuyu/1.0 (AniList catalog proxy)',
+        },
+        body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const text = await upstream.text();
+      res.status(upstream.status);
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.send(text);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'AniList proxy failed';
+      res.status(502).json({ errors: [{ message }] });
+    }
+  });
+
   app.post('/api/auth/signup', (req: Request, res: Response) => {
     const email = typeof req.body?.email === 'string' ? req.body.email : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';

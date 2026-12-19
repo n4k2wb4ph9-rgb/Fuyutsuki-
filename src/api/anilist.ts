@@ -172,12 +172,13 @@ const DETAIL_QUERY = `
   }
 `;
 
-async function runAniListQuery<T>(
+async function runAniListQueryOnce<T>(
+  endpoint: string,
   query: string,
   variables: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<T> {
-  const response = await fetch(ANILIST_ENDPOINT, {
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -197,6 +198,28 @@ async function runAniListQuery<T>(
     throw new Error('AniList returned empty data');
   }
   return json.data;
+}
+
+async function runAniListQuery<T>(
+  query: string,
+  variables: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<T> {
+  const endpoints = ['/api/anilist/graphql', ANILIST_ENDPOINT];
+  let lastError: unknown;
+  for (const endpoint of endpoints) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      try {
+        return await runAniListQueryOnce<T>(endpoint, query, variables, signal);
+      } catch (err) {
+        lastError = err;
+        if (signal?.aborted) throw err;
+        await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('AniList request failed');
 }
 
 const THEME_PALETTES: ArtTheme[] = [
