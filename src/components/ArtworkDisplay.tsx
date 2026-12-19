@@ -150,13 +150,24 @@ export function ArtworkDisplay({
           imageIsLandscapeFallback ? undefined : imageUrl
         )
       : strictWideArtwork && variant === 'hero'
-        ? // Anikura catalog/CDN only — never AniList/TMDB bannerImage as detail hero
-          [imageUrl, anikuraBannerResolved].find(
-            (candidate) =>
-              Boolean(candidate?.trim()) &&
-              candidate !== anime?.posterUrl &&
-              candidate !== anime?.anikuraPoster
-          )
+        ? (() => {
+            const isAnikuraHosted = (url?: string) =>
+              Boolean(url && /(?:^|\.)anikura\.club\/media\//i.test(url));
+            const candidates = [
+              isAnikuraHosted(imageUrl) ? imageUrl : undefined,
+              anikuraBannerResolved,
+              anime?.anikuraId
+                ? `https://www.anikura.club/media/anime/${anime.anikuraId}/background.jpg`
+                : undefined,
+            ];
+            return candidates.find(
+              (candidate) =>
+                Boolean(candidate?.trim()) &&
+                candidate !== anime?.posterUrl &&
+                candidate !== anime?.anikuraPoster &&
+                (isAnikuraHosted(candidate) || !candidates.some(isAnikuraHosted))
+            );
+          })()
         : getAnimeArtworkUrl(anime, settings.artworkStyle, variant, imageUrl);
   const displayTitle = anime
     ? getAnimeDisplayTitle(anime, settings.titleLanguage)

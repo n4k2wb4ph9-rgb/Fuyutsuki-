@@ -9,7 +9,7 @@ const CATALOG_TTL_MS = 10 * 60 * 1_000;
 const FEED_TTL_MS = 5 * 60 * 1_000;
 const COMMENTS_TTL_MS = 4 * 60 * 1_000;
 const KITSU_MAPPING_STORAGE_KEY = 'anikura.kitsu-mappings.v1';
-const RESPONSE_CACHE_STORAGE_PREFIX = 'anikura.response-cache.v6:';
+const RESPONSE_CACHE_STORAGE_PREFIX = 'anikura.response-cache.v7:';
 const MAX_PERSISTED_RESPONSE_CACHE_ENTRIES = 100;
 const MAX_PERSISTED_RESPONSE_CACHE_CHARS = 300_000;
 
@@ -697,7 +697,8 @@ async function fillMissingArtworkFromAniList(
     malId: metadata.malId || art.malId,
   };
   if (needsPoster && art.poster) next.poster = art.poster;
-  if (needsBanner && art.banner) next.banner = art.banner;
+  const hasAnikuraId = Boolean(next.anikuraId || next.id);
+  if (needsBanner && art.banner && !hasAnikuraId) next.banner = art.banner;
   if (typeof console !== 'undefined') {
     console.log('[Anikura] AniList artwork fill', {
       needsPoster,
@@ -974,6 +975,21 @@ export async function fetchAnikuraCatalog(
       malId: normalized.malId || ids.malId || input.malId,
       anilistId: normalized.anilistId || ids.anilistId || input.anilistId,
     }, options.signal);
+    // Never let AniList/TMDB banners masquerade as Anikura art on the detail hero.
+    {
+      const anikuraId = normalized.anikuraId || normalized.id;
+      const numericAnikuraId =
+        (typeof anikuraId === 'number' && anikuraId > 0 ? anikuraId : undefined) ||
+        (typeof anikuraId === 'string' && /^\d+$/.test(anikuraId) ? Number(anikuraId) : undefined);
+      if (numericAnikuraId) {
+        const cdnBanner = `https://www.anikura.club/media/anime/${numericAnikuraId}/background.jpg`;
+        const cdnPoster = `https://www.anikura.club/media/anime/${numericAnikuraId}/poster.jpg`;
+        const bannerIsAnikura = Boolean(normalized.banner && /anikura\.club\/media\//i.test(normalized.banner));
+        const posterIsAnikura = Boolean(normalized.poster && /anikura\.club\/media\//i.test(normalized.poster));
+        if (!bannerIsAnikura) normalized = { ...normalized, banner: cdnBanner };
+        if (!posterIsAnikura) normalized = { ...normalized, poster: cdnPoster };
+      }
+    }
     rememberKitsuMapping(normalized);
     if (normalized.malId || normalized.anilistId || normalized.tmdbId) {
       const fullParams = catalogQueryFromIds({
