@@ -75,14 +75,14 @@ test('mergeDetailSeasons combines Season 1 and Season 2 sequel entries with dist
   assert.equal(seasons.length, 2);
   assert.equal(seasons[0].id, '2167');
   assert.equal(seasons[0].seasonNumber, 1);
-  assert.equal(seasons[0].heroImageUrl, 'https://aio.example/clannad-bg.jpg');
+  assert.equal(seasons[0].heroImageUrl, 'https://example.com/clannad-banner.jpg');
   assert.equal(seasons[0].logoUrl, 'https://aio.example/clannad-logo.png');
 
   assert.equal(seasons[1].id, '4181');
   assert.equal(seasons[1].seasonNumber, 2);
   assert.equal(seasons[1].animeId, '4181');
   assert.equal(seasons[1].title, 'Clannad: After Story');
-  assert.equal(seasons[1].heroImageUrl, 'https://aio.example/after-story-bg.jpg');
+  assert.equal(seasons[1].heroImageUrl, 'https://example.com/after-story-banner.jpg');
   assert.equal(seasons[1].posterUrl, 'https://aio.example/after-story-poster.jpg');
   assert.equal(seasons[1].logoUrl, 'https://aio.example/after-story-logo.png');
 });
@@ -142,12 +142,12 @@ test('resolveActiveSeasonMedia switches artwork and falls back to parent logo on
 
   assert.equal(s1Active.logoUrl, 'https://aio.example/clannad-logo.png');
   assert.equal(s1Active.usingParentLogoFallback, false);
-  assert.equal(s1Active.heroImageUrl, 'https://aio.example/clannad-bg.jpg');
+  assert.equal(s1Active.heroImageUrl, 'https://example.com/clannad-banner.jpg');
 
   assert.equal(s2Active.effectiveAnimeId, '4181');
   assert.equal(s2Active.title, 'Clannad: After Story');
   assert.equal(s2Active.logoUrl, '');
-  assert.equal(s2Active.heroImageUrl, 'https://aio.example/after-story-bg.jpg');
+  assert.equal(s2Active.heroImageUrl, 'https://example.com/after-story-banner.jpg');
   assert.equal(s2Active.posterUrl, 'https://aio.example/after-story-poster.jpg');
 });
 
@@ -388,7 +388,7 @@ test('resolveActiveSeasonMedia falls back to parent backdrop and poster when seq
     sequelChain: [parent, sequelNoArt],
   });
 
-  assert.equal(s2Active.heroImageUrl, 'https://aio.example/parent-bg.jpg');
+  assert.equal(s2Active.heroImageUrl, 'https://anilist.example/parent-banner.jpg');
   assert.equal(s2Active.posterUrl, 'https://aio.example/parent-poster.jpg');
   assert.equal(s2Active.logoUrl, '');
 });

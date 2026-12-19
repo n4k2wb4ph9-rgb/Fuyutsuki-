@@ -9,7 +9,7 @@ const CATALOG_TTL_MS = 10 * 60 * 1_000;
 const FEED_TTL_MS = 5 * 60 * 1_000;
 const COMMENTS_TTL_MS = 4 * 60 * 1_000;
 const KITSU_MAPPING_STORAGE_KEY = 'anikura.kitsu-mappings.v1';
-const RESPONSE_CACHE_STORAGE_PREFIX = 'anikura.response-cache.v1:';
+const RESPONSE_CACHE_STORAGE_PREFIX = 'anikura.response-cache.v4:';
 const MAX_PERSISTED_RESPONSE_CACHE_ENTRIES = 100;
 const MAX_PERSISTED_RESPONSE_CACHE_CHARS = 300_000;
 
@@ -595,6 +595,98 @@ async function fetchAniListIds(params: { anilistId?: number; malId?: number }, s
   }
 }
 
+
+interface AniListArtwork {
+  anilistId?: number;
+  malId?: number;
+  poster?: string;
+  banner?: string;
+}
+
+async function fetchAniListArtwork(
+  params: { anilistId?: number; malId?: number },
+  signal?: AbortSignal
+): Promise<AniListArtwork> {
+  if (!params.anilistId && !params.malId) return {};
+  const mediaQuery = `query ($id: Int, $mal: Int) {
+    Media(id: $id, idMal: $mal, type: ANIME) {
+      id
+      idMal
+      coverImage { extraLarge large }
+      bannerImage
+    }
+  }`;
+  const timeout = withRequestTimeout(signal);
+  try {
+    const response = await fetch(ANILIST_GRAPHQL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Client-Name': 'Fuyu',
+      },
+      body: JSON.stringify({
+        query: mediaQuery,
+        variables: { id: params.anilistId || null, mal: params.malId || null },
+      }),
+      signal: timeout.signal,
+    });
+    if (!response.ok) return {};
+    const json = asRecord(await response.json());
+    const media = asRecord(asRecord(json?.data)?.Media);
+    if (!media) return {};
+    const cover = asRecord(media.coverImage);
+    const poster =
+      nonEmptyString(cover?.extraLarge) ||
+      nonEmptyString(cover?.large) ||
+      undefined;
+    const bannerImage = nonEmptyString(media.bannerImage) || undefined;
+    const banner = bannerImage || poster || undefined;
+    return {
+      anilistId: toPositiveId(media.id),
+      malId: toPositiveId(media.idMal),
+      poster,
+      banner,
+    };
+  } catch {
+    return {};
+  } finally {
+    timeout.dispose();
+  }
+}
+
+async function fillMissingArtworkFromAniList(
+  metadata: AnikuraMetadata,
+  signal?: AbortSignal
+): Promise<AnikuraMetadata> {
+  const needsPoster = !nonEmptyString(metadata.poster);
+  const needsBanner = !nonEmptyString(metadata.banner);
+  if (!needsPoster && !needsBanner) return metadata;
+
+  const art = await fetchAniListArtwork(
+    { anilistId: metadata.anilistId, malId: metadata.malId },
+    signal
+  );
+  if (!art.poster && !art.banner) return metadata;
+
+  const next: AnikuraMetadata = {
+    ...metadata,
+    anilistId: metadata.anilistId || art.anilistId,
+    malId: metadata.malId || art.malId,
+  };
+  if (needsPoster && art.poster) next.poster = art.poster;
+  if (needsBanner && art.banner) next.banner = art.banner;
+  if (typeof console !== 'undefined') {
+    console.log('[Anikura] AniList artwork fill', {
+      needsPoster,
+      needsBanner,
+      poster: next.poster || null,
+      banner: next.banner || null,
+    });
+  }
+  return next;
+}
+
 function safeLocalStorage(): Storage | undefined {
   try {
     return typeof localStorage === 'undefined' ? undefined : localStorage;
@@ -851,10 +943,15 @@ export async function fetchAnikuraCatalog(
     if (cached !== undefined) return cached;
   }
   const data = await fetchAnikuraData('catalog', params, options.signal);
-  const normalized = normalizeAnikuraMetadata(data) || collectRecords(data)
+  let normalized = normalizeAnikuraMetadata(data) || collectRecords(data)
     .map(normalizeAnikuraMetadata)
     .find((item): item is AnikuraMetadata => Boolean(item)) || null;
   if (normalized) {
+    normalized = await fillMissingArtworkFromAniList({
+      ...normalized,
+      malId: normalized.malId || ids.malId || input.malId,
+      anilistId: normalized.anilistId || ids.anilistId || input.anilistId,
+    }, options.signal);
     rememberKitsuMapping(normalized);
     if (normalized.malId || normalized.anilistId || normalized.tmdbId) {
       const fullParams = catalogQueryFromIds({
@@ -956,8 +1053,8 @@ export function mergeAnikuraMetadataIntoAnimeEntry(
     return {
       ...anime,
       posterUrl: anime.posterUrl || aioMeta?.poster || undefined,
-      bannerImage: anime.bannerImage || anime.heroUrl || aioMeta?.background || undefined,
-      heroUrl: anime.heroUrl || anime.bannerImage || aioMeta?.background || undefined,
+      bannerImage: anime.bannerImage || anime.heroUrl || undefined,
+      heroUrl: anime.heroUrl || anime.bannerImage || undefined,
       logoUrl: aioMeta?.logo || anime.logoUrl,
     };
   }
@@ -966,8 +1063,8 @@ export function mergeAnikuraMetadataIntoAnimeEntry(
     ...mapped,
     posterUrl: metadata.poster || aioMeta?.poster || anime.posterUrl,
     anikuraPoster: metadata.poster || anime.anikuraPoster,
-    bannerImage: metadata.banner || aioMeta?.background || anime.bannerImage || anime.heroUrl,
-    heroUrl: metadata.banner || aioMeta?.background || anime.heroUrl || anime.bannerImage,
+    bannerImage: metadata.banner || anime.bannerImage || anime.heroUrl,
+    heroUrl: metadata.banner || anime.heroUrl || anime.bannerImage,
     anikuraBanner: metadata.banner || anime.anikuraBanner,
     logoUrl: aioMeta?.logo || anime.logoUrl,
     cast: anime.cast,

@@ -136,7 +136,7 @@ export function mergeDetailSeasons(params: {
   const fallbackDuration = `${baseAnime.episodeDurationMinutes || 24}m`;
   const basePoster = baseAnime.anikuraPoster || baseAioMeta?.poster || baseAnime.posterUrl;
   const baseBackdrop = firstWideArtwork(
-    [baseAnime.anikuraBanner, baseAioMeta?.background, baseAnime.bannerImage, baseAnime.heroUrl],
+    [baseAnime.anikuraBanner, baseAnime.bannerImage, baseAnime.heroUrl],
     [baseAnime.anikuraPoster, baseAioMeta?.poster, baseAnime.posterUrl]
   );
   const parentLogo = baseAioMeta?.logo || baseAnime.logoUrl || '';
@@ -211,7 +211,7 @@ export function mergeDetailSeasons(params: {
       );
 
       const heroImageUrl = firstWideArtwork(
-        [entry.anikuraBanner, entryAioMeta?.background, sequelBackdrop, matchingAioSeason?.heroImageUrl, baseBackdrop],
+        [entry.anikuraBanner, entry.bannerImage, entry.heroUrl, baseAnime.anikuraBanner, baseAnime.bannerImage, baseBackdrop],
         [...posterCandidates, matchingAioSeason?.posterUrl, baseAnime.anikuraPoster, baseAioMeta?.poster, baseAnime.posterUrl]
       );
 
@@ -404,21 +404,18 @@ export function resolveActiveSeasonMedia(params: {
   const targetAioMeta = duplicateParentMeta ? null : rawTargetAioMeta;
 
   const parentBackdrop = firstWideArtwork(
-    [baseAnime.anikuraBanner, baseAioMeta?.background, baseAnime.bannerImage, baseAnime.heroUrl],
+    [baseAnime.anikuraBanner, baseAnime.bannerImage, baseAnime.heroUrl],
     [baseAnime.anikuraPoster, baseAioMeta?.poster, baseAnime.posterUrl]
   );
   const parentPoster =
     baseAnime.anikuraPoster || baseAioMeta?.poster || baseAnime.posterUrl;
   const parentLogo = baseAioMeta?.logo || baseAnime.logoUrl || '';
 
-  const primaryBanner = seasonAnime.anikuraBanner || (isBaseSeries ? baseAnime.anikuraBanner : undefined);
-  const activeAioBackdrop = isBaseSeries
-    ? baseAioMeta?.background
-    : targetAioMeta?.background;
-  const displayedPrimaryBackdrop = primaryBanner || activeAioBackdrop;
+  const primaryBanner = seasonAnime.anikuraBanner || seasonAnime.bannerImage || (isBaseSeries ? (baseAnime.anikuraBanner || baseAnime.bannerImage) : undefined);
+  const displayedPrimaryBackdrop = primaryBanner;
   const fallbackBackdrop = firstWideArtwork(
     [
-      activeAioBackdrop,
+      
       currentSeason?.heroImageUrl,
       seasonAnime.anikuraBanner,
       seasonAnime.bannerImage,

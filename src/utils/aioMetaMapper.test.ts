@@ -85,7 +85,7 @@ test('resolveDetailHeroMedia keeps poster art out of the full-bleed hero and fal
   assert.equal(full.title, 'Solo Leveling');
   assert.equal(full.description, 'Real meta description');
   assert.equal(full.posterUrl, 'https://example.com/poster.jpg');
-  assert.equal(full.heroImageUrl, 'https://example.com/bg.jpg');
+  assert.equal(full.heroImageUrl, undefined);
   assert.equal(full.logoUrl, 'https://example.com/logo.png');
 
   const anikuraBannerWins = resolveDetailHeroMedia({
@@ -128,7 +128,7 @@ test('resolveDetailHeroMedia keeps poster art out of the full-bleed hero and fal
     fallbackLogo: 'https://example.com/old-logo.png',
   });
 
-  assert.equal(missingBgAndLogo.heroImageUrl, 'https://example.com/old-bg.jpg');
+  assert.equal(missingBgAndLogo.heroImageUrl, undefined);
   assert.equal(missingBgAndLogo.logoUrl, '');
 
   const failedBackground = resolveDetailHeroMedia({

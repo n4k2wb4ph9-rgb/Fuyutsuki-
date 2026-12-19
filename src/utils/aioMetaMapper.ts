@@ -80,11 +80,11 @@ export function resolveDetailHeroMedia(params: {
   const posterUrl = params.primaryPoster || params.aioMeta?.poster || params.fallbackPoster || undefined;
 
   const primaryBackground = !params.backgroundFailed
-    ? params.primaryBanner || params.aioMeta?.background || undefined
+    ? params.primaryBanner || undefined
     : undefined;
 
   // Hero art must remain wide: never promote a poster into the full-bleed backdrop.
-  const heroImageUrl = primaryBackground || params.fallbackBackdrop || undefined;
+  const heroImageUrl = primaryBackground || undefined;
 
   // Prefer AIO metadata logos only; stale catalog logos can belong to another
   // season/title and should not be resurrected when metadata has no logo.

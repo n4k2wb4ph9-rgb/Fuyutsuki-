@@ -214,8 +214,8 @@ export function DetailPage() {
           title: current.anikuraTitle || anikuraMetaRef.current?.title || meta.name || current.title,
           synopsis: current.anikuraSynopsis || anikuraMetaRef.current?.synopsis || meta.description || current.synopsis,
           posterUrl: current.anikuraPoster || meta.poster || current.posterUrl,
-          bannerImage: current.anikuraBanner || meta.background || current.bannerImage,
-          heroUrl: current.anikuraBanner || meta.background || current.heroUrl || current.bannerImage,
+          bannerImage: current.anikuraBanner || current.bannerImage || undefined,
+          heroUrl: current.anikuraBanner || current.bannerImage || current.heroUrl || undefined,
           logoUrl: meta.logo || current.logoUrl,
           seasons: mappedSeasons.length > 0 ? mappedSeasons : current.seasons,
         };
@@ -395,7 +395,7 @@ export function DetailPage() {
           aioMeta.videos,
           anime.artTheme,
           `${anime.episodeDurationMinutes || 24}m`,
-          anime.anikuraBanner || aioMeta.background || anime.bannerImage || anime.heroUrl
+          anime.anikuraBanner || anime.bannerImage || anime.heroUrl || undefined
         )
       : [];
 
