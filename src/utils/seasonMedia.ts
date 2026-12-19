@@ -6,6 +6,7 @@ import type {
   TrailerItem,
 } from '../data/mockData';
 import type { AioMetaData } from '../api/aioMeta';
+import { isAnikuraArtworkUrl } from '../services/anikuraCatalog';
 import { buildSeasonsFromAioVideos, resolveDetailHeroMedia } from './aioMetaMapper';
 
 function firstWideArtwork(
@@ -16,7 +17,10 @@ function firstWideArtwork(
     posterCandidates.filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
   );
   return candidates.find(
-    (value): value is string => typeof value === 'string' && Boolean(value.trim()) && !posters.has(value)
+    (value): value is string =>
+      typeof value === 'string' &&
+      isAnikuraArtworkUrl(value, 'banner') &&
+      !posters.has(value)
   );
 }
 

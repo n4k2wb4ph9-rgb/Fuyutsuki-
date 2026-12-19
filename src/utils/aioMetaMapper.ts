@@ -1,5 +1,6 @@
 import type { ArtTheme, SeasonData } from '../data/mockData';
 import type { AioMetaData, AioMetaVideo } from '../api/aioMeta';
+import { isAnikuraArtworkUrl } from '../services/anikuraCatalog';
 
 export function formatAioRuntime(
   runtime?: string | null,
@@ -79,9 +80,10 @@ export function resolveDetailHeroMedia(params: {
     params.primaryDescription?.trim() || params.aioMeta?.description?.trim() || params.fallbackDescription;
   const posterUrl = params.primaryPoster || params.aioMeta?.poster || params.fallbackPoster || undefined;
 
-  const primaryBackground = !params.backgroundFailed
-    ? params.primaryBanner || undefined
-    : undefined;
+  const primaryBackground =
+    !params.backgroundFailed && isAnikuraArtworkUrl(params.primaryBanner, 'banner')
+      ? params.primaryBanner
+      : undefined;
 
   // Hero art must remain wide: never promote a poster into the full-bleed backdrop.
   const heroImageUrl = primaryBackground || undefined;

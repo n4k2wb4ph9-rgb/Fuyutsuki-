@@ -35,7 +35,7 @@ test('mergeDetailSeasons combines Season 1 and Season 2 sequel entries with dist
     id: '2167',
     title: 'Clannad',
     posterUrl: 'https://example.com/clannad-poster.jpg',
-    bannerImage: 'https://example.com/clannad-banner.jpg',
+    anikuraBanner: 'https://www.anikura.club/media/anime/2167/background.jpg',
     releaseYear: '2007',
   });
 
@@ -43,7 +43,7 @@ test('mergeDetailSeasons combines Season 1 and Season 2 sequel entries with dist
     id: '4181',
     title: 'Clannad: After Story',
     posterUrl: 'https://example.com/after-story-poster.jpg',
-    bannerImage: 'https://example.com/after-story-banner.jpg',
+    anikuraBanner: 'https://www.anikura.club/media/anime/4181/background.jpg',
     releaseYear: '2008',
     synopsis: 'Life after graduation.',
   });
@@ -75,14 +75,14 @@ test('mergeDetailSeasons combines Season 1 and Season 2 sequel entries with dist
   assert.equal(seasons.length, 2);
   assert.equal(seasons[0].id, '2167');
   assert.equal(seasons[0].seasonNumber, 1);
-  assert.equal(seasons[0].heroImageUrl, 'https://example.com/clannad-banner.jpg');
+  assert.equal(seasons[0].heroImageUrl, 'https://www.anikura.club/media/anime/2167/background.jpg');
   assert.equal(seasons[0].logoUrl, 'https://aio.example/clannad-logo.png');
 
   assert.equal(seasons[1].id, '4181');
   assert.equal(seasons[1].seasonNumber, 2);
   assert.equal(seasons[1].animeId, '4181');
   assert.equal(seasons[1].title, 'Clannad: After Story');
-  assert.equal(seasons[1].heroImageUrl, 'https://example.com/after-story-banner.jpg');
+  assert.equal(seasons[1].heroImageUrl, 'https://www.anikura.club/media/anime/4181/background.jpg');
   assert.equal(seasons[1].posterUrl, 'https://aio.example/after-story-poster.jpg');
   assert.equal(seasons[1].logoUrl, 'https://aio.example/after-story-logo.png');
 });
@@ -92,13 +92,13 @@ test('resolveActiveSeasonMedia switches artwork and falls back to parent logo on
     id: '2167',
     title: 'Clannad',
     posterUrl: 'https://example.com/clannad-poster.jpg',
-    bannerImage: 'https://example.com/clannad-banner.jpg',
+    anikuraBanner: 'https://www.anikura.club/media/anime/2167/background.jpg',
   });
   const afterStory = makeAnime({
     id: '4181',
     title: 'Clannad: After Story',
     posterUrl: 'https://example.com/after-story-poster.jpg',
-    bannerImage: 'https://example.com/after-story-banner.jpg',
+    anikuraBanner: 'https://www.anikura.club/media/anime/4181/background.jpg',
     synopsis: 'After graduation.',
   });
 
@@ -142,12 +142,12 @@ test('resolveActiveSeasonMedia switches artwork and falls back to parent logo on
 
   assert.equal(s1Active.logoUrl, 'https://aio.example/clannad-logo.png');
   assert.equal(s1Active.usingParentLogoFallback, false);
-  assert.equal(s1Active.heroImageUrl, 'https://example.com/clannad-banner.jpg');
+  assert.equal(s1Active.heroImageUrl, 'https://www.anikura.club/media/anime/2167/background.jpg');
 
   assert.equal(s2Active.effectiveAnimeId, '4181');
   assert.equal(s2Active.title, 'Clannad: After Story');
   assert.equal(s2Active.logoUrl, '');
-  assert.equal(s2Active.heroImageUrl, 'https://example.com/after-story-banner.jpg');
+  assert.equal(s2Active.heroImageUrl, 'https://www.anikura.club/media/anime/4181/background.jpg');
   assert.equal(s2Active.posterUrl, 'https://aio.example/after-story-poster.jpg');
 });
 
@@ -248,7 +248,7 @@ test('mergeDetailSeasons and resolveActiveSeasonMedia ignore duplicate parent AI
   assert.equal(seasons.length, 2);
   assert.equal(seasons[1].id, '4181');
   assert.equal(seasons[1].title, 'Clannad: After Story');
-  assert.equal(seasons[1].heroImageUrl, 'https://anilist.example/after-story-banner.jpg');
+  assert.equal(seasons[1].heroImageUrl, undefined);
   assert.equal(seasons[1].posterUrl, 'https://anilist.example/after-story-poster.jpg');
   assert.equal(seasons[1].logoUrl, '');
   assert.equal(seasons[1].episodes[0].title, 'A Farewell to the End of Summer');
@@ -263,7 +263,7 @@ test('mergeDetailSeasons and resolveActiveSeasonMedia ignore duplicate parent AI
 
   assert.equal(s2Active.effectiveAnimeId, '4181');
   assert.equal(s2Active.title, 'Clannad: After Story');
-  assert.equal(s2Active.heroImageUrl, 'https://anilist.example/after-story-banner.jpg');
+  assert.equal(s2Active.heroImageUrl, undefined);
   assert.equal(s2Active.posterUrl, 'https://anilist.example/after-story-poster.jpg');
   assert.equal(s2Active.logoUrl, '');
   assert.equal(s2Active.averageScore, 89);
@@ -328,7 +328,7 @@ test('Black Clover Season 2 updates artwork, synopsis, ratings, and cast while f
   assert.equal(seasons.length, 2);
   assert.equal(seasons[1].id, '195604');
   assert.equal(seasons[1].animeId, '195604');
-  assert.equal(seasons[1].heroImageUrl, 'https://anilist.example/bc2-spade-banner.jpg');
+  assert.equal(seasons[1].heroImageUrl, undefined);
   assert.equal(seasons[1].posterUrl, 'https://anilist.example/bc2-poster.jpg');
   assert.equal(seasons[1].logoUrl, '');
 
@@ -341,7 +341,7 @@ test('Black Clover Season 2 updates artwork, synopsis, ratings, and cast while f
   });
 
   assert.equal(s2Active.effectiveAnimeId, '195604');
-  assert.equal(s2Active.heroImageUrl, 'https://anilist.example/bc2-spade-banner.jpg');
+  assert.equal(s2Active.heroImageUrl, undefined);
   assert.equal(s2Active.posterUrl, 'https://anilist.example/bc2-poster.jpg');
   assert.equal(s2Active.logoUrl, '');
   assert.equal(s2Active.description, 'As tyranny engulfs the Clover Kingdom, the battle shifts to the Spade Kingdom.');
@@ -388,7 +388,7 @@ test('resolveActiveSeasonMedia falls back to parent backdrop and poster when seq
     sequelChain: [parent, sequelNoArt],
   });
 
-  assert.equal(s2Active.heroImageUrl, 'https://anilist.example/parent-banner.jpg');
+  assert.equal(s2Active.heroImageUrl, undefined);
   assert.equal(s2Active.posterUrl, 'https://aio.example/parent-poster.jpg');
   assert.equal(s2Active.logoUrl, '');
 });

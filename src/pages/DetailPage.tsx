@@ -18,6 +18,8 @@ import { fetchAnimeById, fetchSequelChain } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import {
   fetchAnikuraCatalog,
+  isAnikuraArtworkUrl,
+  resolveAnikuraBannerUrl,
   mergeAnikuraMetadataIntoAnimeEntry,
   type AnikuraMetadata,
 } from '../services/anikuraCatalog';
@@ -655,15 +657,16 @@ export function DetailPage() {
     }
   };
 
-  const isAnikuraHero = (url?: string) =>
-    Boolean(url && /anikura\.club\/media\/anime\/\d+/i.test(url));
   const anikuraHeroUrl = [
     activeSeasonMedia.heroImageUrl,
+    activeSeasonAnime.anikuraBanner,
     anime.anikuraBanner,
-    anime.anikuraId
-      ? `https://www.anikura.club/media/anime/${anime.anikuraId}/background.jpg`
-      : undefined,
-  ].find(isAnikuraHero);
+    resolveAnikuraBannerUrl({
+      id: activeSeasonAnime.anikuraId || anime.anikuraId || '',
+      anikuraId: activeSeasonAnime.anikuraId || anime.anikuraId,
+      banner: undefined,
+    }),
+  ].find((url): url is string => isAnikuraArtworkUrl(url, 'banner'));
   const ambientImageUrl = anikuraHeroUrl;
   const mobileAmbientImageUrl = anikuraHeroUrl;
   const inLibrary = isInLibrary(anime.id);

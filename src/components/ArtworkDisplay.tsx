@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ArtTheme } from '../data/mockData';
 import { useAppState } from '../context/AppStateContext';
-import { fetchAnikuraCatalog } from '../services/anikuraCatalog';
+import {
+  fetchAnikuraCatalog,
+  isAnikuraArtworkUrl,
+  resolveAnikuraBannerUrl,
+  resolveAnikuraPosterUrl,
+} from '../services/anikuraCatalog';
 import {
   getAnimeArtworkUrl,
   getAnimeDisplayTitle,
@@ -74,21 +79,27 @@ export function ArtworkDisplay({
     url: string;
   } | null>(null);
   const anikuraPoster =
-    (variant === 'poster' ? anime?.anikuraPoster : undefined) ||
-    (resolvedAnikuraPoster?.key === lookupKey ? resolvedAnikuraPoster.url : undefined);
-  const anikuraBannerResolved =
-    anime?.anikuraBanner ||
-    (resolvedAnikuraBanner?.key === lookupKey ? resolvedAnikuraBanner.url : undefined) ||
-    (anime?.anikuraId
-      ? `https://www.anikura.club/media/anime/${anime.anikuraId}/background.jpg`
+    (variant === 'poster' && isAnikuraArtworkUrl(anime?.anikuraPoster, 'poster')
+      ? anime?.anikuraPoster
+      : undefined) ||
+    (resolvedAnikuraPoster?.key === lookupKey &&
+    isAnikuraArtworkUrl(resolvedAnikuraPoster.url, 'poster')
+      ? resolvedAnikuraPoster.url
       : undefined);
+  const anikuraBannerResolved =
+    (resolvedAnikuraBanner?.key === lookupKey && resolvedAnikuraBanner.url) ||
+    resolveAnikuraBannerUrl({
+      id: anime?.anikuraId || '',
+      anikuraId: anime?.anikuraId,
+      banner: anime?.anikuraBanner,
+    });
 
   useEffect(() => {
     const needsPoster = variant === 'poster' && !anikuraPoster;
     const hasAnikuraBanner =
-      Boolean(anime?.anikuraBanner && /anikura\.club\/media\//i.test(anime.anikuraBanner)) ||
+      isAnikuraArtworkUrl(anime?.anikuraBanner, 'banner') ||
       (resolvedAnikuraBanner?.key === lookupKey &&
-        Boolean(resolvedAnikuraBanner.url && /anikura\.club\/media\//i.test(resolvedAnikuraBanner.url)));
+        isAnikuraArtworkUrl(resolvedAnikuraBanner.url, 'banner'));
     const needsBanner = variant === 'hero' && strictWideArtwork && !hasAnikuraBanner;
     if (!anime || (!needsPoster && !needsBanner)) return;
     const numericId = /^\d+$/.test(anime.id || '') ? Number(anime.id) : undefined;
@@ -107,16 +118,12 @@ export function ArtworkDisplay({
     )
       .then((metadata) => {
         if (controller.signal.aborted || !metadata) return;
-        if (needsPoster && metadata.poster) {
-          setResolvedAnikuraPoster({ key: lookupKey, url: metadata.poster });
+        if (needsPoster) {
+          const poster = resolveAnikuraPosterUrl(metadata);
+          if (poster) setResolvedAnikuraPoster({ key: lookupKey, url: poster });
         }
         if (needsBanner) {
-          const id = metadata.anikuraId || metadata.id;
-          const banner =
-            (metadata.banner && /anikura\.club\/media\//i.test(metadata.banner)
-              ? metadata.banner
-              : undefined) ||
-            (id ? `https://www.anikura.club/media/anime/${id}/background.jpg` : undefined);
+          const banner = resolveAnikuraBannerUrl(metadata);
           if (banner) {
             setResolvedAnikuraBanner({ key: lookupKey, url: banner });
             if (typeof console !== 'undefined') {
@@ -156,14 +163,10 @@ export function ArtworkDisplay({
         )
       : strictWideArtwork && variant === 'hero'
         ? (() => {
-            const isAnikura = (url?: string) =>
-              Boolean(url && /anikura\.club\/media\/anime\/\d+\/(?:background|banner)/i.test(url));
-            const candidates = [imageUrl, anikuraBannerResolved].filter(isAnikura);
-            if (candidates[0]) return candidates[0];
-            if (anime?.anikuraId) {
-              return `https://www.anikura.club/media/anime/${anime.anikuraId}/background.jpg`;
-            }
-            return undefined;
+            const candidates = [imageUrl, anikuraBannerResolved].filter((url): url is string =>
+              isAnikuraArtworkUrl(url, 'banner')
+            );
+            return candidates[0];
           })()
         : getAnimeArtworkUrl(anime, settings.artworkStyle, variant, imageUrl);
   const displayTitle = anime
@@ -183,7 +186,10 @@ export function ArtworkDisplay({
 
   useEffect(() => {
     setImgFailed(false);
-  }, [selectedImageUrl]);
+    if (strictWideArtwork && variant === 'hero' && isAnikuraArtworkUrl(selectedImageUrl, 'banner')) {
+      console.log('[Anikura] hero banner resolved', selectedImageUrl);
+    }
+  }, [selectedImageUrl, strictWideArtwork, variant]);
 
   if (selectedImageUrl && !imgFailed) {
     return (
@@ -218,14 +224,17 @@ export function ArtworkDisplay({
     <div
       className={`relative h-full w-full overflow-hidden select-none ${className}`}
       style={{
-        background: `radial-gradient(circle at 65% 24%, ${safeTheme.accent}44 0%, transparent 55%), linear-gradient(160deg, ${safeTheme.from} 0%, ${safeTheme.via} 52%, ${safeTheme.to} 100%)`,
+        background:
+          strictWideArtwork && variant === 'hero'
+            ? '#000000'
+            : `radial-gradient(circle at 65% 24%, ${safeTheme.accent}44 0%, transparent 55%), linear-gradient(160deg, ${safeTheme.from} 0%, ${safeTheme.via} 52%, ${safeTheme.to} 100%)`,
       }}
       aria-label={fallbackTitle || displayAlt}
     >
       {/* Atmospheric geometric cinema vector layer */}
       <svg
         viewBox={variant === 'poster' ? '0 0 300 450' : '0 0 480 270'}
-        className="absolute inset-0 h-full w-full opacity-55"
+        className={`absolute inset-0 h-full w-full opacity-55 ${strictWideArtwork && variant === 'hero' ? 'hidden' : ''}`}
         preserveAspectRatio="xMidYMid slice"
         aria-hidden="true"
       >
