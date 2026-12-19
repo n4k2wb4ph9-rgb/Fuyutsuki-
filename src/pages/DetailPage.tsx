@@ -736,7 +736,7 @@ export function DetailPage() {
           resolvedRating={activeSeasonMedia.rating}
           resolvedAverageScore={activeSeasonMedia.averageScore}
           resolvedWriterCredit={activeSeasonMedia.writer || activeSeasonMedia.director}
-          heroImageUrl={anikuraHeroUrl}
+          heroImageUrl={activeSeasonMedia.heroImageUrl}
           posterUrl={activeSeasonMedia.posterUrl}
           logoUrl={activeSeasonMedia.logoUrl}
           usingParentLogoFallback={activeSeasonMedia.usingParentLogoFallback}
