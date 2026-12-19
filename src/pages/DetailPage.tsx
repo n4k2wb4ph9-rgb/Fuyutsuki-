@@ -655,8 +655,17 @@ export function DetailPage() {
     }
   };
 
-  const ambientImageUrl = activeSeasonMedia.heroImageUrl;
-  const mobileAmbientImageUrl = activeSeasonMedia.heroImageUrl;
+  const isAnikuraHero = (url?: string) =>
+    Boolean(url && /anikura\.club\/media\/anime\/\d+/i.test(url));
+  const anikuraHeroUrl = [
+    activeSeasonMedia.heroImageUrl,
+    anime.anikuraBanner,
+    anime.anikuraId
+      ? `https://www.anikura.club/media/anime/${anime.anikuraId}/background.jpg`
+      : undefined,
+  ].find(isAnikuraHero);
+  const ambientImageUrl = anikuraHeroUrl;
+  const mobileAmbientImageUrl = anikuraHeroUrl;
   const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
@@ -734,7 +743,7 @@ export function DetailPage() {
           resolvedRating={activeSeasonMedia.rating}
           resolvedAverageScore={activeSeasonMedia.averageScore}
           resolvedWriterCredit={activeSeasonMedia.writer || activeSeasonMedia.director}
-          heroImageUrl={activeSeasonMedia.heroImageUrl}
+          heroImageUrl={anikuraHeroUrl}
           posterUrl={activeSeasonMedia.posterUrl}
           logoUrl={activeSeasonMedia.logoUrl}
           usingParentLogoFallback={activeSeasonMedia.usingParentLogoFallback}
