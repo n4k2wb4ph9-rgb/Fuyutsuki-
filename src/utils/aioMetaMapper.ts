@@ -80,13 +80,16 @@ export function resolveDetailHeroMedia(params: {
     params.primaryDescription?.trim() || params.aioMeta?.description?.trim() || params.fallbackDescription;
   const posterUrl = params.primaryPoster || params.aioMeta?.poster || params.fallbackPoster || undefined;
 
-  const primaryBackground =
-    !params.backgroundFailed && isAnikuraArtworkUrl(params.primaryBanner, 'banner')
-      ? params.primaryBanner
-      : undefined;
-
-  // Hero art must remain wide: never promote a poster into the full-bleed backdrop.
-  const heroImageUrl = primaryBackground || undefined;
+  // Primary hero: TMDB via AIO Metadata background, then any resolved wide banner.
+  const candidates = !params.backgroundFailed
+    ? [
+        params.aioMeta?.background,
+        params.primaryBanner,
+        params.fallbackBackdrop,
+      ]
+    : [];
+  const heroImageUrl =
+    candidates.find((url) => Boolean(url && String(url).trim())) || undefined;
 
   // Prefer AIO metadata logos only; stale catalog logos can belong to another
   // season/title and should not be resurrected when metadata has no logo.

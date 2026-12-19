@@ -657,18 +657,8 @@ export function DetailPage() {
     }
   };
 
-  const anikuraHeroUrl = [
-    activeSeasonMedia.heroImageUrl,
-    activeSeasonAnime.anikuraBanner,
-    anime.anikuraBanner,
-    resolveAnikuraBannerUrl({
-      id: activeSeasonAnime.anikuraId || anime.anikuraId || '',
-      anikuraId: activeSeasonAnime.anikuraId || anime.anikuraId,
-      banner: undefined,
-    }),
-  ].find((url): url is string => isAnikuraArtworkUrl(url, 'banner'));
-  const ambientImageUrl = anikuraHeroUrl;
-  const mobileAmbientImageUrl = anikuraHeroUrl;
+  const ambientImageUrl = activeSeasonMedia.heroImageUrl;
+  const mobileAmbientImageUrl = activeSeasonMedia.heroImageUrl;
   const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;

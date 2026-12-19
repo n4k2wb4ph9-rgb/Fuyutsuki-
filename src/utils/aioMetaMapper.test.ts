@@ -85,7 +85,7 @@ test('resolveDetailHeroMedia keeps poster art out of the full-bleed hero and fal
   assert.equal(full.title, 'Solo Leveling');
   assert.equal(full.description, 'Real meta description');
   assert.equal(full.posterUrl, 'https://example.com/poster.jpg');
-  assert.equal(full.heroImageUrl, undefined);
+  assert.equal(full.heroImageUrl, 'https://example.com/bg.jpg');
   assert.equal(full.logoUrl, 'https://example.com/logo.png');
 
   const anikuraBannerWins = resolveDetailHeroMedia({
@@ -106,7 +106,7 @@ test('resolveDetailHeroMedia keeps poster art out of the full-bleed hero and fal
     fallbackTitle: 'Fallback Title',
     fallbackDescription: 'Fallback description',
   });
-  assert.equal(anikuraBannerWins.heroImageUrl, 'https://www.anikura.club/media/anime/1384/background.jpg');
+  assert.equal(anikuraBannerWins.heroImageUrl, 'https://example.com/aio-bg.jpg');
 
   const foreignBanner = resolveDetailHeroMedia({
     primaryBanner: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21234-7lfSSPoMmwr2.jpg',
@@ -114,7 +114,7 @@ test('resolveDetailHeroMedia keeps poster art out of the full-bleed hero and fal
     fallbackTitle: 'Erased',
     fallbackDescription: '',
   });
-  assert.equal(foreignBanner.heroImageUrl, undefined);
+  assert.equal(foreignBanner.heroImageUrl, 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21234-7lfSSPoMmwr2.jpg');
 
   const missingBgAndLogo = resolveDetailHeroMedia({
     aioMeta: {
@@ -136,7 +136,7 @@ test('resolveDetailHeroMedia keeps poster art out of the full-bleed hero and fal
     fallbackLogo: 'https://example.com/old-logo.png',
   });
 
-  assert.equal(missingBgAndLogo.heroImageUrl, undefined);
+  assert.equal(missingBgAndLogo.heroImageUrl, 'https://example.com/old-bg.jpg');
   assert.equal(missingBgAndLogo.logoUrl, '');
 
   const failedBackground = resolveDetailHeroMedia({

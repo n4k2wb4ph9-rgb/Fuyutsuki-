@@ -16,10 +16,11 @@ function firstWideArtwork(
   const posters = new Set(
     posterCandidates.filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
   );
+  // Accept TMDB/AIO/AniList/Anikura wide art — only exclude known poster URLs.
   return candidates.find(
     (value): value is string =>
       typeof value === 'string' &&
-      isAnikuraArtworkUrl(value, 'banner') &&
+      Boolean(value.trim()) &&
       !posters.has(value)
   );
 }
@@ -140,7 +141,7 @@ export function mergeDetailSeasons(params: {
   const fallbackDuration = `${baseAnime.episodeDurationMinutes || 24}m`;
   const basePoster = baseAnime.anikuraPoster || baseAioMeta?.poster || baseAnime.posterUrl;
   const baseBackdrop = firstWideArtwork(
-    [baseAnime.anikuraBanner],
+    [baseAioMeta?.background, baseAnime.anikuraBanner, baseAnime.bannerImage, baseAnime.heroUrl],
     [baseAnime.anikuraPoster, baseAioMeta?.poster, baseAnime.posterUrl]
   );
   const parentLogo = baseAioMeta?.logo || baseAnime.logoUrl || '';
@@ -210,12 +211,20 @@ export function mergeDetailSeasons(params: {
 
       const posterCandidates = [entry.anikuraPoster, entryAioMeta?.poster, entry.posterUrl];
       const sequelBackdrop = firstWideArtwork(
-        [entry.anikuraBanner],
+        [entryAioMeta?.background, entry.anikuraBanner, entry.bannerImage, entry.heroUrl],
         posterCandidates
       );
 
       const heroImageUrl = firstWideArtwork(
-        [entry.anikuraBanner, baseAnime.anikuraBanner, baseBackdrop],
+        [
+          entryAioMeta?.background,
+          entry.anikuraBanner,
+          entry.bannerImage,
+          entry.heroUrl,
+          baseAioMeta?.background,
+          baseAnime.anikuraBanner,
+          baseBackdrop,
+        ],
         [...posterCandidates, matchingAioSeason?.posterUrl, baseAnime.anikuraPoster, baseAioMeta?.poster, baseAnime.posterUrl]
       );
 
@@ -415,13 +424,26 @@ export function resolveActiveSeasonMedia(params: {
     baseAnime.anikuraPoster || baseAioMeta?.poster || baseAnime.posterUrl;
   const parentLogo = baseAioMeta?.logo || baseAnime.logoUrl || '';
 
-  const primaryBanner = seasonAnime.anikuraBanner || (isBaseSeries ? baseAnime.anikuraBanner : undefined);
+  // TMDB/AIO Metadata background is the primary detail hero source.
+  const aioBackground = targetAioMeta?.background || (isBaseSeries ? baseAioMeta?.background : undefined);
+  const primaryBanner =
+    aioBackground ||
+    seasonAnime.anikuraBanner ||
+    (isBaseSeries ? baseAnime.anikuraBanner : undefined) ||
+    seasonAnime.bannerImage ||
+    (isBaseSeries ? baseAnime.bannerImage : undefined) ||
+    parentBackdrop;
   const displayedPrimaryBackdrop = primaryBanner;
   const fallbackBackdrop = firstWideArtwork(
     [
+      aioBackground,
       seasonAnime.anikuraBanner,
       baseAnime.anikuraBanner,
+      seasonAnime.bannerImage,
+      baseAnime.bannerImage,
       parentBackdrop,
+      seasonAnime.heroUrl,
+      baseAnime.heroUrl,
     ].filter((candidate) => !backgroundFailed || candidate !== displayedPrimaryBackdrop),
     [
       currentSeason?.posterUrl,
