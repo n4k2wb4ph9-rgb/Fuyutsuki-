@@ -69,12 +69,28 @@ export function ArtworkDisplay({
     key: string;
     url: string;
   } | null>(null);
+  const [resolvedAnikuraBanner, setResolvedAnikuraBanner] = useState<{
+    key: string;
+    url: string;
+  } | null>(null);
   const anikuraPoster =
     (variant === 'poster' ? anime?.anikuraPoster : undefined) ||
     (resolvedAnikuraPoster?.key === lookupKey ? resolvedAnikuraPoster.url : undefined);
+  const anikuraBannerResolved =
+    anime?.anikuraBanner ||
+    (resolvedAnikuraBanner?.key === lookupKey ? resolvedAnikuraBanner.url : undefined) ||
+    (anime?.anikuraId
+      ? `https://www.anikura.club/media/anime/${anime.anikuraId}/background.jpg`
+      : undefined);
 
   useEffect(() => {
-    if (variant !== 'poster' || !anime || anikuraPoster) return;
+    const needsPoster = variant === 'poster' && !anikuraPoster;
+    const needsBanner =
+      variant === 'hero' &&
+      strictWideArtwork &&
+      !anime?.anikuraBanner &&
+      !(resolvedAnikuraBanner?.key === lookupKey && resolvedAnikuraBanner.url);
+    if (!anime || (!needsPoster && !needsBanner)) return;
     const numericId = /^\d+$/.test(anime.id || '') ? Number(anime.id) : undefined;
     const controller = new AbortController();
     fetchAnikuraCatalog(
@@ -90,8 +106,19 @@ export function ArtworkDisplay({
       { signal: controller.signal }
     )
       .then((metadata) => {
-        if (controller.signal.aborted || !metadata?.poster) return;
-        setResolvedAnikuraPoster({ key: lookupKey, url: metadata.poster });
+        if (controller.signal.aborted || !metadata) return;
+        if (needsPoster && metadata.poster) {
+          setResolvedAnikuraPoster({ key: lookupKey, url: metadata.poster });
+        }
+        if (needsBanner && metadata.banner) {
+          setResolvedAnikuraBanner({ key: lookupKey, url: metadata.banner });
+        } else if (needsBanner && (metadata.anikuraId || metadata.id)) {
+          const id = metadata.anikuraId || metadata.id;
+          setResolvedAnikuraBanner({
+            key: lookupKey,
+            url: `https://www.anikura.club/media/anime/${id}/background.jpg`,
+          });
+        }
       })
       .catch(() => {
         // Existing poster artwork remains available if Anikura is offline.
@@ -123,7 +150,8 @@ export function ArtworkDisplay({
           imageIsLandscapeFallback ? undefined : imageUrl
         )
       : strictWideArtwork && variant === 'hero'
-        ? [imageUrl, anime?.anikuraBanner, anime?.bannerImage, anime?.heroUrl].find(
+        ? // Anikura catalog/CDN only — never AniList/TMDB bannerImage as detail hero
+          [imageUrl, anikuraBannerResolved].find(
             (candidate) =>
               Boolean(candidate?.trim()) &&
               candidate !== anime?.posterUrl &&

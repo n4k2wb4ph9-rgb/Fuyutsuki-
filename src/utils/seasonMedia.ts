@@ -415,13 +415,8 @@ export function resolveActiveSeasonMedia(params: {
   const displayedPrimaryBackdrop = primaryBanner;
   const fallbackBackdrop = firstWideArtwork(
     [
-      
-      currentSeason?.heroImageUrl,
       seasonAnime.anikuraBanner,
-      seasonAnime.bannerImage,
-      seasonAnime.heroUrl,
-      baseAnime.bannerImage,
-      baseAnime.heroUrl,
+      baseAnime.anikuraBanner,
       parentBackdrop,
     ].filter((candidate) => !backgroundFailed || candidate !== displayedPrimaryBackdrop),
     [

@@ -311,8 +311,9 @@ export function DetailHeroSection({
     ...artworkSource,
     title: resolvedTitle,
     posterUrl: posterUrl || artworkSource.posterUrl,
-    bannerImage: heroImageUrl || artworkSource.bannerImage,
-    heroUrl: heroImageUrl || artworkSource.heroUrl,
+    bannerImage: heroImageUrl || artworkSource.anikuraBanner || undefined,
+    heroUrl: heroImageUrl || artworkSource.anikuraBanner || undefined,
+    anikuraBanner: artworkSource.anikuraBanner || heroImageUrl,
   };
   const titleArtKey = `s${currentSeasonNumber}:${logoUrl || ''}:${mainTitle}:${titleNameParts.subtitle || ''}`;
 
