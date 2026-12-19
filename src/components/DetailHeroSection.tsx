@@ -66,13 +66,17 @@ function CrossfadeHeroArt({
   imageUrl,
   alt,
   artTheme,
+  anime,
   className,
+  strictWideArtwork,
   onError,
 }: {
   imageUrl?: string;
   alt: string;
   artTheme: AnimeEntry['artTheme'];
+  anime: AnimeEntry;
   className: string;
+  strictWideArtwork?: boolean;
   onError: () => void;
 }) {
   const [activeUrl, setActiveUrl] = useState<string | undefined>(imageUrl);
@@ -111,8 +115,10 @@ function CrossfadeHeroArt({
         <ArtworkDisplay
           imageUrl={activeUrl}
           alt={alt}
+          anime={anime}
           artTheme={artTheme}
           variant="hero"
+          strictWideArtwork={strictWideArtwork}
           onError={onError}
           className={className}
         />
@@ -123,17 +129,20 @@ function CrossfadeHeroArt({
             incomingVisible ? 'opacity-100' : 'opacity-0'
           }`}
         >
-          <img
-            src={incomingUrl}
+          <ArtworkDisplay
+            imageUrl={incomingUrl}
             alt={alt}
-            referrerPolicy="no-referrer"
+            anime={anime}
+            artTheme={artTheme}
+            variant="hero"
+            strictWideArtwork={strictWideArtwork}
             onLoad={() => setIncomingVisible(true)}
             onError={() => {
               setIncomingUrl(undefined);
               setIncomingVisible(false);
               onError();
             }}
-            className={`h-full w-full object-cover ${className}`}
+            className={className}
           />
         </div>
       )}
@@ -143,6 +152,7 @@ function CrossfadeHeroArt({
 
 interface DetailHeroSectionProps {
   anime: AnimeEntry;
+  artworkSource?: AnimeEntry;
   resolvedId?: string;
   resolvedTitle: string;
   resolvedSubtitle?: string;
@@ -171,6 +181,7 @@ interface DetailHeroSectionProps {
 
 export function DetailHeroSection({
   anime,
+  artworkSource = anime,
   resolvedId,
   resolvedTitle,
   resolvedSubtitle,
@@ -294,8 +305,15 @@ export function DetailHeroSection({
     duration: shouldReduceMotion ? 0.01 : 0.45,
     ease: [0.22, 1, 0.36, 1] as const,
   };
-  const mobileArtUrl = posterUrl || heroImageUrl;
-  const desktopArtUrl = heroImageUrl || posterUrl;
+  const mobileArtUrl = heroImageUrl;
+  const desktopArtUrl = heroImageUrl;
+  const artworkAnime: AnimeEntry = {
+    ...artworkSource,
+    title: resolvedTitle,
+    posterUrl: posterUrl || artworkSource.posterUrl,
+    bannerImage: heroImageUrl || artworkSource.bannerImage,
+    heroUrl: heroImageUrl || artworkSource.heroUrl,
+  };
   const titleArtKey = `s${currentSeasonNumber}:${logoUrl || ''}:${mainTitle}:${titleNameParts.subtitle || ''}`;
 
   return (
@@ -359,7 +377,9 @@ export function DetailHeroSection({
               key={`mobile-${anime.id}`}
               imageUrl={mobileArtUrl}
               alt={resolvedTitle}
-              artTheme={anime.artTheme}
+              anime={artworkAnime}
+              artTheme={artworkAnime.artTheme}
+              strictWideArtwork
               onError={onBackgroundError}
               className="h-full w-full object-cover object-top"
             />
@@ -371,7 +391,9 @@ export function DetailHeroSection({
               key={`desktop-${anime.id}`}
               imageUrl={desktopArtUrl}
               alt={resolvedTitle}
-              artTheme={anime.artTheme}
+              anime={artworkAnime}
+              artTheme={artworkAnime.artTheme}
+              strictWideArtwork
               onError={onBackgroundError}
               className="h-full w-full object-cover object-[50%_22%]"
             />

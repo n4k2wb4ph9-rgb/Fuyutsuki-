@@ -1,5 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ArtTheme } from '../data/mockData';
+import { useAppState } from '../context/AppStateContext';
+import { fetchAnikuraCatalog } from '../services/anikuraCatalog';
+import {
+  getAnimeArtworkUrl,
+  getAnimeDisplayTitle,
+  type AnimePresentationSource,
+} from '../utils/animePresentation';
 
 const DEFAULT_ART_THEME: ArtTheme = {
   from: '#0f172a',
@@ -13,39 +20,160 @@ interface ArtworkDisplayProps {
   imageUrl?: string;
   alt: string;
   title?: string;
+  anime?: AnimePresentationSource;
   artTheme?: ArtTheme;
   className?: string;
   variant?: 'poster' | 'landscape' | 'hero';
+  /** Prevent a poster from ever being promoted into the full-bleed detail backdrop. */
+  strictWideArtwork?: boolean;
   onError?: () => void;
+  onLoad?: () => void;
 }
 
 export function ArtworkDisplay({
   imageUrl,
   alt,
   title,
+  anime,
   artTheme = DEFAULT_ART_THEME,
   className = '',
   variant = 'poster',
+  strictWideArtwork = false,
   onError,
+  onLoad,
 }: ArtworkDisplayProps) {
+  const { settings } = useAppState();
   const safeTheme = artTheme ?? DEFAULT_ART_THEME;
+  const lookupKey = useMemo(
+    () =>
+      JSON.stringify([
+        anime?.id || '',
+        anime?.anikuraId || '',
+        anime?.malId || '',
+        anime?.anilistId || '',
+        anime?.kitsuId || '',
+        anime?.tmdbId || '',
+        anime?.title || '',
+      ]),
+    [
+      anime?.id,
+      anime?.anikuraId,
+      anime?.malId,
+      anime?.anilistId,
+      anime?.kitsuId,
+      anime?.tmdbId,
+      anime?.title,
+    ]
+  );
+  const [resolvedAnikuraPoster, setResolvedAnikuraPoster] = useState<{
+    key: string;
+    url: string;
+  } | null>(null);
+  const anikuraPoster =
+    (variant === 'poster' ? anime?.anikuraPoster : undefined) ||
+    (resolvedAnikuraPoster?.key === lookupKey ? resolvedAnikuraPoster.url : undefined);
+
+  useEffect(() => {
+    if (variant !== 'poster' || !anime || anikuraPoster) return;
+    const numericId = /^\d+$/.test(anime.id || '') ? Number(anime.id) : undefined;
+    const controller = new AbortController();
+    fetchAnikuraCatalog(
+      {
+        id: anime.anikuraId,
+        anikuraId: anime.anikuraId,
+        malId: anime.malId,
+        anilistId: anime.anilistId || numericId,
+        kitsuId: anime.kitsuId,
+        tmdbId: anime.tmdbId,
+        title: anime.title,
+      },
+      { signal: controller.signal }
+    )
+      .then((metadata) => {
+        if (controller.signal.aborted || !metadata?.poster) return;
+        setResolvedAnikuraPoster({ key: lookupKey, url: metadata.poster });
+      })
+      .catch(() => {
+        // Existing poster artwork remains available if Anikura is offline.
+      });
+    return () => controller.abort();
+  }, [
+    variant,
+    anikuraPoster,
+    lookupKey,
+    anime?.id,
+    anime?.anikuraId,
+    anime?.malId,
+    anime?.anilistId,
+    anime?.kitsuId,
+    anime?.tmdbId,
+    anime?.title,
+  ]);
+
+  const imageIsLandscapeFallback = Boolean(
+    imageUrl && (imageUrl === anime?.bannerImage || imageUrl === anime?.heroUrl)
+  );
+  const selectedImageUrl =
+    variant === 'poster'
+      ? anikuraPoster ||
+        getAnimeArtworkUrl(
+          anime,
+          settings.artworkStyle,
+          'poster',
+          imageIsLandscapeFallback ? undefined : imageUrl
+        )
+      : strictWideArtwork && variant === 'hero'
+        ? [imageUrl, anime?.anikuraBanner, anime?.bannerImage, anime?.heroUrl].find(
+            (candidate) =>
+              Boolean(candidate?.trim()) &&
+              candidate !== anime?.posterUrl &&
+              candidate !== anime?.anikuraPoster
+          )
+        : getAnimeArtworkUrl(anime, settings.artworkStyle, variant, imageUrl);
+  const displayTitle = anime
+    ? getAnimeDisplayTitle(anime, settings.titleLanguage)
+    : title;
+  const knownAnimeTitles = [
+    anime?.title,
+    anime?.englishTitle,
+    anime?.romajiTitle,
+    anime?.nativeTitle,
+  ].filter((value): value is string => Boolean(value?.trim()));
+  const isAnimeTitle = (value?: string) =>
+    Boolean(value && knownAnimeTitles.some((known) => known.trim() === value.trim()));
+  const displayAlt = isAnimeTitle(alt) ? displayTitle || alt : alt;
+  const fallbackTitle = isAnimeTitle(title) ? displayTitle : title || displayTitle;
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     setImgFailed(false);
-  }, [imageUrl]);
+  }, [selectedImageUrl]);
 
-  if (imageUrl && !imgFailed) {
+  if (selectedImageUrl && !imgFailed) {
     return (
       <img
-        src={imageUrl}
-        alt={alt}
+        src={selectedImageUrl}
+        alt={displayAlt}
         referrerPolicy="no-referrer"
+        onLoad={(event) => {
+          if (
+            strictWideArtwork &&
+            variant === 'hero' &&
+            event.currentTarget.naturalWidth > 0 &&
+            event.currentTarget.naturalHeight > 0 &&
+            event.currentTarget.naturalWidth / event.currentTarget.naturalHeight < 1.2
+          ) {
+            setImgFailed(true);
+            onError?.();
+            return;
+          }
+          onLoad?.();
+        }}
         onError={() => {
           setImgFailed(true);
           onError?.();
         }}
-        className={`h-full w-full object-cover ${className}`}
+        className={`${variant === 'poster' ? 'aspect-[2/3] object-cover' : 'object-cover'} h-full w-full ${className}`}
       />
     );
   }
@@ -56,7 +184,7 @@ export function ArtworkDisplay({
       style={{
         background: `radial-gradient(circle at 65% 24%, ${safeTheme.accent}44 0%, transparent 55%), linear-gradient(160deg, ${safeTheme.from} 0%, ${safeTheme.via} 52%, ${safeTheme.to} 100%)`,
       }}
-      aria-label={alt}
+      aria-label={fallbackTitle || displayAlt}
     >
       {/* Atmospheric geometric cinema vector layer */}
       <svg
@@ -114,11 +242,11 @@ export function ArtworkDisplay({
         )}
       </svg>
 
-      {title && variant === 'poster' && (
+      {fallbackTitle && variant === 'poster' && (
         <div className="relative z-10 flex h-full flex-col justify-end bg-gradient-to-t from-black/85 via-transparent to-black/20 p-4">
           <div className="pb-5">
             <p className="text-lg font-black uppercase leading-tight tracking-tight text-white/95 drop-shadow">
-              {title}
+              {fallbackTitle}
             </p>
           </div>
         </div>

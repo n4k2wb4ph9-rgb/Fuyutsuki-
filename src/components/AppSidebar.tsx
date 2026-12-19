@@ -14,6 +14,7 @@ import {
 import { useAppState } from '../context/AppStateContext';
 import { pickRandomCatalogId } from '../utils/catalog';
 import { ArtworkDisplay } from './ArtworkDisplay';
+import { AnimeTitleText } from './AnimeTitleText';
 
 const MENU_PRIMARY_CATEGORIES = [
   { to: '/', label: 'Home' },
@@ -290,10 +291,11 @@ export function AppSidebar() {
                                   onClick={handleClose}
                                   className="flex items-center gap-2.5 rounded-lg px-1 py-2 transition-colors hover:bg-white/10"
                                 >
-                                  <div className="h-10 w-7 shrink-0 overflow-hidden rounded bg-[#1C1C1E]">
+                                  <div className="aspect-[2/3] h-10 shrink-0 overflow-hidden rounded bg-[#1C1C1E]">
                                     <ArtworkDisplay
                                       imageUrl={item.posterUrl}
                                       alt={item.title}
+                                      anime={item}
                                       artTheme={item.artTheme}
                                       variant="poster"
                                       className="h-full w-full object-cover"
@@ -301,7 +303,7 @@ export function AppSidebar() {
                                   </div>
                                   <div className="min-w-0 flex-1">
                                     <p className="truncate text-xs font-semibold text-white">
-                                      {item.title}
+                                      <AnimeTitleText anime={item} />
                                     </p>
                                     <p className="truncate text-[11px] text-[#8E8E93]">
                                       {item.genre} · {item.studio}

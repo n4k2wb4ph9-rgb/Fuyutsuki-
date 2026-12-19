@@ -64,29 +64,27 @@ export function resolveDetailHeroMedia(params: {
   aioMeta?: AioMetaData | null;
   backgroundFailed?: boolean;
   logoFailed?: boolean;
+  primaryBanner?: string;
+  primaryPoster?: string;
+  primaryTitle?: string;
+  primaryDescription?: string;
   fallbackBackdrop?: string;
   fallbackPoster?: string;
   fallbackLogo?: string;
   fallbackTitle: string;
   fallbackDescription: string;
 }) {
-  const title = params.aioMeta?.name?.trim() || params.fallbackTitle;
+  const title = params.primaryTitle?.trim() || params.aioMeta?.name?.trim() || params.fallbackTitle;
   const description =
-    params.aioMeta?.description?.trim() || params.fallbackDescription;
-  const posterUrl = params.aioMeta?.poster || params.fallbackPoster || undefined;
+    params.primaryDescription?.trim() || params.aioMeta?.description?.trim() || params.fallbackDescription;
+  const posterUrl = params.primaryPoster || params.aioMeta?.poster || params.fallbackPoster || undefined;
 
-  const primaryBackground =
-    !params.backgroundFailed && params.aioMeta?.background
-      ? params.aioMeta.background
-      : undefined;
+  const primaryBackground = !params.backgroundFailed
+    ? params.primaryBanner || params.aioMeta?.background || undefined
+    : undefined;
 
-  // Fallback gracefully to poster when meta.background is missing or fails
-  const heroImageUrl =
-    primaryBackground ||
-    params.aioMeta?.poster ||
-    params.fallbackBackdrop ||
-    params.fallbackPoster ||
-    undefined;
+  // Hero art must remain wide: never promote a poster into the full-bleed backdrop.
+  const heroImageUrl = primaryBackground || params.fallbackBackdrop || undefined;
 
   // Prefer AIO metadata logos only; stale catalog logos can belong to another
   // season/title and should not be resurrected when metadata has no logo.

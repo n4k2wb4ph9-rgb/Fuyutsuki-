@@ -5,6 +5,8 @@ import { ChevronRight, Tv } from 'lucide-react';
 import type { AnimeEntry } from '../data/mockData';
 import { ArtworkDisplay } from './ArtworkDisplay';
 import { HeroTitle } from './HeroTitle';
+import { useAppState } from '../context/AppStateContext';
+import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { fetchAioMeta } from '../api/aioMeta';
 import { deriveSpotlightCallout } from '../utils/homeCarousels';
 
@@ -15,6 +17,8 @@ interface SpotlightCardProps {
 }
 
 function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
+  const { settings } = useAppState();
+  const displayTitle = getAnimeDisplayTitle(anime, settings.titleLanguage);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
 
@@ -53,12 +57,13 @@ function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
       <Link
         to={`/anime/${anime.id}`}
         state={{ anime }}
-        aria-label={`${anime.title} — ${callout.callout}`}
-        className="group relative block aspect-[3/4] w-full overflow-hidden rounded-[22px] border border-white/14 bg-[#141416] text-left shadow-[0_18px_42px_rgba(0,0,0,0.65)] focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+        aria-label={`${displayTitle} — ${callout.callout}`}
+        className="group relative block aspect-[2/3] w-full overflow-hidden rounded-[22px] border border-white/14 bg-[#141416] text-left shadow-[0_18px_42px_rgba(0,0,0,0.65)] focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
       >
         <ArtworkDisplay
           imageUrl={anime.posterUrl || anime.heroUrl || anime.bannerImage}
-          alt={anime.title}
+          alt={displayTitle}
+          anime={anime}
           artTheme={anime.artTheme}
           variant="poster"
           className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
@@ -77,7 +82,7 @@ function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
           </span>
 
           <HeroTitle
-            title={anime.title}
+            title={displayTitle}
             logoUrl={!logoFailed ? logoUrl : null}
             align="left"
             maxHeightClassName="max-h-[52px] sm:max-h-[60px]"

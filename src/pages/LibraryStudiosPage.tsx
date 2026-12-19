@@ -172,6 +172,7 @@ export function LibraryStudiosPage() {
                       <ArtworkDisplay
                         imageUrl={studio.avatarUrl}
                         alt={studio.name}
+                        anime={studio.animeList[0]}
                         artTheme={studio.artTheme}
                         variant="poster"
                         className="h-full w-full object-cover"

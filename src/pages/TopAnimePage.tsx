@@ -13,6 +13,10 @@ import { useAppState } from '../context/AppStateContext';
 import { browseAniListAnime } from '../api/anilist';
 import type { AnimeEntry } from '../data/mockData';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import {
+  AnimeTitleText,
+  useAnimeTitleResolver,
+} from '../components/AnimeTitleText';
 import { buildFullTopAnimeList } from '../utils/profileDetailData';
 import {
   deriveProfilePaletteFromHex,
@@ -23,6 +27,7 @@ import {
 
 export function TopAnimePage() {
   const navigate = useNavigate();
+  const getAnimeTitle = useAnimeTitleResolver();
   const {
     trendingAnime,
     catalogMap,
@@ -202,7 +207,8 @@ export function TopAnimePage() {
                   <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#1C1C1E] ring-1 ring-white/10">
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
-                      alt={anime.title}
+                      alt={getAnimeTitle(anime)}
+                      anime={anime}
                       artTheme={anime.artTheme}
                       variant="poster"
                       className="h-full w-full object-cover"
@@ -210,7 +216,7 @@ export function TopAnimePage() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[15px] font-semibold text-white">
-                      {anime.title}
+                      <AnimeTitleText anime={anime} />
                     </p>
                     <p className="mt-0.5 truncate text-xs text-white/75">
                       {anime.studio} · {anime.releaseYear || '2025'}
@@ -224,7 +230,7 @@ export function TopAnimePage() {
                     onClick={() =>
                       setOpenMenuId((prev) => (prev === anime.id ? null : anime.id))
                     }
-                    aria-label={`More actions for ${anime.title}`}
+                    aria-label={`More actions for ${getAnimeTitle(anime)}`}
                     aria-expanded={isMenuOpen}
                     className="flex h-11 w-11 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white active:scale-95"
                   >
@@ -266,7 +272,7 @@ export function TopAnimePage() {
                           type="button"
                           onClick={() => {
                             setOpenMenuId(null);
-                            toggleFavorite(anime.id, anime.title);
+                            toggleFavorite(anime.id, getAnimeTitle(anime));
                           }}
                           className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
                         >
@@ -283,7 +289,7 @@ export function TopAnimePage() {
                           type="button"
                           onClick={() => {
                             setOpenMenuId(null);
-                            toggleLibrary(anime.id, anime.title);
+                            toggleLibrary(anime.id, getAnimeTitle(anime));
                           }}
                           className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
                         >

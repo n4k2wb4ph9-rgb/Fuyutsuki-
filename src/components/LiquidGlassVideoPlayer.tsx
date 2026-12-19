@@ -4,6 +4,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAppState } from '../context/AppStateContext';
 import { getSavedResumeTime } from '../utils/catalog';
 import {
+  getAnimeArtworkUrl,
+  getAnimeDisplayTitle,
+} from '../utils/animePresentation';
+import {
   AppleTVPlayer,
   STREAM_PROVIDER_OPTIONS,
   type StreamProviderId,
@@ -35,6 +39,7 @@ export function LiquidGlassVideoPlayer() {
   );
 
   const anime = activePlayer ? getAnimeById(activePlayer.animeId) : undefined;
+  const displayTitle = anime ? getAnimeDisplayTitle(anime, settings.titleLanguage) : '';
   const seasonData =
     (anime?.seasons ?? []).find((s) => s.seasonNumber === activePlayer?.season) ??
     (anime?.seasons ?? [])[0];
@@ -42,6 +47,14 @@ export function LiquidGlassVideoPlayer() {
   const episode =
     episodes.find((ep) => ep.number === activePlayer?.episodeNumber) ??
     episodes[0];
+  const playerArtwork = anime
+    ? getAnimeArtworkUrl(
+        anime,
+        settings.artworkStyle,
+        'hero',
+        episode?.imageUrl || anime.heroUrl || anime.posterUrl
+      )
+    : undefined;
 
   const watchHistoryRef = useRef(watchHistory);
   watchHistoryRef.current = watchHistory;
@@ -77,7 +90,7 @@ export function LiquidGlassVideoPlayer() {
           transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
           role="dialog"
           aria-modal="true"
-          aria-label={`Now playing ${anime.title} ${episode.title}`}
+          aria-label={`Now playing ${displayTitle} ${episode.title}`}
           className="fixed inset-0 z-[100] h-[100dvh] w-full bg-black text-white select-none"
         >
           <AppleTVPlayer
@@ -85,7 +98,7 @@ export function LiquidGlassVideoPlayer() {
             anilistId={anime.id}
             malId={anime.malId}
             kitsuId={anime.kitsuId}
-            title={anime.title}
+            title={displayTitle}
             releaseYear={anime.releaseYear}
             badges={anime.badges}
             episodeNumber={episode.number}
@@ -94,7 +107,7 @@ export function LiquidGlassVideoPlayer() {
                 ? anime.subtitle || 'Feature Film'
                 : `S${activePlayer.season} E${episode.number} · ${episode.title}`
             }
-            posterUrl={episode.imageUrl || anime.heroUrl || anime.posterUrl}
+            posterUrl={playerArtwork}
             audioMode={audioMode}
             onAudioModeChange={(mode) => {
               setAudioMode(mode);
@@ -128,7 +141,7 @@ export function LiquidGlassVideoPlayer() {
             onBack={closePlayer}
             backLabel="Back"
             isFavorite={isFavorite(anime.id)}
-            onToggleFavorite={() => toggleFavorite(anime.id, anime.title)}
+            onToggleFavorite={() => toggleFavorite(anime.id, displayTitle)}
             isWatched={isEpisodeWatched(anime.id, activePlayer.season, episode.number)}
             onToggleWatched={() =>
               toggleEpisodeWatched(anime.id, activePlayer.season, episode.number)

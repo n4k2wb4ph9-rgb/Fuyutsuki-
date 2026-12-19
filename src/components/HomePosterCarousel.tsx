@@ -12,6 +12,10 @@ import {
 } from 'lucide-react';
 import type { AnimeEntry } from '../data/mockData';
 import { ArtworkDisplay } from './ArtworkDisplay';
+import {
+  AnimeTitleText,
+  useAnimeTitleResolver,
+} from './AnimeTitleText';
 import { useAppState } from '../context/AppStateContext';
 import { clampProgress, type WatchHistoryRecord } from '../utils/catalog';
 import { formatContinueCardEpisodeLabel } from '../utils/homeCarousels';
@@ -33,6 +37,7 @@ interface ContinueItemCardModel {
 
 export function HomeContinueWatchingCarousel() {
   const navigate = useNavigate();
+  const getAnimeTitle = useAnimeTitleResolver();
   const {
     isAuthenticated,
     requestAuth,
@@ -107,17 +112,18 @@ export function HomeContinueWatchingCarousel() {
           animeId: rec.animeId,
           season: rec.season || 1,
           episodeNumber: epNumber,
-          title: catalogAnime?.title || rec.title || `Anime #${rec.animeId}`,
+          title: catalogAnime ? getAnimeTitle(catalogAnime) : rec.title || `Anime #${rec.animeId}`,
           episodeLabel: formatContinueCardEpisodeLabel(
             rec,
             catalogAnime?.episodeDurationMinutes ?? 24
           ),
           imageUrl:
+            catalogAnime?.anikuraPoster ||
+            catalogAnime?.posterUrl ||
+            rec.posterUrl ||
             catalogAnime?.heroUrl ||
             catalogAnime?.bannerImage ||
-            catalogAnime?.posterUrl ||
-            rec.heroUrl ||
-            rec.posterUrl,
+            rec.heroUrl,
           artTheme: catalogAnime?.artTheme ?? {
             from: '#111827',
             via: '#1f2937',
@@ -147,7 +153,7 @@ export function HomeContinueWatchingCarousel() {
       animeId: anime.id,
       season: 1,
       episodeNumber: 1,
-      title: anime.title,
+      title: getAnimeTitle(anime),
       episodeLabel: formatContinueCardEpisodeLabel(
         { season: 1, episodeNumber: 1 },
         anime.episodeDurationMinutes ?? 24
@@ -220,9 +226,9 @@ export function HomeContinueWatchingCarousel() {
           return (
             <div
               key={card.key}
-              className="relative w-[262px] shrink-0 sm:w-[304px]"
+              className="relative w-[140px] shrink-0 sm:w-[168px]"
             >
-              <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E]">
+              <div className="relative aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E]">
                 <button
                   type="button"
                   onClick={() =>
@@ -233,14 +239,15 @@ export function HomeContinueWatchingCarousel() {
                       card.resumeTime
                     )
                   }
-                  aria-label={`Continue watching ${card.title} ${card.episodeLabel}`}
+                  aria-label={`Continue watching ${card.catalogAnime ? getAnimeTitle(card.catalogAnime) : card.title} ${card.episodeLabel}`}
                   className="group block h-full w-full text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                 >
                   <ArtworkDisplay
                     imageUrl={card.imageUrl}
-                    alt={card.title}
+                    alt={card.catalogAnime ? getAnimeTitle(card.catalogAnime) : card.title}
+                    anime={card.catalogAnime}
                     artTheme={card.artTheme}
-                    variant="landscape"
+                    variant="poster"
                     className="transition-transform duration-300 group-hover:scale-[1.03]"
                   />
                   <div
@@ -250,7 +257,11 @@ export function HomeContinueWatchingCarousel() {
 
                   <div className="absolute right-11 bottom-3.5 left-3.5 text-left">
                     <p className="truncate text-[15px] font-extrabold tracking-tight text-white drop-shadow">
-                      {card.title}
+                      {card.catalogAnime ? (
+                        <AnimeTitleText anime={card.catalogAnime} />
+                      ) : (
+                        card.title
+                      )}
                     </p>
                     <div className="mt-1 flex items-center gap-1.5 text-[12px] font-semibold text-white/90">
                       <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] bg-white text-black">
@@ -264,7 +275,7 @@ export function HomeContinueWatchingCarousel() {
                 {/* Options trigger button */}
                 <button
                   type="button"
-                  aria-label={`Options for ${card.title}`}
+                  aria-label={`Options for ${card.catalogAnime ? getAnimeTitle(card.catalogAnime) : card.title}`}
                   aria-expanded={isMenuOpen}
                   onClick={() =>
                     setOpenMenuKey((prev) => (prev === card.key ? null : card.key))
@@ -349,7 +360,10 @@ export function HomeContinueWatchingCarousel() {
                         type="button"
                         onClick={() => {
                           setOpenMenuKey(null);
-                          toggleLibrary(card.animeId, card.title);
+                          toggleLibrary(
+                            card.animeId,
+                            card.catalogAnime ? getAnimeTitle(card.catalogAnime) : card.title
+                          );
                         }}
                         className="flex w-full items-center gap-2.5 border-t border-white/10 px-4 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/10"
                       >
@@ -369,6 +383,7 @@ export function HomeContinueWatchingCarousel() {
 }
 
 export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
+  const getAnimeTitle = useAnimeTitleResolver();
   if (items.length === 0) return null;
 
   return (
@@ -404,12 +419,13 @@ export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
               <Link
                 to={`/anime/${show.id}`}
                 state={{ anime: show }}
-                aria-label={`#${rank} ${show.title}, ${show.genre}`}
+                aria-label={`#${rank} ${getAnimeTitle(show)}, ${show.genre}`}
                 className="group relative block aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E] focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
               >
                 <ArtworkDisplay
                   imageUrl={show.posterUrl}
-                  alt={show.title}
+                  alt={getAnimeTitle(show)}
+                  anime={show}
                   artTheme={show.artTheme}
                   variant="poster"
                   className="transition-transform duration-300 group-hover:scale-[1.03]"
@@ -434,7 +450,7 @@ export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
                 />
                 <div className="absolute right-2.5 bottom-2.5 left-2.5 text-center">
                   <p className="line-clamp-2 text-[13px] leading-tight font-bold tracking-tight text-white drop-shadow">
-                    {show.title}
+                    <AnimeTitleText anime={show} />
                   </p>
                   <p className="mt-0.5 truncate text-[11px] font-medium text-white/75">
                     {show.genre}
@@ -462,6 +478,7 @@ export function HomePosterCarousel({
   to,
   items,
 }: HomePosterCarouselProps) {
+  const getAnimeTitle = useAnimeTitleResolver();
   if (items.length === 0) return null;
 
   const typeParam = id.includes('tv') ? 'tv' : id.includes('movies') ? 'movies' : id.includes('genre') || id.includes('comedy') || id.includes('fantasy') || id.includes('action') || id.includes('drama') || id.includes('sci-fi') ? 'genre' : 'all';
@@ -499,21 +516,22 @@ export function HomePosterCarousel({
             <Link
               to={`/anime/${item.id}`}
               state={{ anime: item }}
-              aria-label={item.title}
+              aria-label={getAnimeTitle(item)}
               className="group block text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
             >
               <div className="aspect-[2/3] w-full overflow-hidden rounded-[14px] border border-white/10 bg-[#1C1C1E] sm:rounded-2xl">
                 <ArtworkDisplay
                   imageUrl={item.posterUrl}
-                  alt={item.title}
-                  title={item.posterUrl ? undefined : item.title}
+                  alt={getAnimeTitle(item)}
+                  title={item.posterUrl ? undefined : getAnimeTitle(item)}
+                  anime={item}
                   artTheme={item.artTheme}
                   variant="poster"
                   className="transition-transform duration-300 group-hover:scale-[1.03]"
                 />
               </div>
               <p className="mt-2 truncate text-[13px] font-bold tracking-tight text-white">
-                {item.title}
+                <AnimeTitleText anime={item} />
               </p>
               <p className="truncate text-[11px] font-medium text-white/60">
                 {item.genre || item.categoryLabel || 'Anime'}

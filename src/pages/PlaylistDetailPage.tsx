@@ -20,6 +20,10 @@ import { fetchAioMeta } from '../api/aioMeta';
 import type { AnimeEntry } from '../data/mockData';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import {
+  AnimeTitleText,
+  useAnimeTitleResolver,
+} from '../components/AnimeTitleText';
+import {
   buildProfileTrailers,
   type TrailerCardItem,
 } from '../utils/profileData';
@@ -30,6 +34,7 @@ import {
 } from '../utils/profileDetailData';
 
 export function PlaylistDetailPage() {
+  const getAnimeTitle = useAnimeTitleResolver();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const {
@@ -341,7 +346,7 @@ export function PlaylistDetailPage() {
   const handlePlayFirst = () => {
     const first = tracks[0];
     if (!first) return;
-    showToast(`Playing ${first.title} · Episode 1`);
+    showToast(`Playing ${getAnimeTitle(first)} · Episode 1`);
     openPlayer(first.id, 1, 1);
   };
 
@@ -352,7 +357,7 @@ export function PlaylistDetailPage() {
       1,
       Math.floor(Math.random() * Math.min(picked.totalEpisodes ?? 12, 12)) + 1
     );
-    showToast(`Shuffling: ${picked.title} · Episode ${randomEp}`);
+    showToast(`Shuffling: ${getAnimeTitle(picked)} · Episode ${randomEp}`);
     openPlayer(picked.id, 1, randomEp);
   };
 
@@ -647,7 +652,7 @@ export function PlaylistDetailPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span className="min-w-0 flex-1 truncate text-base font-bold text-white">
-                          {anime.title}
+                          <AnimeTitleText anime={anime} />
                         </span>
                         <span className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-[11px] font-semibold tabular-nums text-gray-300">
                           {episodeBadge}
@@ -667,7 +672,7 @@ export function PlaylistDetailPage() {
                           prev === anime.id ? null : anime.id
                         )
                       }
-                      aria-label={`More actions for ${anime.title}`}
+                      aria-label={`More actions for ${getAnimeTitle(anime)}`}
                       className="flex h-11 w-11 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white"
                     >
                       <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
@@ -708,7 +713,7 @@ export function PlaylistDetailPage() {
                             type="button"
                             onClick={() => {
                               setOpenTrackMenuId(null);
-                              toggleFavorite(anime.id, anime.title);
+                              toggleFavorite(anime.id, getAnimeTitle(anime));
                             }}
                             className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
                           >
@@ -725,7 +730,7 @@ export function PlaylistDetailPage() {
                             type="button"
                             onClick={() => {
                               setOpenTrackMenuId(null);
-                              toggleLibrary(anime.id, anime.title);
+                              toggleLibrary(anime.id, getAnimeTitle(anime));
                             }}
                             className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
                           >
@@ -775,17 +780,18 @@ export function PlaylistDetailPage() {
                   state={{ anime }}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
                       alt={anime.title}
+                      anime={anime}
                       artTheme={anime.artTheme}
                       variant="poster"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </div>
                   <p className="mt-2 truncate text-sm font-semibold text-white">
-                    {anime.title}
+                    <AnimeTitleText anime={anime} />
                   </p>
                   <p className="truncate text-xs tabular-nums text-gray-400">
                     {anime.totalEpisodes ?? 12}{' '}
@@ -820,14 +826,15 @@ export function PlaylistDetailPage() {
                     });
                   }
                 }}
-                className="group w-[290px] shrink-0 text-left sm:w-[332px]"
+                className="group w-[150px] shrink-0 text-left sm:w-[178px]"
               >
-                <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/15">
+                <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/15">
                   <ArtworkDisplay
-                    imageUrl={trailer.thumbnailUrl}
+                    imageUrl={trailer.anime.anikuraPoster || trailer.anime.posterUrl}
                     alt={trailer.title}
+                    anime={trailer.anime}
                     artTheme={trailer.anime.artTheme}
-                    variant="hero"
+                    variant="poster"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                   <span className="absolute right-3 bottom-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-md ring-1 ring-white/20">
@@ -872,17 +879,18 @@ export function PlaylistDetailPage() {
                   state={{ anime }}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
                       alt={anime.title}
+                      anime={anime}
                       artTheme={anime.artTheme}
                       variant="poster"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </div>
                   <p className="mt-2 truncate text-sm font-semibold text-white">
-                    {anime.title}
+                    <AnimeTitleText anime={anime} />
                   </p>
                   <p className="truncate text-xs tabular-nums text-gray-400">
                     {anime.releaseYear || '2025'}
@@ -920,10 +928,11 @@ export function PlaylistDetailPage() {
                   state={{ anime: item.targetAnime }}
                   className="group block"
                 >
-                  <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
+                  <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={item.coverUrl}
                       alt={item.title}
+                      anime={item.targetAnime}
                       artTheme={item.targetAnime.artTheme}
                       variant="poster"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -969,17 +978,18 @@ export function PlaylistDetailPage() {
                   state={{ anime }}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/12">
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
                       alt={anime.title}
+                      anime={anime}
                       artTheme={anime.artTheme}
                       variant="poster"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </div>
                   <p className="mt-2 truncate text-sm font-semibold text-white">
-                    {anime.title}
+                    <AnimeTitleText anime={anime} />
                   </p>
                   <p className="truncate text-xs text-gray-400">
                     {anime.studio}
@@ -1076,7 +1086,7 @@ export function PlaylistDetailPage() {
               ) : (
                 <div className="flex flex-col items-center gap-4 py-8">
                   <p className="text-sm text-gray-300">
-                    Ready to stream {activeTrailer.anime.title}.
+                    Ready to stream {getAnimeTitle(activeTrailer.anime)}.
                   </p>
                   <button
                     type="button"

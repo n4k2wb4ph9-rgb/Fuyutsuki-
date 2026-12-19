@@ -5,6 +5,10 @@ import { Check, Layers } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import {
+  AnimeTitleText,
+  useAnimeTitleResolver,
+} from '../components/AnimeTitleText';
+import {
   LibraryPlayShuffleBar,
   LibrarySubHeader,
 } from '../components/library/LibraryPrimitives';
@@ -17,6 +21,7 @@ import {
 } from '../utils/libraryData';
 
 export function LibrarySeriesPage() {
+  const getAnimeTitle = useAnimeTitleResolver();
   const [searchParams, setSearchParams] = useSearchParams();
   const downloadedOnly = searchParams.get('downloaded') === '1';
   const studioFilter = searchParams.get('studio') || undefined;
@@ -93,14 +98,14 @@ export function LibrarySeriesPage() {
   const handlePlay = () => {
     const first = seriesList[0];
     if (!first) return;
-    showToast(`Playing ${first.title} · Episode 1`);
+    showToast(`Playing ${getAnimeTitle(first)} · Episode 1`);
     openPlayer(first.id, 1, 1);
   };
 
   const handleShuffle = () => {
     const picked = pickRandomItem(seriesList);
     if (!picked) return;
-    showToast(`Shuffling ${picked.title}`);
+    showToast(`Shuffling ${getAnimeTitle(picked)}`);
     openPlayer(picked.id, 1, 1);
   };
 
@@ -232,7 +237,7 @@ export function LibrarySeriesPage() {
           <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4" aria-busy="true">
             {Array.from({ length: 6 }).map((_, idx) => (
               <div key={idx}>
-                <div className="aspect-square w-full animate-pulse rounded-xl bg-white/10" />
+                <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-white/10" />
                 <div className="mt-2 h-4 w-3/4 animate-pulse rounded bg-white/10" />
                 <div className="mt-1 h-3 w-1/2 animate-pulse rounded bg-white/10" />
               </div>
@@ -255,10 +260,11 @@ export function LibrarySeriesPage() {
                   state={{ anime }}
                   className="group block"
                 >
-                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/10">
+                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/10">
                     <ArtworkDisplay
                       imageUrl={anime.posterUrl || anime.heroUrl}
                       alt={anime.title}
+                      anime={anime}
                       artTheme={anime.artTheme}
                       variant="poster"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -266,7 +272,7 @@ export function LibrarySeriesPage() {
                   </div>
                   <div className="mt-2 flex items-center gap-1.5">
                     <p className="truncate text-[15px] font-semibold tracking-tight text-white">
-                      {anime.title}
+                      <AnimeTitleText anime={anime} />
                     </p>
                     <span className="shrink-0 rounded bg-white/15 px-1 py-0.5 text-[9px] font-bold uppercase text-gray-300">
                       {anime.mediaFormat === 'MOVIE' ? 'M' : 'TV'}

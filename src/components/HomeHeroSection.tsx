@@ -23,6 +23,7 @@ import { HeroTitle } from './HeroTitle';
 import { WATCH_STATUS_LABELS, type WatchStatus } from '../utils/catalog';
 import { splitDetailTitle } from '../utils/detailFormatters';
 import { formatHomeHeroMeta } from '../utils/homeCarousels';
+import { getAnimeDisplayTitle } from '../utils/animePresentation';
 
 const STATUS_OPTIONS: WatchStatus[] = [
   'watching',
@@ -75,6 +76,7 @@ export function HomeHeroSection({
     toggleFollow,
     getWatchStatus,
     setWatchStatus,
+    settings,
   } = useAppState();
 
   const [watchlistOpen, setWatchlistOpen] = useState(false);
@@ -131,8 +133,11 @@ export function HomeHeroSection({
   const heroMeta = activeAnime
     ? formatHomeHeroMeta(activeAnime)
     : { genreLine: 'Series · Anime', ratingLabel: 'TV-14' };
+  const displayTitle = activeAnime
+    ? getAnimeDisplayTitle(activeAnime, settings.titleLanguage)
+    : '';
   const splitTitle = activeAnime
-    ? splitDetailTitle(activeAnime.title, activeAnime.subtitle, activeAnime.mediaFormat)
+    ? splitDetailTitle(displayTitle, activeAnime.subtitle, activeAnime.mediaFormat)
     : { mainTitle: '', subtitle: undefined };
 
   const inLibrary = activeAnime ? isInLibrary(activeAnime.id) : false;
@@ -201,8 +206,9 @@ export function HomeHeroSection({
                     {/* Mobile portrait key art (1-to-1 with Apple TV iOS vertical framing) */}
                     <div className="h-full w-full sm:hidden">
                       <ArtworkDisplay
-                        imageUrl={activeAnime.posterUrl || effectiveHeroBackdropUrl}
-                        alt={activeAnime.title}
+                        imageUrl={effectiveHeroBackdropUrl || activeAnime.anikuraBanner || activeAnime.bannerImage || activeAnime.heroUrl}
+                        alt={displayTitle}
+                        anime={activeAnime}
                         artTheme={activeAnime.artTheme}
                         variant="hero"
                         className="h-full w-full object-cover object-top"
@@ -213,7 +219,8 @@ export function HomeHeroSection({
                     <div className="hidden h-full w-full sm:block">
                       <ArtworkDisplay
                         imageUrl={effectiveHeroBackdropUrl}
-                        alt={activeAnime.title}
+                        alt={displayTitle}
+                        anime={activeAnime}
                         artTheme={activeAnime.artTheme}
                         variant="hero"
                         className="h-full w-full object-cover object-[50%_22%]"
@@ -246,7 +253,7 @@ export function HomeHeroSection({
                       state: { anime: activeAnime },
                     })
                   }
-                  aria-label={`Open ${activeAnime.title}`}
+                  aria-label={`Open ${displayTitle}`}
                   className="pointer-events-auto flex w-full flex-col items-center focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                 >
                   {effectiveHeroLogoUrl ? (
@@ -302,8 +309,8 @@ export function HomeHeroSection({
                       aria-expanded={watchlistOpen}
                       aria-label={
                         hasSavedState
-                          ? `Manage ${activeAnime.title} in Watch List`
-                          : `Add ${activeAnime.title} to Watch List`
+                          ? `Manage ${displayTitle} in Watch List`
+                          : `Add ${displayTitle} to Watch List`
                       }
                       className={`liquid-glass-ios26-button flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white transition-colors focus-visible:outline-2 focus-visible:outline-[#0A84FF] ${
                         hasSavedState ? 'ring-1 ring-[#0A84FF]/70' : ''
@@ -324,13 +331,13 @@ export function HomeHeroSection({
                           exit={{ opacity: 0, y: 8, scale: 0.96 }}
                           transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                           role="menu"
-                          aria-label={`Watch list options for ${activeAnime.title}`}
+                          aria-label={`Watch list options for ${displayTitle}`}
                           className="liquid-glass-surface absolute bottom-14 right-0 z-40 w-56 overflow-hidden rounded-2xl py-1.5 text-left shadow-2xl sm:left-1/2 sm:right-auto sm:-translate-x-1/2"
                         >
                           <button
                             type="button"
                             onClick={() => {
-                              toggleLibrary(activeAnime.id, activeAnime.title);
+                              toggleLibrary(activeAnime.id, displayTitle);
                               setWatchlistOpen(false);
                             }}
                             className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
@@ -345,7 +352,7 @@ export function HomeHeroSection({
                           <button
                             type="button"
                             onClick={() => {
-                              toggleFavorite(activeAnime.id, activeAnime.title);
+                              toggleFavorite(activeAnime.id, displayTitle);
                               setWatchlistOpen(false);
                             }}
                             className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
@@ -360,7 +367,7 @@ export function HomeHeroSection({
                           <button
                             type="button"
                             onClick={() => {
-                              toggleFollow(activeAnime.id, activeAnime.title);
+                              toggleFollow(activeAnime.id, displayTitle);
                               setWatchlistOpen(false);
                             }}
                             className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
@@ -386,7 +393,7 @@ export function HomeHeroSection({
                                   role="menuitemradio"
                                   aria-checked={selected}
                                   onClick={() => {
-                                    setWatchStatus(activeAnime.id, status, activeAnime.title);
+                                    setWatchStatus(activeAnime.id, status, displayTitle);
                                     setWatchlistOpen(false);
                                   }}
                                   className={`flex w-full items-center justify-between px-4 py-2 text-xs font-semibold transition-colors hover:bg-white/10 ${
@@ -402,7 +409,7 @@ export function HomeHeroSection({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setWatchStatus(activeAnime.id, null, activeAnime.title);
+                                  setWatchStatus(activeAnime.id, null, displayTitle);
                                   setWatchlistOpen(false);
                                 }}
                                 className="mt-1 w-full border-t border-white/10 px-4 py-2 text-left text-xs font-semibold text-red-400 hover:bg-white/10"
@@ -432,7 +439,7 @@ export function HomeHeroSection({
                       type="button"
                       role="tab"
                       aria-selected={isCurrent}
-                      aria-label={`Show slide ${idx + 1}: ${item.title}`}
+                      aria-label={`Show slide ${idx + 1}: ${getAnimeDisplayTitle(item, settings.titleLanguage)}`}
                       onClick={() => onSelectIndex(idx)}
                       whileTap={{ scale: 0.95 }}
                       animate={{

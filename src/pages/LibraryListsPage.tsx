@@ -266,13 +266,14 @@ export function LibraryListsPage() {
                 )}
               </span>
 
-              <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg ring-1 ring-white/10">
+              <div className="h-14 w-[38px] shrink-0 overflow-hidden rounded-lg ring-1 ring-white/10">
                 {item.isFavoriteTile ? (
                   <FavoriteStarTile size="sm" />
                 ) : item.coverUrl ? (
                   <ArtworkDisplay
                     imageUrl={item.coverUrl}
                     alt={item.title}
+                    anime={catalogMap[item.animeIds[0]]}
                     variant="poster"
                     className="h-full w-full object-cover"
                   />

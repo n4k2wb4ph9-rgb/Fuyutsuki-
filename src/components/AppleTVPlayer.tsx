@@ -7,7 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type Hls from 'hls.js';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
   ArrowLeft,
@@ -23,6 +23,7 @@ import {
   Lock,
   Maximize2,
   Minimize2,
+  MessageCircle,
   MoreHorizontal,
   Pause,
   Play,
@@ -33,6 +34,7 @@ import {
   SkipForward,
   Star,
   Unlock,
+  X,
 } from 'lucide-react';
 import {
   buildProxiedSubtitleUrl,
@@ -87,6 +89,12 @@ import {
 } from '../utils/subtitleParser';
 import { VideoPlayer } from './VideoPlayer';
 import { SubtitleSettingsOverlay } from './SubtitleSettingsOverlay';
+import {
+  fetchAnikuraComments,
+  resolveAnikuraIds,
+  type AnikuraComment,
+  type AnikuraCommentsResult,
+} from '../services/anikuraCatalog';
 
 export { STREAM_PROVIDER_OPTIONS, type StreamProviderId };
 
@@ -267,6 +275,13 @@ export function AppleTVPlayer({
   const [isHoveringControls, setIsHoveringControls] = useState(false);
   const [openMenu, setOpenMenu] = useState<OpenPlayerMenu>(null);
   const [subtitlesDrawerOpen, setSubtitlesDrawerOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsUnavailable, setCommentsUnavailable] = useState(false);
+  const [commentsError, setCommentsError] = useState(false);
+  const [commentsResult, setCommentsResult] = useState<AnikuraCommentsResult | null>(null);
+  const [commentsRetry, setCommentsRetry] = useState(0);
+  const commentsTouchStartYRef = useRef<number | null>(null);
   const [hoverPercent, setHoverPercent] = useState<number | null>(null);
   const [isScrubbing, setIsScrubbing] = useState(false);
 
@@ -390,6 +405,56 @@ export function AppleTVPlayer({
   useEffect(() => {
     warmupStreamProvidersOnce();
   }, []);
+
+  // Keep comments scoped to the active anime/episode without changing playback state.
+  useEffect(() => {
+    setCommentsResult(null);
+    setCommentsError(false);
+    setCommentsUnavailable(false);
+  }, [malId, anilistId, kitsuId, episodeNumber]);
+
+  useEffect(() => {
+    if (!commentsOpen) return;
+    const controller = new AbortController();
+    let active = true;
+    setCommentsLoading(true);
+    setCommentsResult(null);
+    setCommentsError(false);
+    setCommentsUnavailable(false);
+
+    async function loadComments() {
+      try {
+        const directMalId = Number(malId);
+        const resolvedMalId = Number.isSafeInteger(directMalId) && directMalId > 0
+          ? directMalId
+          : (await resolveAnikuraIds(
+              { kitsuId, anilistId, tmdbId },
+              controller.signal,
+              { require: 'mal' }
+            )).malId;
+        if (!active || controller.signal.aborted) return;
+        if (!resolvedMalId) {
+          setCommentsUnavailable(true);
+          return;
+        }
+        const result = await fetchAnikuraComments(resolvedMalId, episodeNumber, {
+          signal: controller.signal,
+        });
+        if (!active || controller.signal.aborted) return;
+        setCommentsResult(result);
+      } catch {
+        if (active && !controller.signal.aborted) setCommentsError(true);
+      } finally {
+        if (active && !controller.signal.aborted) setCommentsLoading(false);
+      }
+    }
+
+    void loadComments();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [commentsOpen, commentsRetry, malId, anilistId, kitsuId, tmdbId, episodeNumber]);
 
   // Load AniSkip intro / outro / recap timestamps
   useEffect(() => {
@@ -868,7 +933,9 @@ export function AppleTVPlayer({
         e.preventDefault();
         void toggleFullscreen();
       } else if (e.key === 'Escape') {
-        if (subtitlesDrawerOpen) {
+        if (commentsOpen) {
+          setCommentsOpen(false);
+        } else if (subtitlesDrawerOpen) {
           setSubtitlesDrawerOpen(false);
         } else if (openMenu) {
           setOpenMenu(null);
@@ -886,6 +953,7 @@ export function AppleTVPlayer({
     seekRelative,
     seekStepSeconds,
     toggleFullscreen,
+    commentsOpen,
     subtitlesDrawerOpen,
     openMenu,
     onBack,
@@ -1056,7 +1124,7 @@ export function AppleTVPlayer({
     }
   }, [aspectRatio]);
 
-  const hudVisible = controlsVisible && !isLocked && !subtitlesDrawerOpen;
+  const hudVisible = controlsVisible && !isLocked && !subtitlesDrawerOpen && !commentsOpen;
   const subtitleBottomPx =
     appearance.bottomOffsetPx +
     (hudVisible ? (isCompactStage ? 104 : 164) : isCompactStage ? 22 : 36);
@@ -1602,6 +1670,35 @@ export function AppleTVPlayer({
                   <span className="hidden sm:inline">Subtitles</span>
                 </button>
 
+                {/* Episode comments remain available even when this title has no MAL mapping. */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setSubtitlesDrawerOpen(false);
+                    setCommentsOpen(true);
+                  }}
+                  aria-label={
+                    commentsResult?.count
+                      ? `Episode comments, ${commentsResult.count}`
+                      : 'Episode comments'
+                  }
+                  aria-expanded={commentsOpen}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                    commentsOpen
+                      ? 'bg-white/18 text-white'
+                      : 'text-white/75 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>Comments</span>
+                  {Boolean(commentsResult?.count) && (
+                    <span className="min-w-4 rounded-full bg-white/15 px-1 text-center text-[10px] tabular-nums">
+                      {commentsResult!.count > 99 ? '99+' : commentsResult!.count}
+                    </span>
+                  )}
+                </button>
+
                 {/* Audio Tracks */}
                 <div className="relative">
                   <button
@@ -1947,6 +2044,126 @@ export function AppleTVPlayer({
           onChangeAppearance={updateAppearance}
           onResetAppearance={resetAppearance}
         />
+
+        {/* Glass comments sheet floats above the player without touching playback state. */}
+        <AnimatePresence>
+          {commentsOpen && (
+            <motion.div
+              key="anikura-comments-sheet"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[130] flex items-end md:items-stretch md:justify-end"
+            >
+              <button
+                type="button"
+                aria-label="Close episode comments"
+                onClick={() => setCommentsOpen(false)}
+                className="absolute inset-0 bg-black/65 backdrop-blur-[3px]"
+              />
+              <motion.section
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="episode-comments-title"
+                initial={{ y: 28, opacity: 0.8 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 28, opacity: 0.8 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                onTouchStart={(event) => {
+                  commentsTouchStartYRef.current = event.touches[0]?.clientY ?? null;
+                }}
+                onTouchEnd={(event) => {
+                  const startY = commentsTouchStartYRef.current;
+                  const endY = event.changedTouches[0]?.clientY;
+                  commentsTouchStartYRef.current = null;
+                  if (startY !== null && endY !== undefined && endY - startY > 90) {
+                    setCommentsOpen(false);
+                  }
+                }}
+                className="relative z-10 flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-[28px] border border-white/15 bg-[#121318]/95 text-white shadow-[0_-18px_70px_rgba(0,0,0,0.6)] backdrop-blur-2xl md:h-full md:max-h-none md:w-[430px] md:rounded-none md:border-y-0 md:border-r-0 md:border-l"
+              >
+                <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-white/25 md:hidden" />
+                <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
+                  <div className="min-w-0">
+                    <h2 id="episode-comments-title" className="text-lg font-bold tracking-tight">
+                      Episode Comments
+                    </h2>
+                    <p className="mt-0.5 truncate text-xs text-white/55">
+                      {title} · Episode {episodeNumber}
+                      {commentsResult ? ` · ${commentsResult.count} ${commentsResult.count === 1 ? 'comment' : 'comments'}` : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCommentsOpen(false)}
+                    aria-label="Close comments"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/80 transition-colors hover:bg-white/18 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </header>
+
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 pb-[max(env(safe-area-inset-bottom),1rem)]">
+                  {commentsLoading ? (
+                    <div role="status" className="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-white/65">
+                      <span className="h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white/80" />
+                      <span>Loading episode comments…</span>
+                    </div>
+                  ) : commentsUnavailable ? (
+                    <div className="flex min-h-40 flex-col items-center justify-center px-6 text-center">
+                      <MessageCircle className="h-7 w-7 text-white/35" />
+                      <p className="mt-3 text-sm font-semibold">Comments aren’t available for this title yet.</p>
+                      <p className="mt-1 text-xs text-white/50">We couldn’t find a MAL listing to look up this episode.</p>
+                    </div>
+                  ) : commentsError ? (
+                    <div className="flex min-h-40 flex-col items-center justify-center px-6 text-center">
+                      <p className="text-sm font-semibold">Comments couldn’t be loaded.</p>
+                      <p className="mt-1 text-xs text-white/50">Playback is unaffected. Please try again.</p>
+                      <button
+                        type="button"
+                        onClick={() => setCommentsRetry((version) => version + 1)}
+                        className="mt-4 rounded-full bg-white/10 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/18"
+                      >
+                        Try again
+                      </button>
+                    </div>
+                  ) : commentsResult?.comments.length ? (
+                    <div className="space-y-2.5">
+                      {commentsResult.comments.map((comment: AnikuraComment) => {
+                        const parsedTimestamp = comment.timestamp ? new Date(comment.timestamp) : null;
+                        const timestamp = parsedTimestamp && Number.isFinite(parsedTimestamp.getTime())
+                          ? parsedTimestamp.toLocaleString()
+                          : comment.timestamp;
+                        return (
+                          <article key={comment.id} className="rounded-2xl border border-white/8 bg-white/[0.045] p-3.5">
+                            <div className="flex items-center gap-2.5">
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/10 text-[11px] font-bold text-white/75">
+                                {comment.avatar ? (
+                                  <img src={comment.avatar} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                                ) : (
+                                  comment.username.trim().charAt(0).toUpperCase() || 'A'
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-bold text-white/90">{comment.username}</p>
+                                {timestamp && <time className="mt-0.5 block truncate text-[10px] text-white/45">{timestamp}</time>}
+                              </div>
+                            </div>
+                            <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-white/80">{comment.body}</p>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="flex min-h-40 items-center justify-center px-6 text-center text-sm text-white/55">
+                      No comments yet for this episode.
+                    </div>
+                  )}
+                </div>
+              </motion.section>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

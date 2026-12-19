@@ -11,6 +11,10 @@ import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import type { AnimeEntry } from '../data/mockData';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
 import { getSavedResumeTime } from '../utils/catalog';
+import {
+  getAnimeArtworkUrl,
+  getAnimeDisplayTitle,
+} from '../utils/animePresentation';
 import { useTrackerSync } from '../hooks/useTrackerSync';
 import { TrackerSyncStatus } from '../components/TrackerSyncStatus';
 import { toLocalWatchStatus } from '../services/tracking';
@@ -163,6 +167,14 @@ export function WatchPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anime.id, episodeNum]);
 
+  const displayTitle = getAnimeDisplayTitle(anime, settings.titleLanguage);
+  const playerArtwork = getAnimeArtworkUrl(
+    anime,
+    settings.artworkStyle,
+    'hero',
+    activeEpisode?.imageUrl || anime.heroUrl || anime.posterUrl
+  );
+
   return (
     <>
     <AppleTVPlayer
@@ -170,7 +182,7 @@ export function WatchPage() {
       kitsuId={kitsuId}
       anilistId={id ?? anime.id}
       malId={anime.malId}
-      title={anime.title}
+      title={displayTitle}
       releaseYear={anime.releaseYear}
       badges={anime.badges}
       episodeNumber={episodeNum}
@@ -179,7 +191,7 @@ export function WatchPage() {
           ? anime.subtitle || 'Feature Film'
           : `S${seasonNum} E${episodeNum} · ${activeEpisode?.title || `Episode ${episodeNum}`}`
       }
-      posterUrl={activeEpisode?.imageUrl || anime.heroUrl || anime.posterUrl}
+      posterUrl={playerArtwork}
       audioMode={audioMode}
       onAudioModeChange={(mode) => {
         setAudioMode(mode);
@@ -211,13 +223,13 @@ export function WatchPage() {
       onBack={() => navigate(id ? `/anime/${id}` : '/', { state: { anime } })}
       backLabel={`Back`}
       isFavorite={isFavorite(anime.id)}
-      onToggleFavorite={() => toggleFavorite(anime.id, anime.title)}
+      onToggleFavorite={() => toggleFavorite(anime.id, displayTitle)}
       isWatched={isEpisodeWatched(anime.id, seasonNum, episodeNum)}
       onToggleWatched={() => {
         toggleEpisodeWatched(anime.id, seasonNum, episodeNum);
         void onMarkWatched(episodeNum).then((result) => {
           if (result?.status) {
-            setWatchStatus(anime.id, toLocalWatchStatus(result.status), anime.title);
+            setWatchStatus(anime.id, toLocalWatchStatus(result.status), displayTitle);
           }
         });
       }}

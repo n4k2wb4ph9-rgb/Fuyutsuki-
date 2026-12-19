@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ChevronLeft, Eye, EyeOff } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
@@ -8,6 +9,7 @@ import {
   validateAuthPassword,
   type AuthSheetStep,
 } from '../utils/authFlow';
+import { buildOAuthProviderStartUrl } from '../utils/oauthNavigation';
 
 function GoogleIcon({ className }: { className?: string }) {
   return (
@@ -145,12 +147,14 @@ const SHEET_PRIMARY_BTN_CLASS =
   'flex min-h-[50px] w-full items-center justify-center rounded-full bg-black px-6 text-[15px] font-semibold text-white transition hover:bg-neutral-900 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black';
 
 export function AuthModal() {
+  const location = useLocation();
   const {
     isAuthOpen,
     setAuthOpen,
     signUpWithEmail,
     signInWithEmail,
     signInWithKitsu,
+    getPendingAuthPath,
     trendingAnime,
     heroAnime,
     userProfile,
@@ -220,13 +224,9 @@ export function AuthModal() {
     }
     setBusy(true);
     setError(null);
-    const path =
-      provider === 'anilist'
-        ? '/api/auth/anilist'
-        : provider === 'mal'
-          ? '/api/auth/mal'
-          : '/api/auth/google';
-    window.location.assign(`${window.location.origin}${path}`);
+    const returnTo =
+      getPendingAuthPath() || `${location.pathname}${location.search}${location.hash}`;
+    window.location.assign(buildOAuthProviderStartUrl(provider, returnTo));
   };
 
   const handleEmailContinue = (e: React.FormEvent) => {

@@ -6,6 +6,11 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { fileURLToPath } from 'node:url';
+import { sanitizeInternalReturnPath } from './src/utils/safeInternalPath.ts';
+import {
+  buildOAuthCallbackRedirectUrl,
+  buildOAuthSuccessRedirectUrl,
+} from './lib/oauthRedirect.ts';
 import { fetchAioMeta } from './lib/aioMetadata.ts';
 import {
   getProviderStatuses,
@@ -110,6 +115,10 @@ function oauthCookieName(provider: string): string {
   return `fuyu_oauth_${provider}_state`;
 }
 
+function oauthReturnCookieName(provider: string): string {
+  return `fuyu_oauth_${provider}_return_to`;
+}
+
 function getCookie(req: Request, name: string): string | null {
   const cookieHeader = req.headers.cookie || '';
   for (const part of cookieHeader.split(';')) {
@@ -133,6 +142,24 @@ function clearOAuthStateCookie(res: Response, provider: string): void {
 function stateCookieMatches(req: Request, provider: string, state: string): boolean {
   const cookieState = getCookie(req, oauthCookieName(provider));
   return Boolean(cookieState && state && cookieState === state);
+}
+
+function setOAuthReturnPathCookie(res: Response, provider: string, returnPath: string): void {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const encoded = Buffer.from(returnPath, 'utf8').toString('base64url');
+  res.append('Set-Cookie', `${oauthReturnCookieName(provider)}=${encoded}; Path=/api/auth; Max-Age=900; HttpOnly; SameSite=Lax${secure}`);
+}
+
+function getOAuthReturnPath(req: Request, provider: string): string {
+  const encoded = getCookie(req, oauthReturnCookieName(provider));
+  if (!encoded || !/^[A-Za-z0-9_-]+$/.test(encoded)) return '/';
+  const decoded = Buffer.from(encoded, 'base64url').toString('utf8');
+  return sanitizeInternalReturnPath(decoded) || '/';
+}
+
+function clearOAuthReturnPathCookie(res: Response, provider: string): void {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.append('Set-Cookie', `${oauthReturnCookieName(provider)}=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
 }
 
 function createApiRateLimiter() {
@@ -257,7 +284,7 @@ async function createServer() {
   });
 
   // --- AniList OAuth (HMAC-signed state — works across Render instances) ---
-  app.get('/api/auth/anilist', (_req: Request, res: Response) => {
+  app.get('/api/auth/anilist', (req: Request, res: Response) => {
     const { configured } = getAniListConfig();
     if (!configured) {
       res.status(503).json({
@@ -268,6 +295,7 @@ async function createServer() {
     }
     const state = signOAuthState();
     setOAuthStateCookie(res, 'anilist', state);
+    setOAuthReturnPathCookie(res, 'anilist', sanitizeInternalReturnPath(req.query.return_to) || '/');
     const url = buildAniListAuthorizeUrl(state);
     if (!url) {
       res.status(503).json({ ok: false, error: 'Could not build AniList authorize URL.' });
@@ -280,6 +308,7 @@ async function createServer() {
     const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
     const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
     const errorParam = typeof req.query.error === 'string' ? req.query.error : '';
+    const returnTo = getOAuthReturnPath(req, 'anilist');
 
     const frontendOrigin =
       process.env.PUBLIC_APP_URL?.trim() ||
@@ -287,9 +316,12 @@ async function createServer() {
       'https://fuyu-6anq.onrender.com';
 
     const fail = (msg: string) => {
-      const dest = new URL('/', frontendOrigin);
-      dest.searchParams.set('auth_error', msg);
-      res.redirect(302, dest.toString());
+      clearOAuthReturnPathCookie(res, 'anilist');
+      res.redirect(302, buildOAuthCallbackRedirectUrl(
+        frontendOrigin,
+        returnTo,
+        { auth_error: msg }
+      ));
     };
 
     if (errorParam) {
@@ -329,16 +361,21 @@ async function createServer() {
       return;
     }
 
-    const dest = new URL('/', frontendOrigin);
-    dest.searchParams.set('auth_code', issueOAuthExchangeCode(session.user.id, state));
-    dest.searchParams.set('provider', 'anilist');
-    dest.searchParams.set('import_lists', '1');
-    res.redirect(302, dest.toString());
+    clearOAuthReturnPathCookie(res, 'anilist');
+    res.redirect(302, buildOAuthSuccessRedirectUrl(
+      frontendOrigin,
+      returnTo,
+      {
+        authCode: issueOAuthExchangeCode(session.user.id, state),
+        provider: 'anilist',
+        importLists: true,
+      }
+    ));
   });
 
 
   // --- MyAnimeList OAuth (PKCE, plain) ---
-  app.get('/api/auth/mal', (_req: Request, res: Response) => {
+  app.get('/api/auth/mal', (req: Request, res: Response) => {
     const { configured } = getMalConfig();
     if (!configured) {
       res.status(503).json({
@@ -350,6 +387,7 @@ async function createServer() {
     const { verifier, challenge } = createMalPkce();
     const state = signMalState(verifier);
     setOAuthStateCookie(res, 'mal', state);
+    setOAuthReturnPathCookie(res, 'mal', sanitizeInternalReturnPath(req.query.return_to) || '/');
     const url = buildMalAuthorizeUrl(state, challenge);
     if (!url) {
       res.status(503).json({ ok: false, error: 'Could not build MAL authorize URL.' });
@@ -362,6 +400,7 @@ async function createServer() {
     const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
     const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
     const errorParam = typeof req.query.error === 'string' ? req.query.error : '';
+    const returnTo = getOAuthReturnPath(req, 'mal');
 
     const frontendOrigin =
       process.env.PUBLIC_APP_URL?.trim() ||
@@ -369,9 +408,12 @@ async function createServer() {
       'https://fuyu-6anq.onrender.com';
 
     const fail = (msg: string) => {
-      const dest = new URL('/', frontendOrigin);
-      dest.searchParams.set('auth_error', msg);
-      res.redirect(302, dest.toString());
+      clearOAuthReturnPathCookie(res, 'mal');
+      res.redirect(302, buildOAuthCallbackRedirectUrl(
+        frontendOrigin,
+        returnTo,
+        { auth_error: msg }
+      ));
     };
 
     if (errorParam) {
@@ -412,16 +454,21 @@ async function createServer() {
       return;
     }
 
-    const dest = new URL('/', frontendOrigin);
-    dest.searchParams.set('auth_code', issueOAuthExchangeCode(session.user.id, state));
-    dest.searchParams.set('provider', 'mal');
-    dest.searchParams.set('import_lists', '1');
-    res.redirect(302, dest.toString());
+    clearOAuthReturnPathCookie(res, 'mal');
+    res.redirect(302, buildOAuthSuccessRedirectUrl(
+      frontendOrigin,
+      returnTo,
+      {
+        authCode: issueOAuthExchangeCode(session.user.id, state),
+        provider: 'mal',
+        importLists: true,
+      }
+    ));
   });
 
 
   // --- Google OAuth ---
-  app.get('/api/auth/google', (_req: Request, res: Response) => {
+  app.get('/api/auth/google', (req: Request, res: Response) => {
     const { configured } = getGoogleConfig();
     if (!configured) {
       res.status(503).json({
@@ -432,6 +479,7 @@ async function createServer() {
     }
     const state = signGoogleState();
     setOAuthStateCookie(res, 'google', state);
+    setOAuthReturnPathCookie(res, 'google', sanitizeInternalReturnPath(req.query.return_to) || '/');
     const url = buildGoogleAuthorizeUrl(state);
     if (!url) {
       res.status(503).json({ ok: false, error: 'Could not build Google authorize URL.' });
@@ -444,14 +492,18 @@ async function createServer() {
     const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
     const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
     const errorParam = typeof req.query.error === 'string' ? req.query.error : '';
+    const returnTo = getOAuthReturnPath(req, 'google');
     const frontendOrigin =
       process.env.PUBLIC_APP_URL?.trim() ||
       process.env.RENDER_EXTERNAL_URL?.trim() ||
       'https://fuyu-6anq.onrender.com';
     const fail = (msg: string) => {
-      const dest = new URL('/', frontendOrigin);
-      dest.searchParams.set('auth_error', msg);
-      res.redirect(302, dest.toString());
+      clearOAuthReturnPathCookie(res, 'google');
+      res.redirect(302, buildOAuthCallbackRedirectUrl(
+        frontendOrigin,
+        returnTo,
+        { auth_error: msg }
+      ));
     };
     if (errorParam) {
       fail('Google authorization was denied.');
@@ -486,10 +538,15 @@ async function createServer() {
       fail(session.error);
       return;
     }
-    const dest = new URL('/', frontendOrigin);
-    dest.searchParams.set('auth_code', issueOAuthExchangeCode(session.user.id, state));
-    dest.searchParams.set('provider', 'google');
-    res.redirect(302, dest.toString());
+    clearOAuthReturnPathCookie(res, 'google');
+    res.redirect(302, buildOAuthSuccessRedirectUrl(
+      frontendOrigin,
+      returnTo,
+      {
+        authCode: issueOAuthExchangeCode(session.user.id, state),
+        provider: 'google',
+      }
+    ));
   });
 
   // --- Kitsu (password grant) ---
@@ -551,7 +608,7 @@ async function createServer() {
   });
 
   // --- Apple Sign In ---
-  app.get('/api/auth/apple', (_req: Request, res: Response) => {
+  app.get('/api/auth/apple', (req: Request, res: Response) => {
     const { configured } = getAppleConfig();
     if (!configured) {
       res.status(503).json({
@@ -563,6 +620,7 @@ async function createServer() {
     }
     const state = signAppleState();
     setOAuthStateCookie(res, 'apple', state);
+    setOAuthReturnPathCookie(res, 'apple', sanitizeInternalReturnPath(req.query.return_to) || '/');
     const url = buildAppleAuthorizeUrl(state);
     if (!url) {
       res.status(503).json({ ok: false, error: 'Could not build Apple authorize URL.' });
@@ -575,14 +633,18 @@ async function createServer() {
     const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
     const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
     const errorParam = typeof req.query.error === 'string' ? req.query.error : '';
+    const returnTo = getOAuthReturnPath(req, 'apple');
     const frontendOrigin =
       process.env.PUBLIC_APP_URL?.trim() ||
       process.env.RENDER_EXTERNAL_URL?.trim() ||
       'https://fuyu-6anq.onrender.com';
     const fail = (msg: string) => {
-      const dest = new URL('/', frontendOrigin);
-      dest.searchParams.set('auth_error', msg);
-      res.redirect(302, dest.toString());
+      clearOAuthReturnPathCookie(res, 'apple');
+      res.redirect(302, buildOAuthCallbackRedirectUrl(
+        frontendOrigin,
+        returnTo,
+        { auth_error: msg }
+      ));
     };
     if (errorParam) {
       fail('Apple authorization was denied.');
@@ -617,10 +679,15 @@ async function createServer() {
       fail(session.error);
       return;
     }
-    const dest = new URL('/', frontendOrigin);
-    dest.searchParams.set('auth_code', issueOAuthExchangeCode(session.user.id, state));
-    dest.searchParams.set('provider', 'apple');
-    res.redirect(302, dest.toString());
+    clearOAuthReturnPathCookie(res, 'apple');
+    res.redirect(302, buildOAuthSuccessRedirectUrl(
+      frontendOrigin,
+      returnTo,
+      {
+        authCode: issueOAuthExchangeCode(session.user.id, state),
+        provider: 'apple',
+      }
+    ));
   });
 
   app.get('/api/auth/mal/lists', async (req: Request, res: Response) => {
@@ -754,6 +821,134 @@ async function createServer() {
   });
 
 
+
+  app.get('/api/metadata/anikura/:resource', async (req: Request, res: Response) => {
+    const resource = parseBoundedText(req.params.resource, 20)?.toLowerCase();
+    const endpointByResource: Record<string, { path: string; cacheSeconds: number }> = {
+      catalog: { path: '/catalog', cacheSeconds: 600 },
+      search: { path: '/search', cacheSeconds: 300 },
+      top: { path: '/top', cacheSeconds: 300 },
+      trending: { path: '/trending', cacheSeconds: 300 },
+      schedule: { path: '/schedule', cacheSeconds: 300 },
+      comments: { path: '/comments', cacheSeconds: 240 },
+    };
+    const endpoint = resource ? endpointByResource[resource] : undefined;
+    if (!endpoint) {
+      res.status(404).json({ ok: false, error: 'Unknown Anikura metadata endpoint.' });
+      return;
+    }
+
+    const params = new URLSearchParams();
+    const readId = (name: string, allowLabel = false): string | undefined => {
+      const raw = parseBoundedText(req.query[name], 80);
+      if (!raw) return undefined;
+      return allowLabel ? (/^[a-zA-Z0-9_-]+$/.test(raw) ? raw : undefined) : (parsePositiveInt(raw) ? raw : undefined);
+    };
+
+    if (resource === 'catalog') {
+      for (const name of ['mal', 'anilist', 'tmdb']) {
+        const value = readId(name);
+        if (value) params.set(name, value);
+      }
+      const anikuraId = readId('id', true);
+      if (anikuraId) params.set('id', anikuraId);
+      if (params.size === 0) {
+        res.status(400).json({ ok: false, error: 'Provide a MAL, AniList, TMDB, or Anikura ID.' });
+        return;
+      }
+    } else if (resource === 'search') {
+      const query = parseBoundedText(req.query.q, 200);
+      if (!query) {
+        res.status(400).json({ ok: false, error: 'Provide a search query.' });
+        return;
+      }
+      params.set('q', query);
+      const light = parseBoundedText(req.query.light, 5)?.toLowerCase();
+      if (light === 'true' || light === 'false') params.set('light', light);
+    } else if (resource === 'top') {
+      const filter = parseBoundedText(req.query.filter, 20)?.toLowerCase();
+      if (filter !== 'airing' && filter !== 'popular') {
+        res.status(400).json({ ok: false, error: 'Top filter must be airing or popular.' });
+        return;
+      }
+      const page = parsePositiveInt(req.query.page) || 1;
+      const limit = Math.min(50, parsePositiveInt(req.query.limit) || 24);
+      params.set('filter', filter);
+      params.set('page', String(page));
+      params.set('limit', String(limit));
+    } else if (resource === 'trending') {
+      const windowName = parseBoundedText(req.query.window, 20) || '24h';
+      if (!/^[a-zA-Z0-9_-]+$/.test(windowName)) {
+        res.status(400).json({ ok: false, error: 'Invalid trending window.' });
+        return;
+      }
+      const limit = Math.min(50, parsePositiveInt(req.query.limit) || 10);
+      params.set('window', windowName);
+      params.set('limit', String(limit));
+    } else if (resource === 'schedule') {
+      const date = parseBoundedText(req.query.date, 10);
+      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        res.status(400).json({ ok: false, error: 'Schedule date must use YYYY-MM-DD.' });
+        return;
+      }
+      params.set('date', date);
+    } else if (resource === 'comments') {
+      const mal = readId('mal');
+      const episode = readId('episode');
+      if (!mal || !episode) {
+        res.status(400).json({ ok: false, error: 'A MAL ID and episode number are required.' });
+        return;
+      }
+      params.set('mal', mal);
+      params.set('episode', episode);
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6_000);
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+      const upstreamUrl = new URL(`https://anikura.club/api/v1${endpoint.path}`);
+      upstreamUrl.search = params.toString();
+      const upstream = await fetch(upstreamUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      const payload = await upstream.json() as unknown;
+      const envelope = payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload as { ok?: unknown; data?: unknown; error?: unknown }
+        : null;
+
+      if (!upstream.ok || envelope?.ok !== true) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(502).json({
+          ok: false,
+          error: typeof envelope?.error === 'string' && envelope.error.trim()
+            ? envelope.error.slice(0, 300)
+            : 'Anikura metadata is temporarily unavailable.',
+        });
+        return;
+      }
+
+      res.setHeader('Cache-Control', `public, max-age=${endpoint.cacheSeconds}, stale-while-revalidate=60`);
+      res.json({ ok: true, data: envelope.data });
+    } catch {
+      if (!res.headersSent && !res.writableEnded) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(controller.signal.aborted ? 504 : 502).json({
+          ok: false,
+          error: controller.signal.aborted
+            ? 'Anikura metadata request timed out.'
+            : 'Anikura metadata is temporarily unavailable.',
+        });
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
 
   app.get('/api/meta/:id', async (req: Request, res: Response) => {
     const rawId = parseBoundedText(req.params.id, 120);

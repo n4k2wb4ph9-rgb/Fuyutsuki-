@@ -16,6 +16,11 @@ import {
 } from '../data/mockData';
 import { fetchAnimeById, fetchSequelChain } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
+import {
+  fetchAnikuraCatalog,
+  mergeAnikuraMetadataIntoAnimeEntry,
+  type AnikuraMetadata,
+} from '../services/anikuraCatalog';
 import { fetchTvdbSeriesEpisodes, loadAniListToTvdbMap } from '../api/tvdb';
 import { useAppState } from '../context/AppStateContext';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
@@ -40,6 +45,8 @@ import {
   deriveTomatometerCardData,
 } from '../utils/detailFormatters';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { AnimeTitleText } from '../components/AnimeTitleText';
+import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { DetailHeroSection } from '../components/DetailHeroSection';
 import { DetailStickyHeader } from '../components/DetailStickyHeader';
@@ -84,6 +91,10 @@ export function DetailPage() {
   const [stickyHeaderVisible, setStickyHeaderVisible] = useState(false);
   const heroContainerRef = useRef<HTMLDivElement>(null);
   const seasonFetchAbortRef = useRef<AbortController | null>(null);
+  const animeRef = useRef(anime);
+  animeRef.current = anime;
+  const aioMetaRef = useRef<AioMetaData | null>(null);
+  const anikuraMetaRef = useRef<AnikuraMetadata | null>(null);
 
   const [selectedSeasonNum, setSelectedSeasonNum] = useState<number>(
     (fallbackAnime.seasons ?? [])[0]?.seasonNumber ?? 1
@@ -143,6 +154,9 @@ export function DetailPage() {
     setAnime(base);
     setSequelChain([]);
     setAioMeta(null);
+    aioMetaRef.current = null;
+    anikuraMetaRef.current = null;
+    animeRef.current = base;
     setSeasonAioMetaMap({});
     setAioMetaResolved(false);
     setBackgroundFailed(false);
@@ -173,36 +187,80 @@ export function DetailPage() {
     })
       .then((meta) => {
         if (!mounted || !meta) return;
+        aioMetaRef.current = meta;
         setAioMeta(meta);
         setBackgroundFailed(false);
         setAioLogoFailed(false);
-        const mappedSeasons = buildSeasonsFromAioVideos(
+        const current = animeRef.current.id === base.id ? animeRef.current : base;
+        const aioSeasons = buildSeasonsFromAioVideos(
           meta.videos,
-          base.artTheme,
-          `${base.episodeDurationMinutes || 24}m`,
-          meta.background || meta.poster || base.heroUrl || base.posterUrl
+          current.artTheme,
+          `${current.episodeDurationMinutes || 24}m`,
+          current.anikuraBanner || current.bannerImage || current.heroUrl
+        );
+        const anikuraSeasonOne = current.anikuraEpisodes
+          ? current.seasons?.find((season) => season.seasonNumber === 1)
+          : undefined;
+        const mappedSeasons = aioSeasons.map((season) =>
+          season.seasonNumber === 1 && anikuraSeasonOne
+            ? { ...season, episodes: anikuraSeasonOne.episodes }
+            : season
         );
         if (mappedSeasons.length > 0) {
           setSelectedSeasonNum(mappedSeasons[0].seasonNumber);
         }
-        registerEntries([
-          {
-            ...base,
-            title: meta.name || base.title,
-            synopsis: meta.description || base.synopsis,
-            posterUrl: meta.poster || base.posterUrl,
-            bannerImage: meta.background || meta.poster || base.bannerImage,
-            heroUrl: meta.background || meta.poster || base.heroUrl,
-            logoUrl: meta.logo || base.logoUrl,
-            seasons: mappedSeasons.length > 0 ? mappedSeasons : base.seasons,
-          },
-        ]);
+        const aioEnriched: AnimeEntry = {
+          ...current,
+          title: current.anikuraTitle || anikuraMetaRef.current?.title || meta.name || current.title,
+          synopsis: current.anikuraSynopsis || anikuraMetaRef.current?.synopsis || meta.description || current.synopsis,
+          posterUrl: current.anikuraPoster || meta.poster || current.posterUrl,
+          bannerImage: current.anikuraBanner || meta.background || current.bannerImage,
+          heroUrl: current.anikuraBanner || meta.background || current.heroUrl || current.bannerImage,
+          logoUrl: meta.logo || current.logoUrl,
+          seasons: mappedSeasons.length > 0 ? mappedSeasons : current.seasons,
+        };
+        const merged = mergeAnikuraMetadataIntoAnimeEntry(
+          aioEnriched,
+          anikuraMetaRef.current,
+          meta
+        );
+        animeRef.current = merged;
+        setAnime(merged);
+        registerEntries([merged]);
       })
       .catch(() => {
         // Fallback smoothly to AniList / local metadata
       })
       .finally(() => {
         if (mounted) setAioMetaResolved(true);
+      });
+
+    fetchAnikuraCatalog(
+      {
+        anikuraId: base.anikuraId,
+        kitsuId: base.kitsuId,
+        malId: base.malId,
+        anilistId: base.anilistId || (hasNumericAniListId ? numericId : undefined),
+        tmdbId: base.tmdbId,
+        title: base.title,
+      },
+      { signal: controller.signal }
+    )
+      .then((metadata) => {
+        if (!mounted || !metadata) return;
+        anikuraMetaRef.current = metadata;
+        const current = animeRef.current.id === base.id ? animeRef.current : base;
+        const merged = mergeAnikuraMetadataIntoAnimeEntry(
+          current,
+          metadata,
+          aioMetaRef.current
+        );
+        animeRef.current = merged;
+        setAnime(merged);
+        registerEntries([merged]);
+      })
+      .catch(() => {
+        // Anikura is an optional metadata source; keep the AniList/AIO fallback.
       });
 
     if (!hasNumericAniListId) {
@@ -222,9 +280,24 @@ export function DetailPage() {
         const hasPregroupedSequels = (base.seasons ?? []).some(
           (s) => Boolean(s.animeId && s.animeId !== base.id)
         );
-        const enriched = {
+        const enrichedBase = {
           ...detailed,
-          seasons: hasPregroupedSequels
+          malId: detailed.malId || base.malId,
+          anilistId: detailed.anilistId || base.anilistId || numericId,
+          kitsuId: detailed.kitsuId || base.kitsuId,
+          tmdbId: detailed.tmdbId || base.tmdbId,
+          anikuraId: detailed.anikuraId || base.anikuraId,
+          anikuraPoster: detailed.anikuraPoster || base.anikuraPoster,
+          anikuraBanner: detailed.anikuraBanner || base.anikuraBanner,
+          anikuraEpisodes: detailed.anikuraEpisodes || base.anikuraEpisodes,
+          anikuraTitle: detailed.anikuraTitle || base.anikuraTitle,
+          anikuraSynopsis: detailed.anikuraSynopsis || base.anikuraSynopsis,
+          posterUrl: base.anikuraPoster || detailed.posterUrl,
+          bannerImage: base.anikuraBanner || detailed.bannerImage,
+          heroUrl: base.anikuraBanner || detailed.heroUrl || detailed.bannerImage,
+          seasons: base.anikuraEpisodes
+            ? base.seasons
+            : hasPregroupedSequels
             ? [
                 {
                   ...((detailed.seasons ?? [])[0] ?? (base.seasons ?? [])[0]),
@@ -232,10 +305,7 @@ export function DetailPage() {
                   title: detailed.title,
                   synopsis: detailed.synopsis,
                   posterUrl: detailed.posterUrl,
-                  heroImageUrl:
-                    detailed.bannerImage ||
-                    detailed.heroUrl ||
-                    detailed.posterUrl,
+                  heroImageUrl: detailed.anikuraBanner || detailed.bannerImage || detailed.heroUrl,
                 },
                 ...(base.seasons ?? []).slice(1),
               ]
@@ -245,6 +315,12 @@ export function DetailPage() {
               ? detailed.relatedIds
               : fallbackRelatedIds,
         };
+        const enriched = mergeAnikuraMetadataIntoAnimeEntry(
+          enrichedBase,
+          anikuraMetaRef.current,
+          aioMetaRef.current
+        );
+        animeRef.current = enriched;
         setAnime(enriched);
         registerEntries([enriched]);
 
@@ -319,7 +395,7 @@ export function DetailPage() {
           aioMeta.videos,
           anime.artTheme,
           `${anime.episodeDurationMinutes || 24}m`,
-          aioMeta.background || aioMeta.poster || anime.bannerImage || anime.heroUrl || anime.posterUrl
+          anime.anikuraBanner || aioMeta.background || anime.bannerImage || anime.heroUrl
         )
       : [];
 
@@ -379,6 +455,20 @@ export function DetailPage() {
   });
 
   const activeSeasonNumber = currentSeason?.seasonNumber ?? 1;
+  const activeSeasonAnime =
+    sequelChain.find((entry) => entry.id === activeSeasonMedia.effectiveAnimeId) || anime;
+  const displayTitle = getAnimeDisplayTitle(
+    { ...activeSeasonAnime, title: activeSeasonMedia.title },
+    settings.titleLanguage
+  );
+  const getSeasonDisplayTitle = (season: (typeof availableSeasons)[number]) => {
+    const seasonAnime =
+      sequelChain.find((entry) => entry.id === (season.animeId || season.id)) || anime;
+    return getAnimeDisplayTitle(
+      { ...seasonAnime, title: season.title || seasonAnime.title },
+      settings.titleLanguage
+    );
+  };
   const hasAioSeasonVideos = activeSeasonMedia.hasAioVideos;
 
   const baseEpisodes =
@@ -432,6 +522,7 @@ export function DetailPage() {
       title: item.title,
       nativeTitle: item.nativeTitle || item.subtitle || item.genre,
       posterUrl: item.posterUrl,
+      artTheme: item.artTheme,
       genre: item.genre,
     }));
   const relatedCards = [...primaryRelated, ...fallbackRelated];
@@ -532,9 +623,9 @@ export function DetailPage() {
       if (navigator.clipboard) {
         await navigator.clipboard.writeText(shareUrl);
       }
-      showToast(`Copied link to ${activeSeasonMedia.title}`);
+      showToast(`Copied link to ${displayTitle}`);
     } catch {
-      showToast(`Ready to share ${activeSeasonMedia.title}`);
+      showToast(`Ready to share ${displayTitle}`);
     }
   };
 
@@ -558,10 +649,8 @@ export function DetailPage() {
     }
   };
 
-  const ambientImageUrl =
-    activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl;
-  const mobileAmbientImageUrl =
-    activeSeasonMedia.posterUrl || activeSeasonMedia.heroImageUrl;
+  const ambientImageUrl = activeSeasonMedia.heroImageUrl;
+  const mobileAmbientImageUrl = activeSeasonMedia.heroImageUrl;
   const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
@@ -617,19 +706,20 @@ export function DetailPage() {
       {/* Feature 2: Sticky Glassmorphism Header on Scroll */}
       <DetailStickyHeader
         visible={stickyHeaderVisible}
-        title={activeSeasonMedia.title}
+        title={displayTitle}
         logoUrl={activeSeasonMedia.logoUrl}
         inList={inLibrary}
         onBack={handleBack}
-        onToggleList={() => toggleLibrary(anime.id, activeSeasonMedia.title)}
+        onToggleList={() => toggleLibrary(anime.id, displayTitle)}
       />
 
       {/* 1. Apple TV iOS 26 In-Depth Atmospheric Hero */}
       <div ref={heroContainerRef} className="relative z-10">
         <DetailHeroSection
           anime={anime}
+          artworkSource={activeSeasonAnime}
           resolvedId={activeSeasonMedia.effectiveAnimeId}
-          resolvedTitle={activeSeasonMedia.title}
+          resolvedTitle={displayTitle}
           resolvedSubtitle={activeSeasonMedia.subtitle}
           resolvedDescription={activeDescription}
           resolvedReleaseYear={activeSeasonMedia.releaseYear}
@@ -692,8 +782,13 @@ export function DetailPage() {
                     {availableSeasons.map((season) => {
                       const isSelected =
                         season.seasonNumber === currentSeason?.seasonNumber;
-                      const showSubtitle =
-                        Boolean(season.title) && season.title !== anime.title;
+                      const seasonAnime =
+                        sequelChain.find((entry) => entry.id === (season.animeId || season.id)) || anime;
+                      const seasonDisplayTitle = getSeasonDisplayTitle(season);
+                      const showSubtitle = Boolean(
+                        season.title &&
+                          seasonDisplayTitle !== getAnimeDisplayTitle(seasonAnime, settings.titleLanguage)
+                      );
 
                       return (
                         <button
@@ -708,11 +803,12 @@ export function DetailPage() {
                         >
                           {season.posterUrl && (
                             <div className="aspect-[2/3] w-8 shrink-0 overflow-hidden rounded-md bg-white/10">
-                              <img
-                                src={season.posterUrl}
+                              <ArtworkDisplay
+                                imageUrl={season.posterUrl}
                                 alt=""
-                                referrerPolicy="no-referrer"
-                                className="h-full w-full object-cover"
+                                anime={seasonAnime}
+                                artTheme={seasonAnime.artTheme}
+                                variant="poster"
                               />
                             </div>
                           )}
@@ -722,7 +818,7 @@ export function DetailPage() {
                             </span>
                             {showSubtitle && (
                               <span className="block truncate text-[11px] font-medium text-white/60">
-                                {season.title}
+                                {seasonDisplayTitle}
                               </span>
                             )}
                           </div>
@@ -747,22 +843,19 @@ export function DetailPage() {
                 return (
                   <div
                     key={`${activeSeasonNumber}-${ep.number}`}
-                    className="relative w-[260px] shrink-0 sm:w-[310px]"
+                    className="relative w-[150px] shrink-0 sm:w-[178px]"
                   >
                     <motion.div
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.97 }}
-                      className="group relative aspect-video w-full overflow-hidden rounded-[18px] bg-[#1C1C1E]"
+                      className="group relative aspect-[2/3] w-full overflow-hidden rounded-[18px] bg-[#1C1C1E]"
                     >
                       <ArtworkDisplay
-                        imageUrl={
-                          ep.imageUrl ||
-                          activeSeasonMedia.heroImageUrl ||
-                          activeSeasonMedia.posterUrl
-                        }
+                        imageUrl={activeSeasonMedia.posterUrl || ep.imageUrl}
                         alt={`Episode ${ep.number}: ${ep.title}`}
+                        anime={activeSeasonAnime}
                         artTheme={ep.artTheme}
-                        variant="landscape"
+                        variant="poster"
                       />
                       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/20" />
 
@@ -881,12 +974,12 @@ export function DetailPage() {
                 return (
                   <div
                     key={trailer.id}
-                    className="relative w-[240px] shrink-0 text-left sm:w-[292px]"
+                    className="relative w-[150px] shrink-0 text-left sm:w-[178px]"
                   >
                     <motion.div
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.97 }}
-                      className="group relative aspect-[16/10] w-full overflow-hidden rounded-[18px] bg-[#1C1C1E]"
+                      className="group relative aspect-[2/3] w-full overflow-hidden rounded-[18px] bg-[#1C1C1E]"
                     >
                       <a
                         href={trailer.url}
@@ -896,14 +989,11 @@ export function DetailPage() {
                         className="block h-full w-full"
                       >
                         <ArtworkDisplay
-                          imageUrl={
-                            trailer.thumbnailUrl ||
-                            activeSeasonMedia.heroImageUrl ||
-                            activeSeasonMedia.posterUrl
-                          }
+                          imageUrl={activeSeasonMedia.posterUrl}
                           alt={trailer.title}
-                          artTheme={anime.artTheme}
-                          variant="landscape"
+                          anime={activeSeasonAnime}
+                          artTheme={activeSeasonAnime.artTheme}
+                          variant="poster"
                           className={
                             trailer.thumbnailUrl?.includes('hqdefault.jpg')
                               ? 'scale-[1.35]'
@@ -1001,12 +1091,13 @@ export function DetailPage() {
                         imageUrl={rel.posterUrl}
                         alt={rel.title}
                         title={rel.posterUrl ? undefined : rel.title}
-                        artTheme={anime.artTheme}
+                        anime={rel}
+                        artTheme={rel.artTheme || anime.artTheme}
                         variant="poster"
                       />
                     </div>
                     <p className="mt-1.5 truncate text-xs font-semibold tracking-tight text-white sm:text-sm">
-                      {rel.title}
+                      <AnimeTitleText anime={rel} />
                     </p>
                     <p className="truncate text-[11px] text-white/55 sm:text-xs">
                       {rel.nativeTitle || rel.genre || 'Anime'}
@@ -1025,7 +1116,7 @@ export function DetailPage() {
               to={`/anime/${activeSeasonMedia.effectiveAnimeId}/cast`}
               state={{
                 cast: activeSeasonMedia.cast,
-                title: activeSeasonMedia.title,
+                title: displayTitle,
                 animeId: activeSeasonMedia.effectiveAnimeId,
               }}
               className="group mb-3.5 inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
@@ -1050,7 +1141,7 @@ export function DetailPage() {
                   state={{
                     member,
                     fromAnimeId: activeSeasonMedia.effectiveAnimeId,
-                    fromTitle: activeSeasonMedia.title,
+                    fromTitle: displayTitle,
                   }}
                   className="group flex w-24 shrink-0 flex-col items-center text-center focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[104px]"
                 >
@@ -1083,7 +1174,7 @@ export function DetailPage() {
             <button
               type="button"
               onClick={() => setActiveAboutSheet('synopsis')}
-              aria-label={`Read full synopsis for ${activeSeasonMedia.title}`}
+              aria-label={`Read full synopsis for ${displayTitle}`}
               className={`flex min-h-[172px] w-[224px] shrink-0 flex-col justify-between rounded-2xl p-4 text-left transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[260px] ${
                 fullPageAmbient
                   ? 'border border-white/10 bg-[#1C1C1E]/75 backdrop-blur-md hover:bg-[#242428]/85'
@@ -1092,7 +1183,7 @@ export function DetailPage() {
             >
               <div>
                 <h3 className="truncate text-[15px] font-bold tracking-tight text-white">
-                  {activeSeasonMedia.title}
+                  {displayTitle}
                 </h3>
                 <p className="mt-0.5 truncate text-[11px] font-bold tracking-wider text-white/50 uppercase">
                   {aboutGenres}
@@ -1324,7 +1415,7 @@ export function DetailPage() {
       <AboutSheetModal
         activeSheet={activeAboutSheet}
         onClose={() => setActiveAboutSheet(null)}
-        title={activeSeasonMedia.title}
+        title={displayTitle}
         genresLabel={aboutGenres}
         description={activeDescription}
         ratingLabel={deriveRatingBoxLabel(activeSeasonMedia.rating)}

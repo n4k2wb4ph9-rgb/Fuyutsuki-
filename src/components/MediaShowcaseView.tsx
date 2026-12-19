@@ -26,6 +26,7 @@ import {
   type MediaShowcaseMode,
 } from '../utils/browseMediaData';
 import { ArtworkDisplay } from './ArtworkDisplay';
+import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { HeroTitle } from './HeroTitle';
 
 interface MediaShowcaseViewProps {
@@ -53,7 +54,8 @@ function PosterCardWithMenu({
   onCloseMenu: () => void;
 }) {
   const navigate = useNavigate();
-  const { openPlayer, toggleLibrary, isInLibrary } = useAppState();
+  const { openPlayer, toggleLibrary, isInLibrary, settings } = useAppState();
+  const displayTitle = getAnimeDisplayTitle(anime, settings.titleLanguage);
   const saved = isInLibrary(anime.id);
 
   return (
@@ -83,13 +85,14 @@ function PosterCardWithMenu({
         <Link
           to={`/anime/${anime.id}`}
           state={{ anime }}
-          aria-label={typeof rank === 'number' ? `#${rank} ${anime.title}` : anime.title}
+          aria-label={typeof rank === 'number' ? `#${rank} ${displayTitle}` : displayTitle}
           className="block h-full w-full focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
         >
           <ArtworkDisplay
             imageUrl={anime.posterUrl || anime.heroUrl}
-            alt={anime.title}
-            title={anime.posterUrl || anime.heroUrl ? undefined : anime.title}
+            alt={displayTitle}
+            title={anime.posterUrl || anime.heroUrl ? undefined : displayTitle}
+            anime={anime}
             artTheme={anime.artTheme}
             variant="poster"
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
@@ -114,7 +117,7 @@ function PosterCardWithMenu({
               e.stopPropagation();
               onToggleMenu(menuKey);
             }}
-            aria-label={`More options for ${anime.title}`}
+            aria-label={`More options for ${displayTitle}`}
             aria-expanded={isMenuOpen}
             className="flex h-8 w-8 items-center justify-center rounded-full text-white/95 transition-colors hover:bg-black/45 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
           >
@@ -160,7 +163,7 @@ function PosterCardWithMenu({
               type="button"
               onClick={() => {
                 onCloseMenu();
-                toggleLibrary(anime.id, anime.title);
+                toggleLibrary(anime.id, displayTitle);
               }}
               className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
             >
@@ -193,6 +196,7 @@ export function MediaShowcaseView({
     isInLibrary,
     isAuthenticated,
     requestAuth,
+    settings,
   } = useAppState();
 
   const [selectedGenre, setSelectedGenre] = useState<string>('Featured');
@@ -217,6 +221,9 @@ export function MediaShowcaseView({
   const safeHeroIndex =
     showcase.heroSlides.length > 0 ? heroIndex % showcase.heroSlides.length : 0;
   const activeHero = showcase.heroSlides[safeHeroIndex];
+  const activeHeroDisplayTitle = activeHero
+    ? getAnimeDisplayTitle(activeHero, settings.titleLanguage)
+    : '';
 
   useEffect(() => {
     setHeroIndex(0);
@@ -381,7 +388,8 @@ export function MediaShowcaseView({
                     <div className="apple-tv-hero-photo-fade h-full w-full sm:hidden">
                       <ArtworkDisplay
                         imageUrl={mobileHeroArtUrl}
-                        alt={activeHero.title}
+                        alt={activeHeroDisplayTitle}
+                        anime={activeHero}
                         artTheme={activeHero.artTheme}
                         variant="hero"
                         className="h-full w-full object-cover object-top"
@@ -391,7 +399,8 @@ export function MediaShowcaseView({
                     <div className="apple-tv-hero-photo-fade hidden h-full w-full sm:block">
                       <ArtworkDisplay
                         imageUrl={desktopBackdropUrl}
-                        alt={activeHero.title}
+                        alt={activeHeroDisplayTitle}
+                        anime={activeHero}
                         artTheme={activeHero.artTheme}
                         variant="hero"
                         className="h-full w-full object-cover object-[50%_20%]"
@@ -421,12 +430,12 @@ export function MediaShowcaseView({
                         state: { anime: activeHero },
                       })
                     }
-                    aria-label={`Open ${activeHero.title}`}
+                    aria-label={`Open ${activeHeroDisplayTitle}`}
                     className="pointer-events-auto block w-full text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                   >
                     {effectiveLogoUrl ? (
                       <HeroTitle
-                        title={activeHero.title}
+                        title={activeHeroDisplayTitle}
                         logoUrl={effectiveLogoUrl}
                         loading={!aioHeroResolved}
                         align="left"
@@ -435,7 +444,7 @@ export function MediaShowcaseView({
                       />
                     ) : (
                       <span className="font-display-cinematic block max-w-lg text-balance text-[38px] leading-[1.03] font-semibold tracking-tight text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.92)] sm:text-5xl md:text-6xl">
-                        {activeHero.title}
+                        {activeHeroDisplayTitle}
                       </span>
                     )}
                   </button>
@@ -470,11 +479,11 @@ export function MediaShowcaseView({
                   <motion.button
                     type="button"
                     whileTap={{ scale: 0.92 }}
-                    onClick={() => toggleLibrary(activeHero.id, activeHero.title)}
+                    onClick={() => toggleLibrary(activeHero.id, activeHeroDisplayTitle)}
                     aria-label={
                       inWatchlist
-                        ? `Remove ${activeHero.title} from Watchlist`
-                        : `Add ${activeHero.title} to Watchlist`
+                        ? `Remove ${activeHeroDisplayTitle} from Watchlist`
+                        : `Add ${activeHeroDisplayTitle} to Watchlist`
                     }
                     className="pointer-events-auto flex h-11 w-11 items-center justify-end text-white transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                   >
@@ -501,7 +510,7 @@ export function MediaShowcaseView({
                           type="button"
                           role="tab"
                           aria-selected={active}
-                          aria-label={`Slide ${idx + 1}: ${slide.title}`}
+                          aria-label={`Slide ${idx + 1}: ${getAnimeDisplayTitle(slide, settings.titleLanguage)}`}
                           onClick={() => setHeroIndex(idx)}
                           className="flex h-6 w-3 items-center justify-center focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                         >
