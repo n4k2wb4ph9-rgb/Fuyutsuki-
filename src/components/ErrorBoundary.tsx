@@ -99,7 +99,8 @@ export default class ErrorBoundary extends Component<
             overflow: 'auto',
           }}
         >
-          {String(error.stack || error.message || error)}
+          {`${error.name || 'Error'}: ${error.message || 'No error message was provided.'}`}
+          {error.stack ? `\n\n${error.stack}` : ''}
           {componentStack ? `\n\nComponent stack:${componentStack}` : ''}
         </pre>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 }}>
