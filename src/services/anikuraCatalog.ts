@@ -9,7 +9,7 @@ const CATALOG_TTL_MS = 10 * 60 * 1_000;
 const FEED_TTL_MS = 5 * 60 * 1_000;
 const COMMENTS_TTL_MS = 4 * 60 * 1_000;
 const KITSU_MAPPING_STORAGE_KEY = 'anikura.kitsu-mappings.v1';
-const RESPONSE_CACHE_STORAGE_PREFIX = 'anikura.response-cache.v5:';
+const RESPONSE_CACHE_STORAGE_PREFIX = 'anikura.response-cache.v6:';
 const MAX_PERSISTED_RESPONSE_CACHE_ENTRIES = 100;
 const MAX_PERSISTED_RESPONSE_CACHE_CHARS = 300_000;
 
@@ -1085,8 +1085,8 @@ export function mergeAnikuraMetadataIntoAnimeEntry(
     ...mapped,
     posterUrl: metadata.poster || aioMeta?.poster || anime.posterUrl,
     anikuraPoster: metadata.poster || anime.anikuraPoster,
-    bannerImage: metadata.banner || anime.bannerImage || anime.heroUrl,
-    heroUrl: metadata.banner || anime.heroUrl || anime.bannerImage,
+    bannerImage: metadata.banner || anime.anikuraBanner || undefined,
+    heroUrl: metadata.banner || anime.anikuraBanner || undefined,
     anikuraBanner: metadata.banner || anime.anikuraBanner,
     logoUrl: aioMeta?.logo || anime.logoUrl,
     cast: anime.cast,

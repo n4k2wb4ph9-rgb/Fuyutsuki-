@@ -280,23 +280,29 @@ export function DetailPage() {
         const hasPregroupedSequels = (base.seasons ?? []).some(
           (s) => Boolean(s.animeId && s.animeId !== base.id)
         );
+        const live = animeRef.current.id === base.id ? animeRef.current : base;
+        const anikuraMeta = anikuraMetaRef.current;
+        const anikuraPoster =
+          anikuraMeta?.poster || live.anikuraPoster || detailed.anikuraPoster || base.anikuraPoster;
+        const anikuraBanner =
+          anikuraMeta?.banner || live.anikuraBanner || detailed.anikuraBanner || base.anikuraBanner;
         const enrichedBase = {
           ...detailed,
-          malId: detailed.malId || base.malId,
+          malId: detailed.malId || base.malId || live.malId,
           anilistId: detailed.anilistId || base.anilistId || numericId,
-          kitsuId: detailed.kitsuId || base.kitsuId,
-          tmdbId: detailed.tmdbId || base.tmdbId,
-          anikuraId: detailed.anikuraId || base.anikuraId,
-          anikuraPoster: detailed.anikuraPoster || base.anikuraPoster,
-          anikuraBanner: detailed.anikuraBanner || base.anikuraBanner,
-          anikuraEpisodes: detailed.anikuraEpisodes || base.anikuraEpisodes,
-          anikuraTitle: detailed.anikuraTitle || base.anikuraTitle,
-          anikuraSynopsis: detailed.anikuraSynopsis || base.anikuraSynopsis,
-          posterUrl: base.anikuraPoster || detailed.posterUrl,
-          bannerImage: base.anikuraBanner || detailed.bannerImage,
-          heroUrl: base.anikuraBanner || detailed.heroUrl || detailed.bannerImage,
-          seasons: base.anikuraEpisodes
-            ? base.seasons
+          kitsuId: detailed.kitsuId || base.kitsuId || live.kitsuId,
+          tmdbId: detailed.tmdbId || base.tmdbId || live.tmdbId,
+          anikuraId: anikuraMeta?.anikuraId || detailed.anikuraId || base.anikuraId || live.anikuraId,
+          anikuraPoster,
+          anikuraBanner,
+          anikuraEpisodes: detailed.anikuraEpisodes || base.anikuraEpisodes || live.anikuraEpisodes,
+          anikuraTitle: anikuraMeta?.title || detailed.anikuraTitle || base.anikuraTitle,
+          anikuraSynopsis: anikuraMeta?.synopsis || detailed.anikuraSynopsis || base.anikuraSynopsis,
+          posterUrl: anikuraPoster || detailed.posterUrl,
+          bannerImage: anikuraBanner || undefined,
+          heroUrl: anikuraBanner || undefined,
+          seasons: base.anikuraEpisodes || live.anikuraEpisodes
+            ? (live.seasons || base.seasons)
             : hasPregroupedSequels
             ? [
                 {
@@ -304,8 +310,8 @@ export function DetailPage() {
                   animeId: detailed.id,
                   title: detailed.title,
                   synopsis: detailed.synopsis,
-                  posterUrl: detailed.posterUrl,
-                  heroImageUrl: detailed.anikuraBanner || detailed.bannerImage || detailed.heroUrl,
+                  posterUrl: anikuraPoster || detailed.posterUrl,
+                  heroImageUrl: anikuraBanner || undefined,
                 },
                 ...(base.seasons ?? []).slice(1),
               ]

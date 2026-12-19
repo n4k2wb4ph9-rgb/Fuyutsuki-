@@ -136,7 +136,7 @@ export function mergeDetailSeasons(params: {
   const fallbackDuration = `${baseAnime.episodeDurationMinutes || 24}m`;
   const basePoster = baseAnime.anikuraPoster || baseAioMeta?.poster || baseAnime.posterUrl;
   const baseBackdrop = firstWideArtwork(
-    [baseAnime.anikuraBanner, baseAnime.bannerImage, baseAnime.heroUrl],
+    [baseAnime.anikuraBanner],
     [baseAnime.anikuraPoster, baseAioMeta?.poster, baseAnime.posterUrl]
   );
   const parentLogo = baseAioMeta?.logo || baseAnime.logoUrl || '';
@@ -206,12 +206,12 @@ export function mergeDetailSeasons(params: {
 
       const posterCandidates = [entry.anikuraPoster, entryAioMeta?.poster, entry.posterUrl];
       const sequelBackdrop = firstWideArtwork(
-        [entry.anikuraBanner, entry.bannerImage, entry.heroUrl],
+        [entry.anikuraBanner],
         posterCandidates
       );
 
       const heroImageUrl = firstWideArtwork(
-        [entry.anikuraBanner, entry.bannerImage, entry.heroUrl, baseAnime.anikuraBanner, baseAnime.bannerImage, baseBackdrop],
+        [entry.anikuraBanner, baseAnime.anikuraBanner, baseBackdrop],
         [...posterCandidates, matchingAioSeason?.posterUrl, baseAnime.anikuraPoster, baseAioMeta?.poster, baseAnime.posterUrl]
       );
 
@@ -404,14 +404,14 @@ export function resolveActiveSeasonMedia(params: {
   const targetAioMeta = duplicateParentMeta ? null : rawTargetAioMeta;
 
   const parentBackdrop = firstWideArtwork(
-    [baseAnime.anikuraBanner, baseAnime.bannerImage, baseAnime.heroUrl],
+    [baseAnime.anikuraBanner],
     [baseAnime.anikuraPoster, baseAioMeta?.poster, baseAnime.posterUrl]
   );
   const parentPoster =
     baseAnime.anikuraPoster || baseAioMeta?.poster || baseAnime.posterUrl;
   const parentLogo = baseAioMeta?.logo || baseAnime.logoUrl || '';
 
-  const primaryBanner = seasonAnime.anikuraBanner || seasonAnime.bannerImage || (isBaseSeries ? (baseAnime.anikuraBanner || baseAnime.bannerImage) : undefined);
+  const primaryBanner = seasonAnime.anikuraBanner || (isBaseSeries ? baseAnime.anikuraBanner : undefined);
   const displayedPrimaryBackdrop = primaryBanner;
   const fallbackBackdrop = firstWideArtwork(
     [
