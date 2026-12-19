@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - 'scripts/anikura-nuclear-hero.py'
       - 'scripts/anikura-reject-anilist-hero.py'
       - 'scripts/anikura-hero-surgical.py'
       - '.github/workflows/anikura-hero-exclusive.yml'
@@ -17,8 +18,7 @@ jobs:
         with:
           bun-version: latest
       - run: python3 scripts/ensure-mockdata.py || true
-      - run: python3 scripts/anikura-hero-surgical.py || true
-      - run: python3 scripts/anikura-reject-anilist-hero.py
+      - run: python3 scripts/anikura-nuclear-hero.py
       - run: bun install --frozen-lockfile || bun install
       - run: bun run build
       - run: |
@@ -26,5 +26,5 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
           git diff --cached --quiet && echo No changes && exit 0
-          git commit -m "fix: reject AniList host for detail hero; force Anikura CDN"
+          git commit -m "fix: nuclear Anikura-only detail hero (AniList hosts never accepted)"
           git push
