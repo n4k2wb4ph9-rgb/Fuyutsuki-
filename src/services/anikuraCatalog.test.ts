@@ -21,7 +21,7 @@ function mockJsonResponse(body: unknown, status = 200): Response {
 }
 
 const sampleCatalog = {
-  id: 991,
+  id: 1384,
   mal_id: 1234,
   anilist_id: 5678,
   kitsu_id: 7890,
@@ -32,8 +32,8 @@ const sampleCatalog = {
     native: '僕だけがいない街',
   },
   description: 'A mystery drama about a man who can travel back in time.',
-  poster: 'https://images.example/erased-poster.jpg',
-  banner: 'https://images.example/erased-banner.jpg',
+  poster: 'https://www.anikura.club/media/anime/1384/poster.jpg',
+  banner: 'https://www.anikura.club/media/anime/1384/background.jpg',
   year: 2016,
   status: 'FINISHED',
   score: 8.6,
@@ -57,8 +57,8 @@ test('normalizes Anikura IDs, localized titles, artwork, ratings, and ordered ep
   assert.equal(metadata.malId, 1234);
   assert.equal(metadata.anilistId, 5678);
   assert.equal(metadata.tmdbId, 4321);
-  assert.equal(metadata.poster, 'https://images.example/erased-poster.jpg');
-  assert.equal(metadata.banner, 'https://images.example/erased-banner.jpg');
+  assert.equal(metadata.poster, 'https://www.anikura.club/media/anime/1384/poster.jpg');
+  assert.equal(metadata.banner, 'https://www.anikura.club/media/anime/1384/background.jpg');
   assert.equal(metadata.score, 86);
   assert.equal(metadata.totalEpisodes, 12);
   assert.deepEqual(metadata.episodes.map((episode) => [episode.number, episode.title]), [
@@ -66,6 +66,67 @@ test('normalizes Anikura IDs, localized titles, artwork, ratings, and ordered ep
     [2, 'Palm of the Hand'],
   ]);
   assert.equal(metadata.ratings.length, 2);
+});
+
+test('normalization rejects foreign artwork and constructs the Anikura media CDN paths from catalog IDs', () => {
+  const metadata = normalizeAnikuraMetadata({
+    id: 1384,
+    title: 'Erased',
+    poster: 'https://s4.anilist.co/cover.jpg',
+    banner: 'https://s4.anilist.co/banner.jpg',
+  });
+  assert.ok(metadata);
+  assert.equal(metadata.poster, 'https://www.anikura.club/media/anime/1384/poster.jpg');
+  assert.equal(metadata.banner, 'https://www.anikura.club/media/anime/1384/background.jpg');
+
+  const noCatalogId = normalizeAnikuraMetadata({
+    title: 'Artwork unavailable',
+    banner: 'https://image.tmdb.org/backdrop.jpg',
+  });
+  assert.ok(noCatalogId);
+  assert.equal(noCatalogId.banner, undefined);
+
+  const anilistOnly = normalizeAnikuraMetadata({
+    anilist_id: 21234,
+    title: 'Erased',
+    banner: 'https://s4.anilist.co/banner.jpg',
+  });
+  assert.ok(anilistOnly);
+  assert.equal(anilistOnly.anikuraId, undefined);
+  assert.equal(anilistOnly.banner, undefined, 'AniList ID must not be treated as an Anikura catalog ID');
+});
+
+test('catalog lookup retries directly against the public Anikura API by MAL and AniList IDs when the app proxy fails', async () => {
+  clearAnikuraMemoryCaches();
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  const requestedUrls: string[] = [];
+  console.warn = () => {};
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    if (url.startsWith('/api/metadata/anikura/catalog?')) {
+      return mockJsonResponse({ ok: false, error: 'proxy unavailable' }, 502);
+    }
+    if (url.startsWith('https://anikura.club/api/v1/catalog?')) {
+      return mockJsonResponse({ ok: true, data: sampleCatalog });
+    }
+    throw new Error(`Unexpected catalog request: ${url}`);
+  }) as typeof fetch;
+
+  try {
+    const metadata = await fetchAnikuraCatalog({ malId: 31043, anilistId: 21234 }, { bypassCache: true });
+    assert.ok(metadata);
+    assert.equal(metadata.anikuraId, '1384');
+    assert.equal(metadata.banner, 'https://www.anikura.club/media/anime/1384/background.jpg');
+    assert.equal(requestedUrls.length, 2);
+    assert.match(requestedUrls[0], /mal=31043&anilist=21234/);
+    assert.match(requestedUrls[1], /mal=31043&anilist=21234/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+    clearAnikuraMemoryCaches();
+  }
 });
 
 test('maps normalized catalog data to app metadata and keeps Anikura artwork ahead of AIO', () => {
@@ -90,10 +151,10 @@ test('maps normalized catalog data to app metadata and keeps Anikura artwork ahe
   assert.equal(merged.id, '5678');
   assert.equal(merged.malId, 1234);
   assert.equal(merged.anilistId, 5678);
-  assert.equal(merged.posterUrl, 'https://images.example/erased-poster.jpg');
-  assert.equal(merged.anikuraPoster, 'https://images.example/erased-poster.jpg');
-  assert.equal(merged.bannerImage, 'https://images.example/erased-banner.jpg');
-  assert.equal(merged.anikuraBanner, 'https://images.example/erased-banner.jpg');
+  assert.equal(merged.posterUrl, 'https://www.anikura.club/media/anime/1384/poster.jpg');
+  assert.equal(merged.anikuraPoster, 'https://www.anikura.club/media/anime/1384/poster.jpg');
+  assert.equal(merged.bannerImage, 'https://www.anikura.club/media/anime/1384/background.jpg');
+  assert.equal(merged.anikuraBanner, 'https://www.anikura.club/media/anime/1384/background.jpg');
   assert.equal(merged.logoUrl, 'https://aio.example/logo.png');
   assert.equal(merged.anikuraEpisodes, true);
   assert.equal(merged.seasons?.[0]?.episodes[0]?.title, 'Flashing Before My Eyes');
@@ -146,9 +207,9 @@ test('Erased search results resolve to detail metadata with Anikura poster, bann
       videos: [],
     });
 
-    assert.equal(detail.posterUrl, 'https://images.example/erased-poster.jpg');
-    assert.equal(detail.bannerImage, 'https://images.example/erased-banner.jpg');
-    assert.equal(detail.heroUrl, 'https://images.example/erased-banner.jpg');
+    assert.equal(detail.posterUrl, 'https://www.anikura.club/media/anime/1384/poster.jpg');
+    assert.equal(detail.bannerImage, 'https://www.anikura.club/media/anime/1384/background.jpg');
+    assert.equal(detail.heroUrl, 'https://www.anikura.club/media/anime/1384/background.jpg');
     assert.equal(detail.logoUrl, 'https://aio.example/logo.png');
     assert.deepEqual(
       detail.seasons?.[0]?.episodes.map((episode) => [episode.number, episode.title]),
@@ -182,7 +243,7 @@ test('Anikura top feed sends filter/page/limit and caches normalized results', a
     assert.equal(requestCount, 1);
     assert.match(requestUrl, /\/top\?filter=airing&page=2&limit=24$/);
     assert.equal(first[0]?.title, 'Erased');
-    assert.equal(second[0]?.anikuraPoster, 'https://images.example/erased-poster.jpg');
+    assert.equal(second[0]?.anikuraPoster, 'https://www.anikura.club/media/anime/1384/poster.jpg');
   } finally {
     globalThis.fetch = originalFetch;
     clearAnikuraMemoryCaches();
@@ -220,14 +281,14 @@ test('Anikura response caches survive a page-level memory reset in localStorage 
     assert.equal(requestCount, 1);
     assert.equal(first[0]?.title, 'Erased');
     assert.ok(
-      [...values.keys()].some((key) => key.startsWith('anikura.response-cache.v5:discovery:')),
+      [...values.keys()].some((key) => key.startsWith('anikura.response-cache.v8:discovery:')),
       'normalized feed response should be persisted'
     );
 
     clearAnikuraMemoryCaches();
     const restored = await fetchAnikuraTop('popular', { page: 1, limit: 20 });
     assert.equal(requestCount, 1, 'persistent response should avoid another fetch after memory reset');
-    assert.equal(restored[0]?.anikuraPoster, 'https://images.example/erased-poster.jpg');
+    assert.equal(restored[0]?.anikuraPoster, 'https://www.anikura.club/media/anime/1384/poster.jpg');
 
     now += 5 * 60 * 1_000 + 1;
     await fetchAnikuraTop('popular', { page: 1, limit: 20 });

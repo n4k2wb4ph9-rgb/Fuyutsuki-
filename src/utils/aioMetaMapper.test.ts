@@ -102,11 +102,19 @@ test('resolveDetailHeroMedia keeps poster art out of the full-bleed hero and fal
       status: null,
       videos: [],
     },
-    primaryBanner: 'https://anikura.example/erased-banner.jpg',
+    primaryBanner: 'https://www.anikura.club/media/anime/1384/background.jpg',
     fallbackTitle: 'Fallback Title',
     fallbackDescription: 'Fallback description',
   });
-  assert.equal(anikuraBannerWins.heroImageUrl, 'https://anikura.example/erased-banner.jpg');
+  assert.equal(anikuraBannerWins.heroImageUrl, 'https://www.anikura.club/media/anime/1384/background.jpg');
+
+  const foreignBanner = resolveDetailHeroMedia({
+    primaryBanner: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21234-7lfSSPoMmwr2.jpg',
+    fallbackBackdrop: 'https://image.tmdb.org/t/p/original/backdrop.jpg',
+    fallbackTitle: 'Erased',
+    fallbackDescription: '',
+  });
+  assert.equal(foreignBanner.heroImageUrl, undefined);
 
   const missingBgAndLogo = resolveDetailHeroMedia({
     aioMeta: {
