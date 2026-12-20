@@ -406,28 +406,35 @@ function isTargetPosterResolution(image: TmdbPoster): boolean {
   return (image.width ?? 0) >= 2000 && (image.height ?? 0) >= 3000;
 }
 
+function posterPixelArea(image: TmdbPoster): number {
+  return Math.max(0, image.width ?? 0) * Math.max(0, image.height ?? 0);
+}
+
+function posterScore(image: TmdbPoster) {
+  return {
+    targetResolution: isTargetPosterResolution(image),
+    pixelArea: posterPixelArea(image),
+    aspectDistance: posterAspectDistance(image),
+    voteAverage: image.vote_average ?? 0,
+    voteCount: image.vote_count ?? 0,
+  };
+}
+
 function comparePosterQuality(a: TmdbPoster, b: TmdbPoster): number {
   const aTarget = Number(isTargetPosterResolution(a));
   const bTarget = Number(isTargetPosterResolution(b));
   if (bTarget !== aTarget) return bTarget - aTarget;
 
+  const areaDiff = posterPixelArea(b) - posterPixelArea(a);
+  if (areaDiff !== 0) return areaDiff;
+
   const aDist = posterAspectDistance(a);
   const bDist = posterAspectDistance(b);
-  if (Math.abs(aDist - bDist) > 1e-4) return aDist - bDist;
+  if (Math.abs(aDist - bDist) > 1e-8) return aDist - bDist;
 
-  const aPop = posterPopularity(a);
-  const bPop = posterPopularity(b);
-  if (bPop !== aPop) return bPop - aPop;
-
-  const aAvg = a.vote_average ?? 0;
-  const bAvg = b.vote_average ?? 0;
-  if (bAvg !== aAvg) return bAvg - aAvg;
-
-  const aCount = a.vote_count ?? 0;
-  const bCount = b.vote_count ?? 0;
-  if (bCount !== aCount) return bCount - aCount;
-
-  return ((b.width ?? 0) * (b.height ?? 0)) - ((a.width ?? 0) * (a.height ?? 0));
+  const avgDiff = (b.vote_average ?? 0) - (a.vote_average ?? 0);
+  if (avgDiff !== 0) return avgDiff;
+  return (b.vote_count ?? 0) - (a.vote_count ?? 0);
 }
 
 export function selectBestPoster(
@@ -441,55 +448,143 @@ export function selectBestPoster(
   const japanese = posters.filter((poster) => poster.iso_639_1 === 'ja');
   const english = posters.filter((poster) => poster.iso_639_1 === 'en');
 
-  const sortTier = (tier: TmdbPoster[]) => [...tier].sort(comparePosterQuality);
+  let tier: TmdbPoster[];
+  let source: 'null' | 'ja' | 'en' | 'poster_path' | 'none';
   if (languageNeutral.length > 0) {
-    return { poster: sortTier(languageNeutral)[0], source: 'null', postersCount: posters.length, languageNeutralCount: languageNeutral.length, japaneseCount: japanese.length };
+    tier = languageNeutral;
+    source = 'null';
+  } else if (japanese.length > 0) {
+    tier = japanese;
+    source = 'ja';
+  } else if (english.length > 0) {
+    tier = english;
+    source = 'en';
+  } else {
+    tier = [];
+    source = 'none';
   }
-  if (japanese.length > 0) {
-    return { poster: sortTier(japanese)[0], source: 'ja', postersCount: posters.length, languageNeutralCount: 0, japaneseCount: japanese.length };
+
+  const selected = [...tier].sort(comparePosterQuality)[0];
+  let poster = selected;
+  if (!poster) {
+    const cleanFallback = posterPath(fallbackPosterPath);
+    if (cleanFallback) {
+      poster = { file_path: cleanFallback, iso_639_1: null, width: undefined, height: undefined };
+      source = 'poster_path';
+    }
   }
-  if (english.length > 0) {
-    return { poster: sortTier(english)[0], source: 'en', postersCount: posters.length, languageNeutralCount: 0, japaneseCount: 0 };
-  }
-  const cleanFallback = posterPath(fallbackPosterPath);
-  if (cleanFallback) {
-    return {
-      poster: { file_path: cleanFallback, iso_639_1: null, width: undefined, height: undefined },
-      source: 'poster_path',
-      postersCount: posters.length,
-      languageNeutralCount: 0,
-      japaneseCount: 0,
-    };
-  }
-  return { poster: undefined, source: 'none', postersCount: posters.length, languageNeutralCount: 0, japaneseCount: 0 };
+
+  const candidateLog = (image: TmdbPoster) => ({
+    file_path: image.file_path ?? null,
+    iso_639_1: image.iso_639_1 ?? null,
+    width: image.width ?? null,
+    height: image.height ?? null,
+    aspect: image.width && image.height ? Number((image.width / image.height).toFixed(4)) : null,
+    score: posterScore(image),
+    selectedTier: tier.includes(image),
+  });
+  const winnerReason = poster
+    ? source === 'poster_path'
+      ? 'no null/ja/en images.posters candidate; used top-level poster_path'
+      : `${source} language tier; prioritize >=2000x3000, then pixel area, aspect closeness, vote average, vote count`
+    : 'no eligible poster candidate';
+  console.info(
+    `[TMDB POSTER] target=2000x3000 noLanguageCandidates=${JSON.stringify(languageNeutral.map(candidateLog))} candidates=${JSON.stringify(posters.map(candidateLog))} winner=${poster?.file_path ?? null} reason=${JSON.stringify(winnerReason)}`,
+  );
+
+  return {
+    poster,
+    source,
+    postersCount: posters.length,
+    languageNeutralCount: languageNeutral.length,
+    japaneseCount: japanese.length,
+  };
+}
+
+const MIN_TITLE_LOGO_WIDTH = 300;
+const MIN_TITLE_LOGO_HEIGHT = 80;
+
+function titleLogoScore(image: TmdbPoster, mediaType: TmdbMediaType) {
+  const targetWidth = mediaType === 'movie' ? 1270 : 716;
+  const targetHeight = mediaType === 'movie' ? 269 : 301;
+  const width = image.width ?? 0;
+  const height = image.height ?? 0;
+  const aspect = width > 0 && height > 0 ? width / height : 0;
+  const targetAspect = titleArtAspect(mediaType);
+  const dimensionDistance = width > 0 && height > 0
+    ? Math.abs(Math.log(width / targetWidth)) + Math.abs(Math.log(height / targetHeight))
+    : Number.POSITIVE_INFINITY;
+  const aspectDistance = aspect > 0
+    ? Math.abs(Math.log(aspect / targetAspect))
+    : Number.POSITIVE_INFINITY;
+  return {
+    targetWidth,
+    targetHeight,
+    dimensionDistance,
+    aspectDistance,
+    total: dimensionDistance + aspectDistance,
+  };
+}
+
+function hasUsableLogoDimensions(image: TmdbPoster): boolean {
+  return Number.isFinite(image.width) && Number.isFinite(image.height) &&
+    (image.width ?? 0) >= MIN_TITLE_LOGO_WIDTH &&
+    (image.height ?? 0) >= MIN_TITLE_LOGO_HEIGHT;
 }
 
 export function selectTitleLogo(rawLogos: unknown, mediaType: TmdbMediaType): TmdbPoster | undefined {
-  const logos = (Array.isArray(rawLogos) ? rawLogos : [])
+  const allLogos = (Array.isArray(rawLogos) ? rawLogos : [])
     .map((item) => asRecord(item) as TmdbPoster | undefined)
     .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
-  const targetAspect = titleArtAspect(mediaType);
-  // Strict language tiebreaker: "en" > "ja" > null > other
-  const languageRank = (image: TmdbPoster) =>
-    image.iso_639_1 === 'en' ? 0 : image.iso_639_1 === 'ja' ? 1 : image.iso_639_1 === null ? 2 : 3;
-  const ratioDistance = (item: TmdbPoster) => {
-    const ratio = item.width && item.height ? item.width / item.height : 0;
-    return ratio > 0 ? Math.abs(Math.log(ratio / targetAspect)) : Number.POSITIVE_INFINITY;
-  };
-  return [...logos].sort((a, b) => {
-    const aDist = ratioDistance(a);
-    const bDist = ratioDistance(b);
-    if (Math.abs(aDist - bDist) > 1e-4) return aDist - bDist;
-    const langDiff = languageRank(a) - languageRank(b);
-    if (langDiff !== 0) return langDiff;
-    const popDiff = posterPopularity(b) - posterPopularity(a);
-    if (popDiff !== 0) return popDiff;
+  const englishLogos = allLogos.filter((image) => image.iso_639_1 === 'en');
+  const japaneseLogos = allLogos.filter((image) => image.iso_639_1 === 'ja');
+  const neutralLogos = allLogos.filter((image) => image.iso_639_1 === null);
+  const otherLogos = allLogos.filter((image) => image.iso_639_1 !== 'en' && image.iso_639_1 !== 'ja' && image.iso_639_1 !== null);
+
+  // Language is a strict tier: never choose Japanese or null if any English artwork exists.
+  const tier = englishLogos.length > 0
+    ? englishLogos
+    : japaneseLogos.length > 0
+      ? japaneseLogos
+      : neutralLogos.length > 0
+        ? neutralLogos
+        : otherLogos;
+  const usable = tier.filter(hasUsableLogoDimensions);
+  const sorted = [...usable].sort((a, b) => {
+    const scoreDiff = titleLogoScore(a, mediaType).total - titleLogoScore(b, mediaType).total;
+    if (Math.abs(scoreDiff) > 1e-8) return scoreDiff;
     const avgDiff = (b.vote_average ?? 0) - (a.vote_average ?? 0);
     if (avgDiff !== 0) return avgDiff;
-    const countDiff = (b.vote_count ?? 0) - (a.vote_count ?? 0);
-    if (countDiff !== 0) return countDiff;
-    return ((b.width ?? 0) * (b.height ?? 0)) - ((a.width ?? 0) * (a.height ?? 0));
-  })[0];
+    return (b.vote_count ?? 0) - (a.vote_count ?? 0);
+  });
+  const winner = sorted[0];
+  const candidates = allLogos.map((image) => {
+    const score = titleLogoScore(image, mediaType);
+    const eligible = tier.includes(image) && hasUsableLogoDimensions(image);
+    return {
+      file_path: image.file_path ?? null,
+      iso_639_1: image.iso_639_1 ?? null,
+      width: image.width ?? null,
+      height: image.height ?? null,
+      aspect: image.width && image.height ? Number((image.width / image.height).toFixed(4)) : null,
+      score: Number.isFinite(score.total) ? Number(score.total.toFixed(6)) : null,
+      vote_average: image.vote_average ?? null,
+      vote_count: image.vote_count ?? null,
+      eligible,
+      rejectedReason: !hasUsableLogoDimensions(image)
+        ? `dimensions below ${MIN_TITLE_LOGO_WIDTH}x${MIN_TITLE_LOGO_HEIGHT} or invalid`
+        : !tier.includes(image) ? 'outside selected language tier' : null,
+    };
+  });
+  const target = mediaType === 'movie' ? '1270x269' : '716x301';
+  const selectedLanguage = tier[0]?.iso_639_1 ?? null;
+  const reason = winner
+    ? `selected best size/aspect score (${titleLogoScore(winner, mediaType).total.toFixed(6)}) in ${selectedLanguage} language tier; then vote_average and vote_count`
+    : englishLogos.length > 0
+      ? 'English logo exists but none passed minimum dimension validation; no lower-language fallback'
+      : 'no logo passed language-tier and dimension validation';
+  console.info(`[TMDB LOGO] type=${mediaType} target=${target} candidates=${JSON.stringify(candidates)} winner=${winner?.file_path ?? null} reason=${JSON.stringify(reason)}`);
+  return winner;
 }
 
 async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: AbortSignal): Promise<{
