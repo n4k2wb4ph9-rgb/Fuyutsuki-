@@ -4,7 +4,7 @@ import { fetchTmdbHero, type TmdbHeroResult } from '../api/tmdbHero';
 export type ArtworkMediaType = 'tv' | 'movie';
 export type ArtworkType = 'logo' | 'hero' | 'poster';
 
-export const ARTWORK_CACHE_VERSION = 'v4_';
+export const ARTWORK_CACHE_VERSION = 'v5_';
 export const ARTWORK_SUCCESS_TTL_MS = 24 * 60 * 60 * 1000;
 export const ARTWORK_FAILURE_TTL_MS = 5 * 60 * 1000;
 export const TV_LOGO_TARGET_ASPECT = 716 / 301;
@@ -136,12 +136,13 @@ export function resolveCardThumbnailUrl(source?: {
     const trimmed = typeof value === 'string' ? value.trim() : '';
     return trimmed || undefined;
   };
-  const isTmdbUrl = (value?: string) => Boolean(value && /image\.tmdb\.org\/t\/p\//i.test(value));
-  const anilistPoster = clean(source.anilistPoster);
-  if (anilistPoster) return anilistPoster;
-  const primaryPoster = clean(source.posterUrl);
-  if (primaryPoster && !isTmdbUrl(primaryPoster)) return primaryPoster;
-  return clean(source.anikuraPoster) || primaryPoster;
+  // Cards: Anikura / primary poster first, then AniList cover, never banners/heroes.
+  return (
+    clean(source.anikuraPoster) ||
+    clean(source.posterUrl) ||
+    clean(source.anilistPoster) ||
+    undefined
+  );
 }
 
 export function resolveSeasonFallbackArtwork(params: {

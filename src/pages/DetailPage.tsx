@@ -27,6 +27,7 @@ import {
   type TmdbArtworkSuccess,
 } from '../api/tmdbArtwork';
 import { fetchMalAnimeTrailers } from '../api/animeTrailers';
+import { fetchMalAnimeScore } from '../api/malRatings';
 import { mergeUniqueTrailers } from '../utils/trailers';
 import { useAppState } from '../context/AppStateContext';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
@@ -88,8 +89,8 @@ function logSeasonSwitch(
       rt: externalRatings?.rottenTomatoes ?? null,
       popcorn: externalRatings?.popcornmeter ?? null,
     },
-    episodesCount: artwork?.episodeCount ?? season?.episodes.length ?? 0,
-    trailersCount: artwork?.videos.length ?? season?.trailers?.length ?? 0,
+    episodesCount: artwork?.episodeCount ?? season?.episodes?.length ?? 0,
+    trailersCount: artwork?.videos?.length ?? season?.trailers?.length ?? 0,
   });
 }
 
@@ -136,6 +137,10 @@ export function DetailPage() {
     key: string;
     trailers: NonNullable<AnimeEntry['trailers']>;
   }>({ key: '', trailers: [] });
+  const [malScoreState, setMalScoreState] = useState<{
+    key: string;
+    score: string | null;
+  }>({ key: '', score: null });
   const [failedTmdbPosterUrl, setFailedTmdbPosterUrl] = useState<string | null>(null);
   const [failedTmdbLogoUrl, setFailedTmdbLogoUrl] = useState<string | null>(null);
   const tmdbRequestIdRef = useRef(0);
@@ -566,9 +571,26 @@ export function DetailPage() {
   const episodeLengthLabel = rawDuration
     ? formatAppleInformationRuntime(rawDuration)
     : 'Unavailable';
+  const activeMalTrailersKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
+  const activeMalScore =
+    malScoreState.key === activeMalTrailersKey ? malScoreState.score : null;
+  const activeAnilistId =
+    activeSeasonAnime.anilistId ||
+    currentSeason?.anilistId ||
+    (Number.isSafeInteger(Number(activeSeasonAnime.id)) && Number(activeSeasonAnime.id) > 0
+      ? Number(activeSeasonAnime.id)
+      : undefined) ||
+    anime.anilistId;
+  const activeMalId =
+    currentSeason?.malId ||
+    activeSeasonAnime.malId ||
+    anime.malId;
   const activeExternalRatings = {
     ...(activeSeasonMedia.externalRatings || {}),
-    ...(activeTmdbArtwork?.voteAverage != null
+    ...(activeMalScore && !activeSeasonMedia.externalRatings?.mal
+      ? { mal: activeMalScore }
+      : {}),
+    ...(activeTmdbArtwork?.voteAverage != null && activeTmdbArtwork.voteAverage > 0
       ? { tmdb: `${activeTmdbArtwork.voteAverage.toFixed(1)}/10` }
       : {}),
   };
@@ -716,10 +738,9 @@ export function DetailPage() {
     activeSeasonMedia.totalEpisodes ?? finalDisplayedEpisodes.length;
   const showEpisodesSection = isSeasonSwitchingLoading || finalDisplayedEpisodes.length > 0;
 
-  const activeMalTrailersKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
   const activeMalTrailers =
     malTrailersState.key === activeMalTrailersKey ? malTrailersState.trailers : [];
-  const tmdbTrailers = activeTmdbArtwork
+  const tmdbTrailers = activeTmdbArtwork?.videos
     ? activeTmdbArtwork.videos.map((v) => ({
         id: `tmdb-${v.key}`,
         key: v.key,
@@ -1047,6 +1068,22 @@ export function DetailPage() {
     return () => controller.abort();
   }, [activeMalTrailersKey, activeSeasonAnime.malId, anime.malId]);
 
+  useEffect(() => {
+    const malId = activeMalId;
+    if (!malId || activeSeasonMedia.externalRatings?.mal) {
+      setMalScoreState({ key: activeMalTrailersKey, score: null });
+      return;
+    }
+
+    const controller = new AbortController();
+    fetchMalAnimeScore(malId, { signal: controller.signal }).then((score) => {
+      if (controller.signal.aborted) return;
+      setMalScoreState({ key: activeMalTrailersKey, score });
+    });
+
+    return () => controller.abort();
+  }, [activeMalTrailersKey, activeMalId, activeSeasonMedia.externalRatings?.mal]);
+
   const seasonFallbackBackdrop = !backgroundFailed
     ? activeSeasonMedia.heroImageUrl || undefined
     : undefined;
@@ -1069,11 +1106,19 @@ export function DetailPage() {
     ? aioMeta?.logo || anime.logoUrl || undefined
     : undefined;
   const detailTitleLogoUrl =
-    activeTmdbLogoUrl ||
-    resolvedDetailArtwork.logoUrl ||
-    activeSeasonMedia.logoUrl ||
-    originalTitleLogoUrl;
-  const inLibrary = isInLibrary(anime.id);
+    (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
+      ? ''
+      : activeTmdbLogoUrl ||
+        resolvedDetailArtwork.logoUrl ||
+        activeSeasonMedia.logoUrl ||
+        originalTitleLogoUrl;
+  const seasonLibraryId =
+    activeSeasonAnime.id !== anime.id
+      ? activeSeasonAnime.id
+      : activeSeasonNumber !== 1 && !isMovie
+        ? `${anime.id}:s${activeSeasonNumber}`
+        : anime.id;
+  const inLibrary = isInLibrary(seasonLibraryId);
   const fullPageAmbient = settings.fullPageAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
   const playerTargetSeasonNum =
@@ -1088,7 +1133,20 @@ export function DetailPage() {
         logoUrl={detailTitleLogoUrl}
         inList={inLibrary}
         onBack={handleBack}
-        onToggleList={() => toggleLibrary(anime.id, displayTitle)}
+        onToggleList={() => {
+          if (seasonLibraryId !== anime.id && seasonLibraryId.includes(':s')) {
+            registerEntries([
+              {
+                ...anime,
+                id: seasonLibraryId,
+                title: displayTitle,
+                posterUrl: detailHeroUrl || activeSeasonMedia.posterUrl || anime.posterUrl,
+                heroUrl: detailHeroUrl || anime.heroUrl,
+              },
+            ]);
+          }
+          toggleLibrary(seasonLibraryId, displayTitle);
+        }}
       />
 
       {/* 1. Apple TV iOS 26 In-Depth Atmospheric Hero */}
@@ -1105,6 +1163,8 @@ export function DetailPage() {
           resolvedStatus={activeSeasonMedia.status ?? ''}
           resolvedRating={activeSeasonMedia.rating ?? ''}
           resolvedAverageScore={activeSeasonMedia.averageScore}
+          resolvedMalId={activeMalId}
+          resolvedAnilistId={activeAnilistId}
           resolvedExternalRatings={activeExternalRatings}
           resolvedTmdbVoteAverage={activeTmdbArtwork?.voteAverage}
           resolvedWriterCredit={activeSeasonMedia.writer || activeSeasonMedia.director}
@@ -1117,7 +1177,9 @@ export function DetailPage() {
           runtimeLabel={runtimeLabel}
           currentSeasonNumber={activeSeasonNumber}
           firstEpisodeNumber={finalDisplayedEpisodes[0]?.number ?? 1}
+          seasonEpisodeNumbers={finalDisplayedEpisodes.map((ep) => ep.number)}
           hideTopNav={stickyHeaderVisible}
+          onReport={() => showToast(`Reported an issue with ${displayTitle}`)}
           onBackgroundError={() => {
             if (activeTmdbPosterUrl) {
               setFailedTmdbPosterUrl(activeTmdbPosterUrl);

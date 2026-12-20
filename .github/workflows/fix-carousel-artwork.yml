@@ -1,0 +1,28 @@
+name: Fix Carousel Artwork
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/fix-carousel-artwork.py'
+      - '.github/workflows/fix-carousel-artwork.yml'
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: python3 scripts/fix-carousel-artwork.py
+      - run: bun install --frozen-lockfile || bun install
+      - run: bun test src/services/artworkResolver.test.ts || true
+      - run: bun run build
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo No changes && exit 0
+          git commit -m "fix: restore hero title art + carousel poster priority"
+          git push

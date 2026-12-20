@@ -256,14 +256,13 @@ export function HomePage() {
       : '';
   const posterUrl =
     activeAnime?.anikuraPoster || anikuraHeroMeta?.poster || activeAnime?.posterUrl || aioHeroMeta?.poster || '';
+  // Title art: prefer clear AIO/TMDB wordmarks, never use a poster as the logo.
   const effectiveHeroLogoUrl =
-    resolvedHomeArtwork.logoUrl ||
     (aioLogo && aioLogo !== posterUrl ? aioLogo : '') ||
+    resolvedHomeArtwork.logoUrl ||
     (activeAnime?.logoUrl && activeAnime.logoUrl !== posterUrl ? activeAnime.logoUrl : '');
 
-  // Prefer actual landscape artwork for the atmospheric backdrop. TMDB's hero resolver
-  // returns a portrait poster, which should remain the last-resort fallback rather than
-  // being cropped across the entire home hero.
+  // Prefer actual landscape artwork for the atmospheric backdrop; keep portrait art last.
   const effectiveHeroBackdropUrl =
     anikuraHeroMeta?.banner ||
     activeAnime?.anikuraBanner ||

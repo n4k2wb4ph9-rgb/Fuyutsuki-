@@ -141,6 +141,13 @@ interface AppStateContextValue {
   watchedEpisodes: Record<string, boolean>;
   toggleEpisodeWatched: (animeId: string, season: number, episodeNumber: number) => void;
   isEpisodeWatched: (animeId: string, season: number, episodeNumber: number) => boolean;
+  toggleSeasonWatched: (
+    animeId: string,
+    season: number,
+    episodeNumbers: number[],
+    title?: string
+  ) => void;
+  isSeasonWatched: (animeId: string, season: number, episodeNumbers: number[]) => boolean;
   userProfile: UserProfileState;
   aniListLists: AniListUserList[];
   aniListFavorites: AnimeEntry[];
@@ -993,6 +1000,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     if (id && catalogRef.current[id]) {
       return catalogRef.current[id];
     }
+    if (id && /:s\d+$/.test(id)) {
+      const baseId = id.replace(/:s\d+$/, '');
+      if (catalogRef.current[baseId]) {
+        return catalogRef.current[baseId];
+      }
+    }
     return createFallbackAnimeEntry(id);
   }, []);
 
@@ -1158,6 +1171,46 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     (animeId: string, season: number, episodeNumber: number) =>
       Boolean(watchedEpisodes[`${animeId}:s${season}:e${episodeNumber}`]),
     [watchedEpisodes]
+  );
+
+  const isSeasonWatched = useCallback(
+    (animeId: string, season: number, episodeNumbers: number[]) => {
+      if (episodeNumbers.length > 0) {
+        return episodeNumbers.every((ep) =>
+          Boolean(watchedEpisodes[`${animeId}:s${season}:e${ep}`])
+        );
+      }
+      return Boolean(watchedEpisodes[`${animeId}:s${season}:season`]);
+    },
+    [watchedEpisodes]
+  );
+
+  const toggleSeasonWatched = useCallback(
+    (animeId: string, season: number, episodeNumbers: number[], title?: string) => {
+      if (!isAuthenticatedRef.current) {
+        showToast('Sign in to track watched seasons');
+        requestAuth();
+        return;
+      }
+      const targetEps = episodeNumbers.length > 0 ? episodeNumbers : [1];
+      setWatchedEpisodes((prev) => {
+        const currentlyAllWatched = targetEps.every((ep) =>
+          Boolean(prev[`${animeId}:s${season}:e${ep}`])
+        );
+        const nextVal = !currentlyAllWatched;
+        const next = {
+          ...prev,
+          [`${animeId}:s${season}:season`]: nextVal,
+        };
+        for (const ep of targetEps) {
+          next[`${animeId}:s${season}:e${ep}`] = nextVal;
+        }
+        const label = title || `Season ${season}`;
+        showToast(nextVal ? `Marked ${label} as Watched` : `Unmarked ${label}`);
+        return next;
+      });
+    },
+    [requestAuth, showToast]
   );
 
   const updateDisplayName = useCallback(
@@ -1501,6 +1554,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         watchedEpisodes,
         toggleEpisodeWatched,
         isEpisodeWatched,
+        toggleSeasonWatched,
+        isSeasonWatched,
         userProfile,
         aniListLists,
         aniListFavorites,
