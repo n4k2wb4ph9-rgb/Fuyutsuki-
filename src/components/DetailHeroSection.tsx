@@ -326,6 +326,7 @@ export function DetailHeroSection({
                   <HeroTitle
                     title={mainTitle}
                     logoUrl={logoUrl}
+                    mediaFormat={anime.mediaFormat || anime.rawFormat}
                     loading={!aioMetaResolved}
                     align="center"
                     maxHeightClassName="max-h-[96px] sm:max-h-[120px]"

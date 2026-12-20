@@ -4,6 +4,7 @@ interface HeroTitleProps {
   title: string;
   logoUrl?: string | null;
   logoAspectRatio?: number;
+  mediaFormat?: string;
   loading?: boolean;
   align?: 'center' | 'left';
   maxHeightClassName?: string;
@@ -14,7 +15,8 @@ interface HeroTitleProps {
 export function HeroTitle({
   title,
   logoUrl,
-  logoAspectRatio = 716 / 301,
+  logoAspectRatio,
+  mediaFormat,
   loading = false,
   align = 'center',
   maxHeightClassName = 'max-h-[96px] sm:max-h-[124px]',
@@ -31,6 +33,9 @@ export function HeroTitle({
   }, [logoUrl, title]);
 
   const showLogo = Boolean(logoUrl && !failed);
+  const normalizedFormat = mediaFormat?.trim().toUpperCase();
+  const resolvedLogoAspectRatio = logoAspectRatio ??
+    (normalizedFormat === 'MOVIE' || normalizedFormat === 'FILM' ? 1270 / 269 : 716 / 301);
   const alignClasses =
     align === 'left' ? 'mr-auto items-start text-left' : 'mx-auto items-center text-center';
 
@@ -49,8 +54,8 @@ export function HeroTitle({
             onLogoError?.();
           }}
           style={
-            logoAspectRatio && Number.isFinite(logoAspectRatio) && logoAspectRatio > 0
-              ? { aspectRatio: String(logoAspectRatio) }
+            resolvedLogoAspectRatio && Number.isFinite(resolvedLogoAspectRatio) && resolvedLogoAspectRatio > 0
+              ? { aspectRatio: String(resolvedLogoAspectRatio) }
               : undefined
           }
           className={`${maxHeightClassName} w-auto max-w-[82%] border-0 bg-transparent object-contain transition-opacity duration-500 ease-out ${

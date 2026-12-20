@@ -187,6 +187,7 @@ export function MoviesPage() {
               <HeroTitle
                 title={spotlightDisplayTitle}
                 logoUrl={spotlightLogoUrl}
+                mediaFormat="MOVIE"
                 loading={!aioSpotlightResolved}
                 align="left"
                 maxHeightClassName="max-h-[72px] sm:max-h-[92px]"

@@ -84,6 +84,7 @@ function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
           <HeroTitle
             title={displayTitle}
             logoUrl={!logoFailed ? logoUrl : null}
+            mediaFormat={anime.mediaFormat || anime.rawFormat}
             align="left"
             maxHeightClassName="max-h-[52px] sm:max-h-[60px]"
             textClassName="text-3xl sm:text-4xl"

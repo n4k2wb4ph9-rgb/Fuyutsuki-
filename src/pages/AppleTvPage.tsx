@@ -123,6 +123,7 @@ export function AppleTvPage() {
               <HeroTitle
                 title={featuredDisplayTitle}
                 logoUrl={featuredLogoUrl}
+                mediaFormat="TV"
                 loading={!aioFeaturedResolved}
                 align="left"
                 maxHeightClassName="max-h-[76px] sm:max-h-[96px]"
