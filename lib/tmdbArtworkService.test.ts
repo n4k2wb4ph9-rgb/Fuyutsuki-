@@ -10,6 +10,7 @@ import {
   mergeAndSortYoutubeVideos,
   selectBestNoLangPoster,
   selectSeasonTitleLogo,
+  resolveTmdbTarget,
 } from './tmdbArtworkService.ts';
 
 const originalFetch = globalThis.fetch;
@@ -20,6 +21,31 @@ afterEach(() => {
   clearTmdbArtworkCache();
   if (savedToken === undefined) delete process.env.TMDB_ACCESS_TOKEN;
   else process.env.TMDB_ACCESS_TOKEN = savedToken;
+});
+
+test('resolveTmdbTarget strips a numbered season suffix to find the parent TMDB series', async () => {
+  process.env.TMDB_ACCESS_TOKEN = 'unit-test-secret';
+  const requestedQueries: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/3/search/tv') {
+      requestedQueries.push(url.searchParams.get('query') || '');
+      if (url.searchParams.get('query') === 'My Hero Academia') {
+        return new Response(JSON.stringify({ results: [{ id: 13916, name: 'My Hero Academia' }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ results: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  const result = await resolveTmdbTarget({
+    title: 'My Hero Academia Season 5',
+    format: 'TV',
+    seasonNumber: 5,
+  });
+  assert.equal(result?.tmdbId, 13916);
+  assert.equal(result?.seasonNumber, 5);
+  assert.deepEqual(requestedQueries, ['My Hero Academia']);
 });
 
 test('selectBestNoLangPoster merges pools for Season 1 and prefers 2000x3000 No Language poster', () => {

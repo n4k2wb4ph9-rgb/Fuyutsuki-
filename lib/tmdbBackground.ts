@@ -313,10 +313,24 @@ function trimSubtitle(title: string): string {
   return title.replace(/\s*[:：–—-]\s*(?:the\s+)?(?:movie|film)\s*$/i, '').trim();
 }
 
+function trimSeasonSuffix(title: string): string {
+  return title.replace(
+    /\s*(?:[:：–—-]\s*)?(?:season\s*(?:\d+|one|two|three|four|five|six|seven|eight|nine|final)|(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|final)\s+season|part\s*\d+|cour\s*\d+)\s*$/i,
+    ''
+  ).trim();
+}
+
 async function searchTmdb(input: ResolveInput, signal?: AbortSignal): Promise<MediaHint> {
   const originalTitle = input.title?.trim();
   if (!originalTitle) return {};
-  const queries = [originalTitle, input.nativeTitle?.trim(), trimSubtitle(originalTitle)]
+  const nativeTitle = input.nativeTitle?.trim();
+  const queries = [
+    originalTitle,
+    nativeTitle,
+    trimSubtitle(originalTitle),
+    trimSeasonSuffix(originalTitle),
+    nativeTitle ? trimSeasonSuffix(nativeTitle) : undefined,
+  ]
     .filter((query): query is string => Boolean(query))
     .filter((query, index, all) => all.findIndex((candidate) => cleanTitle(candidate) === cleanTitle(query)) === index);
   const expectedType = mediaTypeFromFormat(input.format);
