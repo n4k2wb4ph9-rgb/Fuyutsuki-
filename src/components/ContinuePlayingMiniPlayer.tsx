@@ -52,9 +52,10 @@ export function ContinuePlayingMiniPlayer() {
   );
   const subtitle = `S${season} E${episodeNumber}`;
 
+  const seasonData = anime?.seasons?.find((entry) => entry.seasonNumber === season);
   const totalEpisodes = Math.max(
     1,
-    anime?.totalEpisodes || anime?.episodes || 24
+    seasonData?.episodeCount || seasonData?.episodes.length || anime?.totalEpisodes || 24
   );
   const hasNext = episodeNumber < totalEpisodes;
 
