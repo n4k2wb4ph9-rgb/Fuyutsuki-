@@ -8,7 +8,7 @@ import {
 } from 'react-router-dom';
 import { MotionConfig, AnimatePresence, motion } from 'framer-motion';
 import { AppStateProvider, useAppState } from './context/AppStateContext';
-import { AppSidebar } from './components/AppSidebar';
+import { AppleMusicTabBar, TabBarSpacer } from './components/AppleMusicTabBar';
 import { ProfileSheet } from './components/ProfileSheet';
 import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -483,12 +483,13 @@ function AppShell() {
   const { activePlayer } = useAppState();
   return (
     <div className="app-shell-root min-h-screen bg-black text-white">
-      <AppSidebar />
+      <AppleMusicTabBar />
       <div
         aria-hidden={Boolean(activePlayer)}
         className={activePlayer ? 'invisible pointer-events-none select-none' : undefined}
       >
         <AnimatedRoutes />
+        <TabBarSpacer />
       </div>
       {activePlayer && (
         <React.Suspense
