@@ -303,6 +303,7 @@ export function MediaShowcaseView({
     (!tmdbHeroLogoFailed && tmdbHeroLogo) || aioLogoUrl;
   const desktopBackdropUrl =
     aioHeroMeta?.background ||
+    activeHero?.anikuraBanner ||
     activeHero?.bannerImage ||
     activeHero?.heroUrl ||
     activeHero?.posterUrl;

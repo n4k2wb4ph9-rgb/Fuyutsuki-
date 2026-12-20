@@ -256,20 +256,20 @@ export function HomePage() {
       : '';
   const posterUrl =
     activeAnime?.anikuraPoster || anikuraHeroMeta?.poster || activeAnime?.posterUrl || aioHeroMeta?.poster || '';
-  // Title art: prefer clear transparent AIO logo; never use a poster as the logo.
+  // Title art: prefer clear AIO/TMDB wordmarks, never use a poster as the logo.
   const effectiveHeroLogoUrl =
     (aioLogo && aioLogo !== posterUrl ? aioLogo : '') ||
     resolvedHomeArtwork.logoUrl ||
-    '';
+    (activeAnime?.logoUrl && activeAnime.logoUrl !== posterUrl ? activeAnime.logoUrl : '');
 
-  // Hero background: TMDB wide art, then AIO background, Anikura banner, AniList, poster last.
+  // Prefer actual landscape artwork for the atmospheric backdrop; keep portrait art last.
   const effectiveHeroBackdropUrl =
-    resolvedHomeArtwork.heroUrl ||
-    aioHeroMeta?.background ||
     anikuraHeroMeta?.banner ||
     activeAnime?.anikuraBanner ||
+    aioHeroMeta?.background ||
     activeAnime?.bannerImage ||
     activeAnime?.heroUrl ||
+    resolvedHomeArtwork.heroUrl ||
     activeAnime?.posterUrl;
 
   const homeTrending = anikuraTrending.length > 0 ? anikuraTrending : trendingAnime;

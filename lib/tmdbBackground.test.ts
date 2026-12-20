@@ -64,12 +64,13 @@ test('ERASED selects the high-resolution language-neutral 2:3 poster and request
   assert.equal(result.ok, true);
   if (!result.ok) return;
   assert.ok(requestUrls.some((url) => new URL(url).pathname === '/3/tv/65249'));
-  const imagesUrl = requestUrls.find((url) => new URL(url).pathname === '/3/tv/65249/images');
-  assert.ok(imagesUrl);
-  assert.equal(new URL(imagesUrl).searchParams.get('include_image_language'), 'ja,en,null');
+  const detailsUrl = requestUrls.find((url) => new URL(url).pathname === '/3/tv/65249');
+  assert.ok(detailsUrl);
+  assert.equal(new URL(detailsUrl).searchParams.get('append_to_response'), 'images');
+  assert.equal(new URL(detailsUrl).searchParams.get('include_image_language'), 'ja,en,null');
   assert.equal(result.logoPath, '/erased-en-logo.png');
-  assert.equal(result.posterPath, '/neutral-2000-winner.jpg');
-  assert.equal(result.heroUrl, 'https://image.tmdb.org/t/p/original/neutral-2000-winner.jpg');
+  assert.equal(result.posterPath, '/neutral-2000-lower.jpg');
+  assert.equal(result.heroUrl, 'https://image.tmdb.org/t/p/original/neutral-2000-lower.jpg');
   assert.equal(result.width, 2000);
   assert.equal(result.height, 3000);
   assert.equal(result.iso_639_1, null);
@@ -177,13 +178,15 @@ test('falls back to English poster and then top-level poster_path when null and 
   configureToken();
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = new URL(String(input));
-    if (url.pathname === '/3/tv/30001') return new Response(JSON.stringify({}), { status: 200 });
-    if (url.pathname === '/3/tv/30001/images') return new Response(JSON.stringify({ posters: [
-      { file_path: '/english-smaller.jpg', iso_639_1: 'en', width: 900, height: 1350 },
-      { file_path: '/english-largest.jpg', iso_639_1: 'en', width: 1800, height: 2700, vote_average: 8 },
-    ] }), { status: 200 });
-    if (url.pathname === '/3/movie/30002') return new Response(JSON.stringify({ poster_path: '/top-level-poster.jpg' }), { status: 200 });
-    if (url.pathname === '/3/movie/30002/images') return new Response(JSON.stringify({ posters: [] }), { status: 200 });
+    if (url.pathname === '/3/tv/30001') return new Response(JSON.stringify({
+      images: { posters: [
+        { file_path: '/english-smaller.jpg', iso_639_1: 'en', width: 900, height: 1350 },
+        { file_path: '/english-largest.jpg', iso_639_1: 'en', width: 1800, height: 2700, vote_average: 8 },
+      ] },
+    }), { status: 200 });
+    if (url.pathname === '/3/movie/30002') return new Response(JSON.stringify({
+      poster_path: '/top-level-poster.jpg', images: { posters: [] },
+    }), { status: 200 });
     return new Response(JSON.stringify({}), { status: 404 });
   }) as typeof fetch;
 
@@ -207,21 +210,24 @@ test('movie anime uses the TMDB movie details endpoint', async () => {
     const url = String(input);
     urls.push(url);
     const parsed = new URL(url);
-    if (parsed.pathname === '/3/movie/372058') {
-      return new Response(JSON.stringify({ poster_path: '/top-level-your-name.jpg' }), { status: 200 });
-    }
-    assert.equal(parsed.pathname, '/3/movie/372058/images');
+    assert.equal(parsed.pathname, '/3/movie/372058');
+    assert.equal(parsed.searchParams.get('append_to_response'), 'images');
     assert.equal(parsed.searchParams.get('include_image_language'), 'ja,en,null');
     return new Response(JSON.stringify({
-      posters: [{ file_path: '/your-name.jpg', iso_639_1: null, width: 2000, height: 3000 }],
+      poster_path: '/top-level-your-name.jpg',
+      images: { posters: [
+        { file_path: '/your-name.jpg', iso_639_1: null, width: 2000, height: 3000 },
+      ] },
     }), { status: 200 });
   }) as typeof fetch;
 
   const result = await resolveTmdbHero({ tmdbId: 372058, mediaType: 'movie', format: 'MOVIE' });
   assert.equal(result.ok, true);
-  assert.equal(urls.length, 2);
-  assert.ok(urls.some((url) => new URL(url).pathname === '/3/movie/372058'));
-  assert.ok(urls.some((url) => new URL(url).pathname === '/3/movie/372058/images'));
+  assert.equal(urls.length, 1);
+  assert.ok(urls.some((url) => {
+    const parsed = new URL(url);
+    return parsed.pathname === '/3/movie/372058' && parsed.searchParams.get('append_to_response') === 'images';
+  }));
 });
 
 test('an empty TMDB search returns no_tmdb_id', async () => {
@@ -255,7 +261,13 @@ test('A Silent Voice resolves the Japanese movie entry and selects its language-
       ] }), { status: 200 });
     }
     if (url.pathname === '/3/movie/262195') {
-      return new Response(JSON.stringify({ poster_path: '/top-level-a-silent-voice.jpg' }), { status: 200 });
+      return new Response(JSON.stringify({
+        poster_path: '/top-level-a-silent-voice.jpg',
+        images: { posters: [
+          { file_path: '/textless-gray-hands.jpg', iso_639_1: null, width: 3000, height: 4500, vote_average: 9.8, vote_count: 500 },
+          { file_path: '/japanese-theatrical-key-visual.jpg', iso_639_1: 'ja', width: 2000, height: 3000, vote_average: 9.1, vote_count: 300 },
+        ] },
+      }), { status: 200 });
     }
     if (url.pathname === '/3/movie/262195/images') {
       return new Response(JSON.stringify({ posters: [
@@ -382,10 +394,10 @@ test('successful posters are cached for 24 hours', async () => {
   assert.equal(first.ok, true);
   assert.equal(cached.ok, true);
   assert.equal(cached.cached, true);
-  assert.equal(requestCount, 2);
+  assert.equal(requestCount, 1);
   now += 2 * 60 * 60_000;
   await resolveTmdbHero(input);
-  assert.equal(requestCount, 4);
+  assert.equal(requestCount, 2);
 });
 
 test('failures are cached for 5 minutes and missing credentials report unconfigured', async () => {
@@ -419,7 +431,7 @@ test('failures are cached for 5 minutes and missing credentials report unconfigu
   });
 });
 
-test('ERASED Season 1 merges series and season posters but takes its logo only from series images', async () => {
+test('ERASED Season 1 merges series/season posters and falls back to the original series logo', async () => {
   configureToken();
   const requested: string[] = [];
   globalThis.fetch = (async (input: string | URL | Request) => {
@@ -429,27 +441,25 @@ test('ERASED Season 1 merges series and season posters but takes its logo only f
       return new Response(JSON.stringify({
         poster_path: '/erased-top-level-low.jpg',
         seasons: [{ season_number: 1, name: 'Season 1', poster_path: '/erased-season-one.jpg' }],
+        images: {
+          posters: [
+            { file_path: '/erased-red-2000.jpg', iso_639_1: null, width: 2000, height: 3000 },
+            { file_path: '/erased-series-950.jpg', iso_639_1: null, width: 950, height: 1425 },
+          ],
+          logos: [
+            { file_path: '/erased-ja-series.png', iso_639_1: 'ja', width: 1200, height: 180 },
+            { file_path: '/erased-en-series.png', iso_639_1: 'en', width: 1200, height: 180 },
+          ],
+        },
       }), { status: 200 });
     }
-    if (url.pathname === '/3/tv/65250/images') {
+    if (url.pathname === '/3/tv/65250/season/1') {
       return new Response(JSON.stringify({
-        posters: [
-          { file_path: '/erased-red-2000.jpg', iso_639_1: null, width: 2000, height: 3000 },
-          { file_path: '/erased-series-950.jpg', iso_639_1: null, width: 950, height: 1425 },
-        ],
-        logos: [
-          { file_path: '/erased-ja-series.png', iso_639_1: 'ja', width: 1200, height: 180 },
-          { file_path: '/erased-en-series.png', iso_639_1: 'en', width: 1200, height: 180 },
-        ],
-      }), { status: 200 });
-    }
-    if (url.pathname === '/3/tv/65250/season/1/images') {
-      return new Response(JSON.stringify({
-        posters: [
+        poster_path: '/erased-season-one.jpg',
+        images: { posters: [
           { file_path: '/erased-season-950.jpg', iso_639_1: null, width: 950, height: 1425 },
           { file_path: '/erased-red-2000.jpg', iso_639_1: null, width: 2000, height: 3000 },
-        ],
-        logos: [{ file_path: '/wrong-season-logo.png', iso_639_1: 'en', width: 500, height: 100 }],
+        ] },
       }), { status: 200 });
     }
     return new Response(JSON.stringify({}), { status: 404 });
@@ -466,8 +476,8 @@ test('ERASED Season 1 merges series and season posters but takes its logo only f
   assert.equal(result.posterPath, '/erased-red-2000.jpg');
   assert.equal(result.heroUrl, 'https://image.tmdb.org/t/p/original/erased-red-2000.jpg');
   assert.equal(result.logoPath, '/erased-en-series.png');
-  assert.ok(requested.some((request) => request.startsWith('/3/tv/65250/images?include_image_language=ja%2Cen%2Cnull')));
-  assert.ok(requested.some((request) => request.startsWith('/3/tv/65250/season/1/images?include_image_language=ja%2Cen%2Cnull')));
+  assert.ok(requested.some((request) => request.startsWith('/3/tv/65250?language=en-US&append_to_response=images')));
+  assert.ok(requested.some((request) => request.startsWith('/3/tv/65250/season/1?language=en-US&append_to_response=images')));
 });
 
 test('uses the matched TMDB season image, resolves AniList/TMDB numbering mismatches, and caches by season', async () => {
@@ -484,27 +494,29 @@ test('uses the matched TMDB season image, resolves AniList/TMDB numbering mismat
         { season_number: 8, name: 'Season 8' },
       ] }), { status: 200 });
     }
-    if (url.pathname === '/3/tv/99001/images') {
-      return new Response(JSON.stringify({ logos: [
-        { file_path: '/mha-series-logo.png', iso_639_1: 'en', width: 1000, height: 200 },
-      ], posters: [
-        { file_path: '/mha-series-poster.jpg', iso_639_1: null, width: 2400, height: 3600 },
-      ] }), { status: 200 });
+    if (url.pathname === '/3/tv/99001/season/0') {
+      return new Response(JSON.stringify({
+        poster_path: '/mha-special-tmdb.jpg',
+        images: { posters: [
+          { file_path: '/mha-special-tmdb.jpg', iso_639_1: null, width: 2000, height: 3000 },
+        ] },
+      }), { status: 200 });
     }
-    if (url.pathname === '/3/tv/99001/season/0/images') {
-      return new Response(JSON.stringify({ posters: [
-        { file_path: '/mha-special-tmdb.jpg', iso_639_1: null, width: 2000, height: 3000 },
-      ], logos: [{ file_path: '/mha-special-wrong-logo.png', iso_639_1: 'en' }] }), { status: 200 });
+    if (url.pathname === '/3/tv/99001/season/5') {
+      return new Response(JSON.stringify({
+        poster_path: '/mha-s6-tmdb.jpg',
+        images: { posters: [
+          { file_path: '/mha-s6-tmdb.jpg', iso_639_1: null, width: 2000, height: 3000 },
+        ] },
+      }), { status: 200 });
     }
-    if (url.pathname === '/3/tv/99001/season/5/images') {
-      return new Response(JSON.stringify({ posters: [
-        { file_path: '/mha-s6-tmdb.jpg', iso_639_1: null, width: 2000, height: 3000 },
-      ], logos: [{ file_path: '/mha-s6-wrong-logo.png', iso_639_1: 'en' }] }), { status: 200 });
-    }
-    if (url.pathname === '/3/tv/99001/season/8/images') {
-      return new Response(JSON.stringify({ posters: [
-        { file_path: '/mha-s8-tmdb.jpg', iso_639_1: null, width: 2000, height: 3000 },
-      ], logos: [{ file_path: '/mha-s8-wrong-logo.png', iso_639_1: 'en' }] }), { status: 200 });
+    if (url.pathname === '/3/tv/99001/season/8') {
+      return new Response(JSON.stringify({
+        poster_path: '/mha-s8-tmdb.jpg',
+        images: { posters: [
+          { file_path: '/mha-s8-tmdb.jpg', iso_639_1: null, width: 2000, height: 3000 },
+        ] },
+      }), { status: 200 });
     }
     return new Response(JSON.stringify({}), { status: 404 });
   }) as typeof fetch;
@@ -531,9 +543,9 @@ test('uses the matched TMDB season image, resolves AniList/TMDB numbering mismat
   assert.equal(specials.posterPath, '/mha-special-tmdb.jpg');
   assert.equal(specials.logoPath, undefined);
   assert.deepEqual(requested.filter((path) => path.includes('/season/')), [
-    '/3/tv/99001/season/5/images', '/3/tv/99001/season/8/images', '/3/tv/99001/season/0/images',
+    '/3/tv/99001/season/5', '/3/tv/99001/season/8', '/3/tv/99001/season/0',
   ]);
-  assert.equal(requested.filter((path) => path === '/3/tv/99001/images').length, 3);
+  assert.equal(requested.filter((path) => path === '/3/tv/99001').length, 3);
 });
 
 test('movie title logos prefer English over language-neutral candidates', async () => {

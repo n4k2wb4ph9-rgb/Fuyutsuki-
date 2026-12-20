@@ -79,6 +79,11 @@ function CrossfadeHeroArt({
   const shouldReduceMotion = useReducedMotion();
   const [readyArt, setReadyArt] = useState<{ key: string; url: string } | null>(null);
   const requestIdRef = useRef(0);
+  const onErrorRef = useRef(onError);
+
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
 
   useEffect(() => {
     const requestId = ++requestIdRef.current;
@@ -94,13 +99,13 @@ function CrossfadeHeroArt({
       if (ok) {
         setReadyArt({ key: artKey, url: imageUrl });
       } else {
-        onError();
+        onErrorRef.current();
       }
     });
     return () => {
       controller.abort();
     };
-  }, [imageUrl, artKey, isLoading, onError]);
+  }, [imageUrl, artKey, isLoading]);
 
   const activeArt = !isLoading && readyArt && readyArt.key === artKey ? readyArt : null;
 
@@ -223,7 +228,7 @@ export function DetailHeroSection({
     setSynopsisExpanded(false);
     setActionsExpanded(false);
     setMoreMenuOpen(false);
-  }, [anime.id]);
+  }, [anime.id, resolvedId, currentSeasonNumber]);
 
   useEffect(() => {
     setMoreMenuOpen(false);

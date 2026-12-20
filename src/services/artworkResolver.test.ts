@@ -10,6 +10,7 @@ import {
   clearArtworkResolverCache,
   getTargetLogoAspect,
   isCurrentArtworkCacheKey,
+  isWideArtworkDimensions,
   normalizeMediaType,
   purgeLegacyArtworkCache,
   resolveArtwork,
@@ -24,18 +25,18 @@ afterEach(() => {
   clearArtworkResolverCache();
 });
 
-test('builds v4 cache keys with mediaType, tmdbId, seasonNumber, and artworkType', () => {
+test('builds v5 cache keys with mediaType, tmdbId, seasonNumber, and artworkType', () => {
   assert.equal(
     buildArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 6, artworkType: 'hero' }),
-    'v4_tv_65930_s6_hero'
+    'v5_tv_65930_s6_hero'
   );
   assert.equal(
     buildArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 0, artworkType: 'logo' }),
-    'v4_tv_65930_s0_logo'
+    'v5_tv_65930_s0_logo'
   );
   assert.equal(
     buildArtworkCacheKey({ mediaType: 'movie', tmdbId: 378064, seasonNumber: null, artworkType: 'poster' }),
-    'v4_movie_378064_show_poster'
+    'v5_movie_378064_show_poster'
   );
   assert.equal(isCurrentArtworkCacheKey(`${ARTWORK_CACHE_VERSION}tv_1_s1_hero`), true);
   assert.equal(isCurrentArtworkCacheKey('legacy_tv_1_s1_hero'), false);
@@ -51,6 +52,14 @@ test('normalizes media types and exposes target logo aspect ratios', () => {
   assert.equal(getTargetLogoAspect('movie'), MOVIE_LOGO_TARGET_ASPECT);
 });
 
+test('strict full-bleed artwork accepts landscape images and rejects portrait posters', () => {
+  assert.equal(isWideArtworkDimensions(1920, 1080), true);
+  assert.equal(isWideArtworkDimensions(1600, 1200), true);
+  assert.equal(isWideArtworkDimensions(2000, 3000), false);
+  assert.equal(isWideArtworkDimensions(1000, 1000), false);
+  assert.equal(isWideArtworkDimensions(0, 1000), false);
+});
+
 test('builds stable crossfade keys per anilistId, seasonNumber, and artwork URL', () => {
   assert.equal(
     buildLogoCrossfadeKey(21459, 6, 'https://image.tmdb.org/t/p/original/s6-logo.png'),
@@ -63,7 +72,7 @@ test('builds stable crossfade keys per anilistId, seasonNumber, and artwork URL'
   );
 });
 
-test('resolveSeasonFallbackArtwork never borrows Season 1 artwork for Seasons 6-8 or Specials', () => {
+test('resolveSeasonFallbackArtwork keeps backgrounds season-specific and falls back to original title art', () => {
   const s6 = resolveSeasonFallbackArtwork({
     seasonNumber: 6,
     baseBanner: 'https://anilist.co/s1-banner.jpg',
@@ -72,21 +81,20 @@ test('resolveSeasonFallbackArtwork never borrows Season 1 artwork for Seasons 6-
   });
   assert.equal(s6.heroUrl, undefined);
   assert.equal(s6.posterUrl, undefined);
-  assert.equal(s6.logoUrl, undefined);
+  assert.equal(s6.logoUrl, 'https://tmdb.org/s1-logo.png');
 
   const specials = resolveSeasonFallbackArtwork({
     seasonNumber: 0,
     isSpecials: true,
     seasonBanner: 'https://anilist.co/special-banner.jpg',
     seasonPoster: 'https://anilist.co/special-poster.jpg',
-    seasonLogo: 'https://tmdb.org/s1-logo.png',
     baseBanner: 'https://anilist.co/s1-banner.jpg',
     basePoster: 'https://anilist.co/s1-poster.jpg',
     baseLogo: 'https://tmdb.org/s1-logo.png',
   });
   assert.equal(specials.heroUrl, 'https://anilist.co/special-banner.jpg');
   assert.equal(specials.posterUrl, 'https://anilist.co/special-poster.jpg');
-  assert.equal(specials.logoUrl, undefined);
+  assert.equal(specials.logoUrl, 'https://tmdb.org/s1-logo.png');
 
   const s1 = resolveSeasonFallbackArtwork({
     seasonNumber: 1,
@@ -99,13 +107,13 @@ test('resolveSeasonFallbackArtwork never borrows Season 1 artwork for Seasons 6-
   assert.equal(s1.logoUrl, 'https://tmdb.org/s1-logo.png');
 });
 
-test('resolveCardThumbnailUrl keeps AniList cover art ahead of TMDB posters', () => {
+test('resolveCardThumbnailUrl prefers the primary poster and excludes banners', () => {
   assert.equal(
     resolveCardThumbnailUrl({
       anilistPoster: 'https://s4.anilist.co/cover.jpg',
       posterUrl: 'https://image.tmdb.org/t/p/original/hero.jpg',
     }),
-    'https://s4.anilist.co/cover.jpg'
+    'https://image.tmdb.org/t/p/original/hero.jpg'
   );
   assert.equal(
     resolveCardThumbnailUrl({
@@ -116,11 +124,11 @@ test('resolveCardThumbnailUrl keeps AniList cover art ahead of TMDB posters', ()
   );
 });
 
-test('purgeLegacyArtworkCache removes old cache entries while preserving v4 keys', () => {
+test('purgeLegacyArtworkCache removes old cache entries while preserving current v5 keys', () => {
   const store = new Map<string, string>([
     ['fuyu_artwork:v2_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
     ['fuyu_artwork:v3_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
-    ['fuyu_artwork:v4_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
+    ['fuyu_artwork:v5_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
     ['artwork_cache_v2', '{}'],
     ['artwork_cache_stale', '{}'],
     ['tmdb_hero_cache_v1', '{}'],
@@ -153,7 +161,7 @@ test('purgeLegacyArtworkCache removes old cache entries while preserving v4 keys
 
   const removed = purgeLegacyArtworkCache(fakeStorage);
   assert.equal(removed, 9);
-  assert.equal(store.has('fuyu_artwork:v4_tv_1_s1_hero'), true);
+  assert.equal(store.has('fuyu_artwork:v5_tv_1_s1_hero'), true);
   assert.equal(store.has('fuyu_artwork:v2_tv_1_s1_hero'), false);
   assert.equal(store.has('fuyu_artwork:v3_tv_1_s1_hero'), false);
   assert.equal(store.has('user_preference'), true);

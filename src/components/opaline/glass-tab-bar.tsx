@@ -71,6 +71,7 @@ function GlassTabBarItem({
   icon,
   label,
   onClick,
+  to,
   ...props
 }: React.ComponentProps<"button"> & {
   value: string
