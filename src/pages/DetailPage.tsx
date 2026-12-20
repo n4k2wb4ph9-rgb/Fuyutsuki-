@@ -16,7 +16,7 @@ import {
 } from '../data/mockData';
 import { fetchAnimeById, fetchSequelChain } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
-import { fetchTmdbHeroImages } from '../api/tmdbImages';
+import { fetchTmdbBackground } from '../api/tmdbImages';
 import {
   fetchAnikuraCatalog,
   isAnikuraArtworkUrl,
@@ -661,29 +661,40 @@ export function DetailPage() {
   };
 
 
-  // TMDB first "No Language" poster as preferred detail hero (e.g. Erased red key visual)
+  // The detail hero is intentionally TMDB-only: when resolution fails its backdrop
+  // stays solid black instead of silently displaying stale AIO/AniList artwork.
   useEffect(() => {
     if (!anime?.id) return;
     const controller = new AbortController();
-    const tmdbId = anime.tmdbId;
-    const malId = anime.malId;
-    if (!tmdbId && !malId) return;
-
-    fetchTmdbHeroImages({
-      tmdbId,
-      malId,
-      mediaFormat: anime.mediaFormat || anime.rawFormat,
+    setTmdbHeroUrl(null);
+    const activeAniListId = Number(activeSeasonAnime.id);
+    fetchTmdbBackground({
+      tmdbId: activeSeasonAnime.tmdbId || anime.tmdbId,
+      kitsuId: activeSeasonAnime.kitsuId || anime.kitsuId,
+      malId: activeSeasonAnime.malId || anime.malId,
+      anilistId: activeSeasonAnime.anilistId || anime.anilistId ||
+        (Number.isSafeInteger(activeAniListId) && activeAniListId > 0 ? activeAniListId : undefined),
+      anikuraId: activeSeasonAnime.anikuraId || anime.anikuraId,
+      mediaFormat: activeSeasonAnime.mediaFormat || activeSeasonAnime.rawFormat || anime.mediaFormat || anime.rawFormat,
+      title: activeSeasonAnime.title || anime.title,
+      year: activeSeasonAnime.releaseYear || anime.releaseYear,
       signal: controller.signal,
     }).then((result) => {
       if (controller.signal.aborted) return;
-      const url = result?.preferredHeroUrl?.trim();
-      if (url) setTmdbHeroUrl(url);
+      if (result?.ok && result.backdropUrl) setTmdbHeroUrl(result.backdropUrl);
+      else setTmdbHeroUrl(null);
     });
-
     return () => controller.abort();
-  }, [anime?.id, anime?.tmdbId, anime?.malId, anime?.mediaFormat, anime?.rawFormat]);
+  }, [
+    anime?.id, anime?.tmdbId, anime?.malId, anime?.anilistId, anime?.kitsuId,
+    anime?.anikuraId, anime?.mediaFormat, anime?.rawFormat, anime?.title,
+    anime?.releaseYear, activeSeasonAnime.id, activeSeasonAnime.tmdbId,
+    activeSeasonAnime.malId, activeSeasonAnime.anilistId, activeSeasonAnime.kitsuId,
+    activeSeasonAnime.anikuraId, activeSeasonAnime.mediaFormat,
+    activeSeasonAnime.rawFormat, activeSeasonAnime.title, activeSeasonAnime.releaseYear,
+  ]);
 
-  const detailHeroUrl = tmdbHeroUrl || activeSeasonMedia.heroImageUrl;
+  const detailHeroUrl = tmdbHeroUrl || undefined;
   const ambientImageUrl = detailHeroUrl;
   const mobileAmbientImageUrl = detailHeroUrl;
   const inLibrary = isInLibrary(anime.id);
@@ -709,7 +720,7 @@ export function DetailPage() {
           imageUrl={mobileAmbientImageUrl}
           colorHex={anime.coverColor || anime.artTheme.accent}
           intensity={settings.ambientColorIntensity}
-          enabled={settings.dynamicAmbientColors}
+          enabled={Boolean(detailHeroUrl) && settings.dynamicAmbientColors}
           fullPage={fullPageAmbient}
           className="sm:hidden"
           testId="detail-artwork-ambient"
@@ -718,7 +729,7 @@ export function DetailPage() {
           imageUrl={ambientImageUrl}
           colorHex={anime.coverColor || anime.artTheme.accent}
           intensity={settings.ambientColorIntensity}
-          enabled={settings.dynamicAmbientColors}
+          enabled={Boolean(detailHeroUrl) && settings.dynamicAmbientColors}
           fullPage={fullPageAmbient}
           className="hidden sm:block"
           testId="detail-desktop-artwork-ambient"
@@ -752,7 +763,6 @@ export function DetailPage() {
       <div ref={heroContainerRef} className="relative z-10">
         <DetailHeroSection
           anime={anime}
-          artworkSource={activeSeasonAnime}
           resolvedId={activeSeasonMedia.effectiveAnimeId}
           resolvedTitle={displayTitle}
           resolvedSubtitle={activeSeasonMedia.subtitle}

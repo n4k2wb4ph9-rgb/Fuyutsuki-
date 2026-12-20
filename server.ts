@@ -12,7 +12,7 @@ import {
   buildOAuthSuccessRedirectUrl,
 } from './lib/oauthRedirect.ts';
 import { fetchAioMeta } from './lib/aioMetadata.ts';
-import { fetchTmdbImages, findTmdbIdFromMal } from './lib/tmdbImages.ts';
+import { isTmdbConfigured, resolveTmdbBackground } from './lib/tmdbBackground.ts';
 import {
   getProviderStatuses,
   isWebtorConfigured,
@@ -258,48 +258,55 @@ async function createServer() {
   });
 
 
-  // TMDB images — first "No Language" poster preferred for detail heroes
+  app.get('/api/tmdb/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, configured: isTmdbConfigured() });
+  });
+
+  app.get('/api/tmdb/background', async (req: Request, res: Response) => {
+    const mediaTypeParam = parseBoundedText(req.query.type, 10)?.toLowerCase();
+    const yearRaw = parseBoundedText(req.query.year, 4);
+    const year = yearRaw && /^\d{4}$/.test(yearRaw) ? Number(yearRaw) : undefined;
+    const title = parseBoundedText(req.query.title, 200);
+    const format = parseBoundedText(req.query.format, 30);
+    const result = await resolveTmdbBackground({
+      kitsuId: parsePositiveInt(req.query.kitsuId),
+      malId: parsePositiveInt(req.query.malId),
+      anilistId: parsePositiveInt(req.query.anilistId),
+      anikuraId: parsePositiveInt(req.query.anikuraId),
+      tmdbId: parsePositiveInt(req.query.tmdbId),
+      mediaType: mediaTypeParam === 'tv' || mediaTypeParam === 'movie' ? mediaTypeParam : undefined,
+      title,
+      year,
+      format,
+    });
+    res.setHeader('Cache-Control', result.ok ? 'public, max-age=1800, stale-while-revalidate=3600' : 'no-store');
+    res.status(result.ok ? 200 : result.reason === 'not_configured' ? 503 : 200).json(result);
+  });
+
+  // Compatibility route for older clients. MAL IDs resolve through catalog/search,
+  // never through TMDB /find (which does not support MAL external sources).
   app.get('/api/tmdb/images', async (req: Request, res: Response) => {
-    try {
-      const tvId = parsePositiveInt(req.query.tvId);
-      const movieId = parsePositiveInt(req.query.movieId);
-      const malId = parsePositiveInt(req.query.malId);
-      let resolvedTv = tvId;
-      let resolvedMovie = movieId;
-      if (!resolvedTv && !resolvedMovie && malId) {
-        const found = await findTmdbIdFromMal(malId);
-        if (found?.tvId) resolvedTv = found.tvId;
-        else if (found?.movieId) resolvedMovie = found.movieId;
-      }
-      if (!resolvedTv && !resolvedMovie) {
-        res.status(400).json({ ok: false, error: 'Provide tvId, movieId, or malId.' });
-        return;
-      }
-      const images = await fetchTmdbImages({ tvId: resolvedTv, movieId: resolvedMovie });
-      if (!images) {
-        res.status(502).json({
-          ok: false,
-          error: process.env.TMDB_READ_ACCESS_TOKEN?.trim()
-            ? 'TMDB images unavailable.'
-            : 'TMDB_READ_ACCESS_TOKEN is not configured on the server.',
-        });
-        return;
-      }
-      res.json({
-        ok: true,
-        tmdbId: images.id,
-        tvId: resolvedTv || null,
-        movieId: resolvedMovie || null,
-        preferredHeroUrl: images.preferredHeroUrl,
-        preferredPosterUrl: images.preferredPosterUrl,
-        preferredBackdropUrl: images.preferredBackdropUrl,
-        posterCount: images.posters.length,
-        backdropCount: images.backdrops.length,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'TMDB images failed';
-      res.status(502).json({ ok: false, error: message });
+    const movieId = parsePositiveInt(req.query.movieId);
+    const tvId = parsePositiveInt(req.query.tvId);
+    const result = await resolveTmdbBackground({
+      tmdbId: movieId || tvId,
+      mediaType: movieId ? 'movie' : tvId ? 'tv' : undefined,
+      malId: parsePositiveInt(req.query.malId),
+    });
+    if (!result.ok) {
+      res.status(result.reason === 'not_configured' ? 503 : 200).json(result);
+      return;
     }
+    res.json({
+      ok: true,
+      tmdbId: result.tmdbId,
+      tvId: result.mediaType === 'tv' ? result.tmdbId : null,
+      movieId: result.mediaType === 'movie' ? result.tmdbId : null,
+      preferredHeroUrl: result.backdropUrl,
+      preferredPosterUrl: result.posterUrl,
+      preferredBackdropUrl: result.backdropUrl,
+    });
   });
 
   app.post('/api/auth/signup', (req: Request, res: Response) => {

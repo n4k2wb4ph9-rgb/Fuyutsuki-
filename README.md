@@ -35,7 +35,8 @@ Copy `.env.example` and configure only the services you use. Key settings:
 - `ANILIST_CLIENT_ID` / `ANILIST_CLIENT_SECRET`, `MAL_CLIENT_ID` / `MAL_CLIENT_SECRET`, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, and Apple Sign In variables: OAuth provider credentials. Register each callback URL to match its corresponding `*_REDIRECT_URI`. The frontend and API must share the same site origin for the browser-bound OAuth state cookie.
 - `PUBLIC_APP_URL`: canonical frontend URL used after OAuth callbacks.
 - `AUTH_ENCRYPTION_KEY`: optional explicit key of at least 32 characters; generate a strong value with `openssl rand -hex 32`. When unset, the server creates a private 32-byte key file inside `AUTH_DATA_DIR`. Keep the configured key stable, or keep `AUTH_DATA_DIR` persistent, so stored OAuth provider tokens remain decryptable across restarts and deploys.
-- `TMDB_READ_ACCESS_TOKEN`, `VITE_FANART_API_KEY`, and `VITE_TVDB_API_KEY`: optional catalog/artwork integrations. Values prefixed with `VITE_` are bundled into browser code; do not put private secrets in them.
+- `TMDB_ACCESS_TOKEN` (recommended) or `TMDB_API_KEY`: optional server-only TMDB credentials for Anime Detail backdrops. The v4 read token is sent in the backend Authorization header; neither credential is exposed to Vite. `TMDB_READ_ACCESS_TOKEN` remains accepted as a legacy server variable. `/api/tmdb/health` reports configuration status without revealing secrets.
+- `VITE_FANART_API_KEY` and `VITE_TVDB_API_KEY`: optional catalog/artwork integrations. Values prefixed with `VITE_` are bundled into browser code; do not put private secrets in them.
 
 Never commit `.env` or `.env.local` files.
 
