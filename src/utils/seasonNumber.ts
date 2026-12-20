@@ -40,3 +40,10 @@ export function parseSeasonDescriptor(
     : 1;
   return { seasonNumber: fallback, isSpecials: false, label: `Season ${fallback}` };
 }
+
+/** Choose Season 1 by default even when Specials sorts before it in a catalog. */
+export function getDefaultSeasonNumber(seasons: readonly { seasonNumber: number }[]): number {
+  return seasons.find((season) => season.seasonNumber === 1)?.seasonNumber ??
+    seasons.find((season) => season.seasonNumber > 0)?.seasonNumber ??
+    1;
+}

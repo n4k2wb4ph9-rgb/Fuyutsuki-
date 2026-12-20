@@ -4,7 +4,7 @@ import { fetchTmdbHero, type TmdbHeroResult } from '../api/tmdbHero';
 export type ArtworkMediaType = 'tv' | 'movie';
 export type ArtworkType = 'logo' | 'hero' | 'poster';
 
-export const ARTWORK_CACHE_VERSION = 'v3_';
+export const ARTWORK_CACHE_VERSION = 'v4_';
 export const ARTWORK_SUCCESS_TTL_MS = 24 * 60 * 60 * 1000;
 export const ARTWORK_FAILURE_TTL_MS = 5 * 60 * 1000;
 export const TV_LOGO_TARGET_ASPECT = 716 / 301;
@@ -14,9 +14,9 @@ export const POSTER_TARGET_ASPECT = 2000 / 3000;
 const STORAGE_PREFIX = 'fuyu_artwork:';
 const LEGACY_CACHE_PREFIXES = [
   'anikura_cache:',
-  'tmdb_hero_cache:',
-  'tmdb_hero_cache_v1',
-  'artwork_cache_v2',
+  'tmdb_hero_',
+  'tmdb_logo_',
+  'artwork_cache_',
   'fuyu_artwork_v1:',
   'homeTmdbHeroCache',
 ];

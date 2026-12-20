@@ -32,6 +32,7 @@ import {
 import { fetchTvdbSeriesEpisodes, loadAniListToTvdbMap } from '../api/tvdb';
 import { useAppState } from '../context/AppStateContext';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
+import { getDefaultSeasonNumber } from '../utils/seasonNumber';
 import {
   mergeDetailSeasons,
   resolveActiveSeasonMedia,
@@ -107,7 +108,9 @@ export function DetailPage() {
   const [selectedSeasonNum, setSelectedSeasonNum] = useState<number>(() => {
     const rawSeason = searchParams.get('season');
     const fromUrl = rawSeason === null ? Number.NaN : Number(rawSeason);
-    return Number.isInteger(fromUrl) && fromUrl >= 0 ? fromUrl : (fallbackAnime.seasons ?? [])[0]?.seasonNumber ?? 1;
+    return Number.isInteger(fromUrl) && fromUrl >= 0
+      ? fromUrl
+      : getDefaultSeasonNumber(fallbackAnime.seasons ?? []);
   });
   const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
   const [openEpisodeMenu, setOpenEpisodeMenu] = useState<number | null>(null);
@@ -175,7 +178,9 @@ export function DetailPage() {
     setStickyHeaderVisible(false);
     const rawUrlSeason = new URLSearchParams(window.location.search).get('season');
     const urlSeason = rawUrlSeason === null ? Number.NaN : Number(rawUrlSeason);
-    setSelectedSeasonNum(Number.isInteger(urlSeason) && urlSeason >= 0 ? urlSeason : (base.seasons ?? [])[0]?.seasonNumber ?? 1);
+    setSelectedSeasonNum(Number.isInteger(urlSeason) && urlSeason >= 0
+      ? urlSeason
+      : getDefaultSeasonNumber(base.seasons ?? []));
     setSeasonMenuOpen(false);
     setOpenEpisodeMenu(null);
     setOpenTrailerMenu(null);
@@ -220,7 +225,9 @@ export function DetailPage() {
         if (mappedSeasons.length > 0) {
           const rawRequestedSeason = new URLSearchParams(window.location.search).get('season');
           const requestedSeason = rawRequestedSeason === null ? Number.NaN : Number(rawRequestedSeason);
-          setSelectedSeasonNum(Number.isInteger(requestedSeason) && mappedSeasons.some((season) => season.seasonNumber === requestedSeason) ? requestedSeason : mappedSeasons[0].seasonNumber);
+          setSelectedSeasonNum(Number.isInteger(requestedSeason) && mappedSeasons.some((season) => season.seasonNumber === requestedSeason)
+            ? requestedSeason
+            : getDefaultSeasonNumber(mappedSeasons));
         }
         const aioEnriched: AnimeEntry = {
           ...current,
@@ -319,7 +326,12 @@ export function DetailPage() {
             : hasPregroupedSequels
             ? [
                 {
-                  ...((detailed.seasons ?? [])[0] ?? (base.seasons ?? [])[0]),
+                  ...((detailed.seasons ?? []).find((season) => season.seasonNumber === 1) ??
+                    (base.seasons ?? []).find((season) => season.seasonNumber === 1) ?? {
+                      seasonNumber: 1,
+                      label: 'Season 1',
+                      episodes: [],
+                    }),
                   animeId: detailed.id,
                   title: detailed.title,
                   synopsis: detailed.synopsis,
@@ -446,7 +458,8 @@ export function DetailPage() {
 
   const currentSeason =
     availableSeasons.find((s) => s.seasonNumber === selectedSeasonNum) ??
-    availableSeasons[0];
+    availableSeasons.find((s) => s.seasonNumber === 1) ??
+    availableSeasons.find((s) => s.seasonNumber > 0);
 
   useEffect(() => {
     const targetId = currentSeason?.animeId;

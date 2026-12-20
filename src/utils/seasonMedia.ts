@@ -181,7 +181,8 @@ export function mergeDetailSeasons(params: {
       const entryAnikuraEpisodes = entry.anikuraEpisodes
         ? (entry.seasons ?? []).find((season) => season.seasonNumber === 1)?.episodes
         : undefined;
-      let episodes = entryAnikuraEpisodes ?? (entry.seasons ?? [])[0]?.episodes ?? [];
+      let episodes = entryAnikuraEpisodes ??
+        (entry.seasons ?? []).find((season) => season.seasonNumber === 1)?.episodes ?? [];
       if (isPrimary && matchingAioSeason && matchingAioSeason.episodes.length > 0) {
         episodes = entryAnikuraEpisodes?.length ? entryAnikuraEpisodes : matchingAioSeason.episodes;
       } else if (!isPrimary && entryAioMeta && entryAioMeta.videos.length > 0) {
@@ -195,7 +196,8 @@ export function mergeDetailSeasons(params: {
             entry.heroUrl
         );
         const preferred =
-          seqAioSeasons.find((s) => s.seasonNumber === 1) ?? seqAioSeasons[0];
+          seqAioSeasons.find((s) => s.seasonNumber === 1) ??
+          seqAioSeasons.find((s) => s.seasonNumber > 0);
         if (preferred && preferred.episodes.length > 0) {
           episodes = preferred.episodes;
         }
@@ -280,7 +282,9 @@ export function mergeDetailSeasons(params: {
 
   // Fallback before fetchSequelChain completes if Search already grouped sequels
   if (pregroupedSequelSeasons.length > 0) {
-    const primarySeason = (baseAnime.seasons ?? [])[0];
+    const primarySeason =
+      (baseAnime.seasons ?? []).find((season) => season.seasonNumber === 1) ??
+      (baseAnime.seasons ?? []).find((season) => season.seasonNumber > 0);
     const firstAioSeason = aioSeasons.find((s) => s.seasonNumber === 1);
     const enrichedFirst: SeasonData = {
       ...(primarySeason ?? { seasonNumber: 1, label: 'Season 1', episodes: [] }),
@@ -414,7 +418,10 @@ export function resolveActiveSeasonMedia(params: {
 
   const targetId = currentSeason?.id || currentSeason?.animeId || baseAnime.id;
   const isSpecialsSeason = Boolean(currentSeason?.isSpecials || currentSeason?.seasonNumber === 0);
-  const isBaseSeries = targetId === baseAnime.id && !isSpecialsSeason;
+  const isBaseSeries = targetId === baseAnime.id &&
+    !isSpecialsSeason &&
+    (!currentSeason || currentSeason.seasonNumber === 1);
+  const allowSeasonAnimeArtwork = targetId !== baseAnime.id || isBaseSeries;
 
   const seasonAnime =
     sequelChain.find((entry) => entry.id === targetId) ?? baseAnime;
@@ -447,8 +454,8 @@ export function resolveActiveSeasonMedia(params: {
   const aioBackground = targetAioMeta?.background || (isBaseSeries ? baseAioMeta?.background : undefined);
   const primaryBanner =
     currentSeason?.heroImageUrl ||
-    (!isSpecialsSeason ? seasonAnime.anikuraBanner : undefined) ||
-    (!isSpecialsSeason ? seasonAnime.bannerImage : undefined) ||
+    (!isSpecialsSeason && allowSeasonAnimeArtwork ? seasonAnime.anikuraBanner : undefined) ||
+    (!isSpecialsSeason && allowSeasonAnimeArtwork ? seasonAnime.bannerImage : undefined) ||
     aioBackground ||
     (isBaseSeries ? baseAnime.anikuraBanner : undefined) ||
     (isBaseSeries ? baseAnime.bannerImage : undefined) ||
@@ -456,7 +463,9 @@ export function resolveActiveSeasonMedia(params: {
   const displayedPrimaryBackdrop = primaryBanner;
   const fallbackBackdrop = firstWideArtwork(
     [
-      ...(isSpecialsSeason ? [] : [seasonAnime.anikuraBanner, seasonAnime.bannerImage, seasonAnime.heroUrl]),
+      ...(isSpecialsSeason || !allowSeasonAnimeArtwork
+        ? []
+        : [seasonAnime.anikuraBanner, seasonAnime.bannerImage, seasonAnime.heroUrl]),
       aioBackground,
       ...(allowParentArtworkFallback
         ? [baseAnime.anikuraBanner, baseAnime.bannerImage, parentBackdrop, baseAnime.heroUrl]
@@ -464,8 +473,7 @@ export function resolveActiveSeasonMedia(params: {
     ].filter((candidate) => !backgroundFailed || candidate !== displayedPrimaryBackdrop),
     [
       currentSeason?.posterUrl,
-      seasonAnime.anikuraPoster,
-      seasonAnime.posterUrl,
+      ...(allowSeasonAnimeArtwork ? [seasonAnime.anikuraPoster, seasonAnime.posterUrl] : []),
       ...(allowParentArtworkFallback ? [baseAnime.anikuraPoster, baseAnime.posterUrl, baseAioMeta?.poster] : []),
       targetAioMeta?.poster,
     ]
@@ -473,13 +481,14 @@ export function resolveActiveSeasonMedia(params: {
 
   const fallbackPoster =
     currentSeason?.posterUrl ||
-    (!isSpecialsSeason ? seasonAnime.anikuraPoster : undefined) ||
-    (!isSpecialsSeason ? seasonAnime.posterUrl : undefined) ||
+    (!isSpecialsSeason && allowSeasonAnimeArtwork ? seasonAnime.anikuraPoster : undefined) ||
+    (!isSpecialsSeason && allowSeasonAnimeArtwork ? seasonAnime.posterUrl : undefined) ||
     (isBaseSeries ? parentPoster : undefined);
 
   const resolvedTitleForFallback = currentSeason?.title || seasonAnime.title;
   const targetLogoCandidate = targetAioMeta?.logo || currentSeason?.logoUrl ||
-    (!isSpecialsSeason ? seasonAnime.logoUrl : '') || (isBaseSeries ? parentLogo : '');
+    (!isSpecialsSeason && allowSeasonAnimeArtwork ? seasonAnime.logoUrl : '') ||
+    (isBaseSeries ? parentLogo : '');
   const hasUniqueSeasonLogo = Boolean(
     targetLogoCandidate && (!isBaseSeries ? targetLogoCandidate !== parentLogo : true)
   );
@@ -490,7 +499,7 @@ export function resolveActiveSeasonMedia(params: {
     backgroundFailed,
     logoFailed,
     primaryBanner,
-    primaryPoster: isSpecialsSeason ? undefined : seasonAnime.anikuraPoster,
+    primaryPoster: isSpecialsSeason || !allowSeasonAnimeArtwork ? undefined : seasonAnime.anikuraPoster,
     primaryTitle: resolvedTitleForFallback,
     primaryDescription: currentSeason?.synopsis || seasonAnime.synopsis,
     fallbackBackdrop,
