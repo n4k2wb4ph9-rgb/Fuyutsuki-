@@ -151,6 +151,41 @@ test('resolveActiveSeasonMedia refuses to reuse the parent logo for a sequel wit
   assert.equal(s2Active.posterUrl, 'https://aio.example/after-story-poster.jpg');
 });
 
+test('same-series Season 2 does not reuse the Season 1 logo, poster, or banner when season art is absent', () => {
+  const base = makeAnime({
+    id: 'same-series',
+    title: 'Series',
+    posterUrl: 'https://art.example/s1-poster.jpg',
+    bannerImage: 'https://art.example/s1-banner.jpg',
+    logoUrl: 'https://art.example/s1-logo.png',
+  });
+  const baseMeta = makeAioMeta({
+    id: 'same-series',
+    name: 'Series',
+    poster: 'https://aio.example/s1-poster.jpg',
+    background: 'https://aio.example/s1-banner.jpg',
+    logo: 'https://aio.example/s1-logo.png',
+  });
+  const s2 = resolveActiveSeasonMedia({
+    baseAnime: base,
+    baseAioMeta: baseMeta,
+    currentSeason: {
+      id: 'same-series',
+      animeId: 'same-series',
+      seasonNumber: 2,
+      label: 'Season 2',
+      title: 'Series Season 2',
+      episodes: [],
+      logoUrl: '',
+    },
+    sequelChain: [base],
+  });
+  assert.equal(s2.logoUrl, '');
+  assert.equal(s2.heroImageUrl, undefined);
+  assert.equal(s2.posterUrl, undefined);
+  assert.equal(s2.title, 'Series Season 2');
+});
+
 test('mergeDetailSeasons and resolveActiveSeasonMedia ignore duplicate parent AIO meta on sequel and use sequel art plus AIO season 2 episodes', () => {
   const clannad = makeAnime({
     id: '2167',

@@ -46,7 +46,11 @@ export function WatchPage() {
     setWatchStatus,
   } = useAppState();
 
-  const seasonNum = Math.max(1, Number(searchParams.get('s') || '1') || 1);
+  const rawSeasonNumber = searchParams.get('s');
+  const parsedSeasonNumber = rawSeasonNumber === null ? Number.NaN : Number(rawSeasonNumber);
+  const seasonNum = Number.isInteger(parsedSeasonNumber) && parsedSeasonNumber >= 0
+    ? parsedSeasonNumber
+    : 1;
   const episodeNum = Math.max(1, Number(searchParams.get('e') || '1') || 1);
   const rawTimeParam = Number(searchParams.get('t') || '0');
   const rawKitsuParam = Number(searchParams.get('kitsuId') || '0');
@@ -118,7 +122,9 @@ export function WatchPage() {
   }, [aioMeta, anime]);
 
   const activeSeason =
-    seasons.find((s) => s.seasonNumber === seasonNum) ?? seasons[0];
+    seasons.find((s) => s.seasonNumber === seasonNum) ??
+    seasons.find((s) => s.seasonNumber === 1) ??
+    seasons.find((s) => s.seasonNumber > 0);
   const episodes = activeSeason?.episodes ?? [];
   const activeEpisode =
     episodes.find((ep) => ep.number === episodeNum) ?? episodes[0];
@@ -145,7 +151,9 @@ export function WatchPage() {
   };
 
 
-  const totalEps = anime.totalEpisodes || anime.seasons?.[0]?.episodes?.length;
+  const totalEps = anime.totalEpisodes ||
+    activeSeason?.episodes.length ||
+    anime.seasons?.find((season) => season.seasonNumber === 1)?.episodes.length;
   const localStatus = getWatchStatus(anime.id);
   const {
     syncState,
