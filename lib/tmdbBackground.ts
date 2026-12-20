@@ -8,6 +8,7 @@ type ResolveInput = {
   tmdbId?: number;
   mediaType?: TmdbMediaType;
   title?: string;
+  nativeTitle?: string;
   year?: number;
   format?: string;
 };
@@ -257,53 +258,120 @@ async function resolveFromKitsu(kitsuId: number, signal?: AbortSignal): Promise<
   return {};
 }
 
-async function searchTmdb(input: ResolveInput, signal?: AbortSignal): Promise<MediaHint> {
-  if (!input.title) return {};
-  const url = requestUrl('/search/multi', {
-    query: input.title,
-    language: 'en-US',
-    page: '1',
-    include_adult: 'false',
-  });
-  try {
-    const result = await tmdbRequest(url, signal);
-    if (result.status < 200 || result.status >= 300) {
-      console.error('[TMDB] error:', redactText(result.body || `TMDB search returned HTTP ${result.status}.`));
-      return {};
-    }
-    const response = asRecord(result.json);
-    const rows = Array.isArray(response?.results) ? response.results : [];
-    const expectedType = mediaTypeFromFormat(input.format);
-    const targetTitle = cleanTitle(input.title);
-    const ranked = rows.flatMap((value) => {
-      const row = asRecord(value);
-      const mediaType = row?.media_type;
-      const id = positiveInt(row?.id);
-      if (!row || !id || (mediaType !== 'tv' && mediaType !== 'movie')) return [];
-      const name = cleanTitle(String(row.name || row.title || ''));
-      const releaseYear = yearOf(row.first_air_date ?? row.release_date);
-      const yearDifference = input.year && releaseYear ? Math.abs(input.year - releaseYear) : undefined;
-      let score = titleSimilarity(targetTitle, name) * 100;
-      if (Array.isArray(row.genre_ids) && row.genre_ids.includes(16)) score += 12;
-      if (yearDifference !== undefined && yearDifference <= 2) score += 18 - yearDifference * 5;
-      if (expectedType && mediaType === expectedType) score += 25;
-      return [{ id, mediaType: mediaType as TmdbMediaType, score }];
-    }).sort((a, b) => b.score - a.score);
-    const match = ranked[0];
-    return match && match.score >= 45
-      ? { tmdbId: match.id, mediaType: match.mediaType }
-      : {};
-  } catch (error) {
-    console.warn('[TMDB] Search failed:', safeError(error));
-    return {};
-  }
+function trimSubtitle(title: string): string {
+  return title.replace(/\s*[:：–—-]\s*(?:the\s+)?(?:movie|film)\s*$/i, '').trim();
 }
 
-function sortPosters(posters: TmdbPoster[]): TmdbPoster[] {
+async function searchTmdb(input: ResolveInput, signal?: AbortSignal): Promise<MediaHint> {
+  const originalTitle = input.title?.trim();
+  if (!originalTitle) return {};
+  const queries = [originalTitle, input.nativeTitle?.trim(), trimSubtitle(originalTitle)]
+    .filter((query): query is string => Boolean(query))
+    .filter((query, index, all) => all.findIndex((candidate) => cleanTitle(candidate) === cleanTitle(query)) === index);
+  const expectedType = mediaTypeFromFormat(input.format);
+  const types: TmdbMediaType[] = expectedType === 'movie' ? ['movie', 'tv']
+    : expectedType === 'tv' ? ['tv', 'movie']
+    : ['movie', 'tv'];
+  const candidates: Array<{
+    id: number;
+    mediaType: TmdbMediaType;
+    title: string;
+    titleScore: number;
+    yearDifference?: number;
+    japanese: boolean;
+    queryIndex: number;
+    typePriority: number;
+  }> = [];
+
+  for (const [queryIndex, query] of queries.entries()) {
+    for (const mediaType of types) {
+      const url = requestUrl(`/search/${mediaType}`, {
+        query,
+        language: 'en-US',
+        page: '1',
+        include_adult: 'false',
+      });
+      try {
+        const result = await tmdbRequest(url, signal);
+        if (result.status < 200 || result.status >= 300) {
+          console.error('[TMDB] error:', redactText(result.body || `TMDB ${mediaType} search returned HTTP ${result.status}.`));
+          continue;
+        }
+        const response = asRecord(result.json);
+        const rows = Array.isArray(response?.results) ? response.results : [];
+        for (const value of rows) {
+          const row = asRecord(value);
+          const id = positiveInt(row?.id);
+          if (!row || !id) continue;
+          const resultTitle = String(row.title || row.name || '');
+          const originalResultTitle = String(row.original_title || row.original_name || '');
+          const queryTitle = cleanTitle(query);
+          const titleScore = Math.max(
+            titleSimilarity(queryTitle, cleanTitle(resultTitle)),
+            titleSimilarity(queryTitle, cleanTitle(originalResultTitle))
+          );
+          if (titleScore < 0.35) continue;
+          const releaseYear = yearOf(mediaType === 'movie' ? row.release_date : row.first_air_date);
+          const yearDifference = input.year && releaseYear ? Math.abs(input.year - releaseYear) : undefined;
+          candidates.push({
+            id,
+            mediaType,
+            title: resultTitle || originalResultTitle || query,
+            titleScore,
+            yearDifference,
+            japanese: row.original_language === 'ja',
+            queryIndex,
+            typePriority: expectedType === mediaType ? 1 : 0,
+          });
+        }
+      } catch (error) {
+        console.warn(`[TMDB] ${mediaType} search failed:`, safeError(error));
+      }
+    }
+  }
+
+  candidates.sort((a, b) => {
+    const aYearMatch = a.yearDifference !== undefined && a.yearDifference <= 1;
+    const bYearMatch = b.yearDifference !== undefined && b.yearDifference <= 1;
+    const aPreferred = aYearMatch && a.japanese;
+    const bPreferred = bYearMatch && b.japanese;
+    return Number(bPreferred) - Number(aPreferred) ||
+      Number(bYearMatch) - Number(aYearMatch) ||
+      Number(b.japanese) - Number(a.japanese) ||
+      b.titleScore - a.titleScore ||
+      b.typePriority - a.typePriority ||
+      a.queryIndex - b.queryIndex;
+  });
+
+  const match = candidates[0];
+  if (!match) return {};
+  console.info('[TMDB] search match:', {
+    tmdbId: match.id,
+    mediaType: match.mediaType,
+    title: match.title,
+    yearDifference: match.yearDifference ?? null,
+    originalLanguage: match.japanese ? 'ja' : 'other',
+  });
+  return { tmdbId: match.id, mediaType: match.mediaType, title: match.title };
+}
+
+function posterPopularity(poster: TmdbPoster): number {
+  return (poster.vote_count ?? 0) * (poster.vote_average ?? 0);
+}
+
+function sortByPopularity(posters: TmdbPoster[]): TmdbPoster[] {
   return [...posters].sort((a, b) =>
+    posterPopularity(b) - posterPopularity(a) ||
+    ((b.width ?? 0) * (b.height ?? 0)) - ((a.width ?? 0) * (a.height ?? 0)) ||
+    (b.width ?? 0) - (a.width ?? 0)
+  );
+}
+
+function sortByResolution(posters: TmdbPoster[]): TmdbPoster[] {
+  return [...posters].sort((a, b) =>
+    ((b.width ?? 0) * (b.height ?? 0)) - ((a.width ?? 0) * (a.height ?? 0)) ||
     (b.width ?? 0) - (a.width ?? 0) ||
-    (b.vote_average ?? 0) - (a.vote_average ?? 0) ||
-    (b.vote_count ?? 0) - (a.vote_count ?? 0)
+    posterPopularity(b) - posterPopularity(a)
   );
 }
 
@@ -314,13 +382,14 @@ function posterPath(value: unknown): string | undefined {
 
 async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: AbortSignal): Promise<{
   poster: TmdbPoster;
+  source: 'ja' | 'null' | 'primary';
   postersCount: number;
   languageNeutralCount: number;
 } | null> {
   const url = requestUrl(`/${mediaType}/${tmdbId}`, {
     language: 'en-US',
     append_to_response: 'images',
-    include_image_language: 'en,null',
+    include_image_language: 'ja,en,null',
   });
   const response = await tmdbRequest(url, signal);
   if (response.body) console.warn('[TMDB] error body:', redactText(response.body));
@@ -330,52 +399,90 @@ async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: Ab
   }
 
   const details = asRecord(response.json);
+  const primaryPath = posterPath(details?.poster_path);
+  if (mediaType === 'movie' && primaryPath) {
+    const primaryPoster: TmdbPoster = { file_path: primaryPath };
+    console.info('[TMDB] selected poster:', {
+      file_path: primaryPoster.file_path,
+      iso_639_1: null,
+      width: null,
+      height: null,
+      vote_average: null,
+      vote_count: null,
+      source: 'primary',
+    });
+    return { poster: primaryPoster, source: 'primary', postersCount: 0, languageNeutralCount: 0 };
+  }
+
   const images = asRecord(details?.images);
   const posters = (Array.isArray(images?.posters) ? images.posters : [])
     .map((item) => asRecord(item) as TmdbPoster | undefined)
     .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
+  const japanese = posters.filter((poster) => poster.iso_639_1 === 'ja');
   const languageNeutral = posters.filter((poster) => poster.iso_639_1 === null);
   console.info('[TMDB] posters count:', posters.length);
+  console.info('[TMDB] Japanese posters count:', japanese.length);
   console.info('[TMDB] language-neutral posters count:', languageNeutral.length);
 
-  const eligibleNeutral = languageNeutral.filter((poster) =>
-    (poster.width ?? 0) >= 1000 && (poster.height ?? 0) >= 1500
-  );
-  let selected = sortPosters(eligibleNeutral)[0];
-  if (!selected) {
-    selected = sortPosters(posters)[0];
+  const primaryImage = primaryPath ? posters.find((poster) => poster.file_path === primaryPath) : undefined;
+  const primaryPoster: TmdbPoster | undefined = primaryPath
+    ? { ...primaryImage, file_path: primaryPath }
+    : undefined;
+
+  let selected: TmdbPoster | undefined;
+  let source: 'ja' | 'null' | 'primary' = 'primary';
+  if (japanese.length > 0) {
+    const highResolutionJapanese = japanese.filter((poster) =>
+      (poster.width ?? 0) >= 1000 && (poster.height ?? 0) >= 1500
+    );
+    selected = sortByPopularity(highResolutionJapanese.length ? highResolutionJapanese : japanese)[0];
+    source = 'ja';
+  } else if (languageNeutral.length > 0) {
+    const highResolutionNeutral = languageNeutral.filter((poster) =>
+      (poster.width ?? 0) >= 1000 && (poster.height ?? 0) >= 1500
+    );
+    selected = sortByPopularity(highResolutionNeutral.length ? highResolutionNeutral : languageNeutral)[0];
+    source = 'null';
+  } else if (primaryPoster) {
+    selected = primaryPoster;
+    source = 'primary';
+  } else {
+    selected = sortByResolution(posters)[0];
+    source = 'primary';
   }
-  if (!selected && posters.length === 0) {
-    const path = posterPath(details?.poster_path);
-    if (path) selected = { file_path: path, width: undefined, height: undefined, iso_639_1: null };
-  }
+
   if (!selected?.file_path) return null;
   console.info('[TMDB] selected poster:', {
     file_path: selected.file_path,
+    iso_639_1: selected.iso_639_1 ?? null,
     width: selected.width ?? null,
     height: selected.height ?? null,
-    iso_639_1: selected.iso_639_1 ?? null,
+    vote_average: selected.vote_average ?? null,
+    vote_count: selected.vote_count ?? null,
+    source,
   });
-  return { poster: selected, postersCount: posters.length, languageNeutralCount: languageNeutral.length };
+  return { poster: selected, source, postersCount: posters.length, languageNeutralCount: languageNeutral.length };
 }
 
 export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal): Promise<TmdbHeroResponse> {
   const title = input.title?.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200) || undefined;
+  const nativeTitle = input.nativeTitle?.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200) || undefined;
   const format = input.format?.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 30) || undefined;
-  const safeInput = { ...input, title, format };
+  const safeInput = { ...input, title, nativeTitle, format };
   console.info('[TMDB] resolve input:', {
     kitsuId: input.kitsuId ?? null,
     malId: input.malId ?? null,
     anilistId: input.anilistId ?? null,
     tmdbId: input.tmdbId ?? null,
     title: title ?? null,
+    nativeTitle: nativeTitle ?? null,
     year: input.year ?? null,
     format: format ?? null,
   });
 
   const { token, apiKey } = credentials();
   const authMode = token ? 'bearer' : apiKey ? 'api_key' : 'none';
-  const cacheKey = [input.tmdbId, input.mediaType, input.kitsuId, input.malId, input.anilistId, input.anikuraId, cleanTitle(title), input.year, format, authMode].join('|');
+  const cacheKey = [input.tmdbId, input.mediaType, input.kitsuId, input.malId, input.anilistId, input.anikuraId, cleanTitle(title), cleanTitle(nativeTitle), input.year, format, authMode].join('|');
   const cached = cache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return { ...cached.value, cached: true } as TmdbHeroResponse;
 
@@ -391,6 +498,7 @@ export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal)
     let mediaType = input.mediaType || mediaTypeFromFormat(format);
     let source: 'metadata' | 'anikura' | 'kitsu' | 'tmdb_search' = 'metadata';
     let resolvedTitle = title;
+    let resolvedTargetTitle = title;
     let resolvedYear = input.year;
     let resolvedFormat = format;
 
@@ -402,6 +510,7 @@ export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal)
         source = 'anikura';
       }
       resolvedTitle ||= catalog.title;
+      resolvedTargetTitle ||= catalog.title;
       resolvedYear ||= catalog.year;
       resolvedFormat ||= catalog.format;
     }
@@ -418,19 +527,30 @@ export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal)
       if (searched.tmdbId) {
         tmdbId = searched.tmdbId;
         mediaType = searched.mediaType || mediaType;
+        resolvedTargetTitle = searched.title || resolvedTargetTitle;
         source = 'tmdb_search';
       }
     }
 
     if (!tmdbId) {
-      console.info('[TMDB] resolved id:', { tmdbId: null, mediaType: null, source: null });
+      console.info('[TMDB] resolved target:', {
+        tmdbId: null,
+        mediaType: null,
+        title: resolvedTargetTitle || nativeTitle || null,
+        source: null,
+      });
       console.error('[TMDB] error: no TMDB ID could be resolved for this anime.');
       const failure: TmdbHeroResponse = { ok: false, reason: 'no_tmdb_id' };
       cacheResult(cacheKey, failure, FAILURE_TTL_MS);
       return failure;
     }
 
-    console.info('[TMDB] resolved id:', { tmdbId, mediaType: mediaType ?? 'unknown', source });
+    console.info('[TMDB] resolved target:', {
+      tmdbId,
+      mediaType: mediaType ?? 'unknown',
+      title: resolvedTargetTitle || resolvedTitle || nativeTitle || null,
+      source,
+    });
     const types: TmdbMediaType[] = mediaType ? [mediaType] : ['tv', 'movie'];
     for (const type of types) {
       const result = await fetchPoster(tmdbId, type, signal);

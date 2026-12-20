@@ -278,6 +278,7 @@ async function createServer() {
       tmdbId: parsePositiveInt(req.query.tmdbId),
       mediaType: typeParam === 'tv' || typeParam === 'movie' ? typeParam : undefined,
       title: parseBoundedText(req.query.title, 200),
+      nativeTitle: parseBoundedText(req.query.nativeTitle ?? req.query.title_native, 200),
       year,
       format: parseBoundedText(req.query.format, 30),
     });

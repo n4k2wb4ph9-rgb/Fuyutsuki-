@@ -22,6 +22,7 @@ export async function fetchTmdbHero(params: {
   anikuraId?: number | string;
   mediaFormat?: string;
   title?: string;
+  nativeTitle?: string;
   year?: string;
   signal?: AbortSignal;
 }): Promise<TmdbHeroResult | null> {
@@ -41,6 +42,7 @@ export async function fetchTmdbHero(params: {
   if (type) query.set('type', type);
   if (format) query.set('format', format.slice(0, 30));
   if (params.title?.trim()) query.set('title', params.title.trim().slice(0, 200));
+  if (params.nativeTitle?.trim()) query.set('nativeTitle', params.nativeTitle.trim().slice(0, 200));
   const yearMatch = params.year?.match(/\b(\d{4})\b/);
   if (yearMatch) query.set('year', yearMatch[1]);
   if (!query.size) return { ok: false, reason: 'no_tmdb_id' };
