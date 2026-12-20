@@ -1,20 +1,20 @@
-export interface TmdbBackgroundResult {
+export interface TmdbHeroResult {
   ok: boolean;
   source?: 'tmdb';
   tmdbId?: number;
   mediaType?: 'tv' | 'movie';
-  backdropUrl?: string;
-  posterUrl?: string | null;
-  backdropPath?: string;
-  posterPath?: string | null;
+  heroUrl?: string;
+  posterUrl?: string;
+  posterPath?: string;
   width?: number | null;
   height?: number | null;
+  iso_639_1?: string | null;
   cached?: boolean;
   reason?: string;
   error?: string;
 }
 
-export async function fetchTmdbBackground(params: {
+export async function fetchTmdbHero(params: {
   tmdbId?: number;
   kitsuId?: number;
   malId?: number;
@@ -24,7 +24,7 @@ export async function fetchTmdbBackground(params: {
   title?: string;
   year?: string;
   signal?: AbortSignal;
-}): Promise<TmdbBackgroundResult | null> {
+}): Promise<TmdbHeroResult | null> {
   const query = new URLSearchParams();
   for (const key of ['tmdbId', 'kitsuId', 'malId', 'anilistId'] as const) {
     const value = params[key];
@@ -32,9 +32,11 @@ export async function fetchTmdbBackground(params: {
   }
   const anikuraId = String(params.anikuraId ?? '').trim();
   if (/^\d{1,10}$/.test(anikuraId) && Number(anikuraId) > 0) query.set('anikuraId', anikuraId);
+
   const format = params.mediaFormat?.trim() || '';
-  const type = format.toUpperCase() === 'MOVIE' ? 'movie'
-    : ['TV', 'OVA', 'ONA', 'SPECIAL', 'SERIES', 'TV_SHORT'].includes(format.toUpperCase()) ? 'tv'
+  const normalized = format.toUpperCase();
+  const type = normalized === 'MOVIE' || normalized === 'FILM' ? 'movie'
+    : ['TV', 'OVA', 'ONA', 'SPECIAL', 'SERIES', 'TV_SHORT'].includes(normalized) ? 'tv'
     : undefined;
   if (type) query.set('type', type);
   if (format) query.set('format', format.slice(0, 30));
@@ -44,17 +46,17 @@ export async function fetchTmdbBackground(params: {
   if (!query.size) return { ok: false, reason: 'no_tmdb_id' };
 
   try {
-    const response = await fetch(`/api/tmdb/background?${query.toString()}`, {
+    const response = await fetch(`/api/tmdb/hero?${query.toString()}`, {
       headers: { Accept: 'application/json' },
       signal: params.signal,
     });
-    return await response.json() as TmdbBackgroundResult;
+    return await response.json() as TmdbHeroResult;
   } catch (error) {
     if (params.signal?.aborted) return null;
     return {
       ok: false,
       reason: 'request_failed',
-      error: error instanceof Error ? error.message : 'TMDB background request failed.',
+      error: error instanceof Error ? error.message : 'TMDB hero request failed.',
     };
   }
 }

@@ -12,7 +12,7 @@ import {
   buildOAuthSuccessRedirectUrl,
 } from './lib/oauthRedirect.ts';
 import { fetchAioMeta } from './lib/aioMetadata.ts';
-import { isTmdbConfigured, resolveTmdbBackground } from './lib/tmdbBackground.ts';
+import { getTmdbHealth, resolveTmdbHero } from './lib/tmdbBackground.ts';
 import {
   getProviderStatuses,
   isWebtorConfigured,
@@ -260,69 +260,29 @@ async function createServer() {
 
   app.get('/api/tmdb/health', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, configured: isTmdbConfigured() });
+    res.json(getTmdbHealth());
   });
 
-  app.get('/api/tmdb/background', async (req: Request, res: Response) => {
+  app.get('/api/tmdb/hero', async (req: Request, res: Response) => {
     console.info('[TMDB] route:', req.path);
-    const mediaTypeParam = parseBoundedText(req.query.type, 10)?.toLowerCase();
+    const typeParam = (
+      parseBoundedText(req.query.type, 10) || parseBoundedText(req.query.mediaType, 10)
+    )?.toLowerCase();
     const yearRaw = parseBoundedText(req.query.year, 4);
     const year = yearRaw && /^\d{4}$/.test(yearRaw) ? Number(yearRaw) : undefined;
-    const title = parseBoundedText(req.query.title, 200);
-    const format = parseBoundedText(req.query.format, 30);
-    const result = await resolveTmdbBackground({
+    const result = await resolveTmdbHero({
       kitsuId: parsePositiveInt(req.query.kitsuId),
       malId: parsePositiveInt(req.query.malId),
       anilistId: parsePositiveInt(req.query.anilistId),
       anikuraId: parsePositiveInt(req.query.anikuraId),
       tmdbId: parsePositiveInt(req.query.tmdbId),
-      mediaType: mediaTypeParam === 'tv' || mediaTypeParam === 'movie' ? mediaTypeParam : undefined,
-      title,
-      year,
-      format,
-    });
-    res.setHeader('Cache-Control', result.ok ? 'public, max-age=1800, stale-while-revalidate=3600' : 'no-store');
-    res.status(result.ok ? 200 : result.reason === 'not_configured' ? 503 : 200).json(result);
-  });
-
-  // Compatibility route for older clients. Forward the same resolver inputs as the
-  // canonical endpoint whenever available; never use TMDB /find for MAL IDs.
-  app.get('/api/tmdb/images', async (req: Request, res: Response) => {
-    console.info('[TMDB] route:', req.path);
-    const movieId = parsePositiveInt(req.query.movieId);
-    const tvId = parsePositiveInt(req.query.tvId);
-    const mediaTypeParam = (
-      parseBoundedText(req.query.type, 10) || parseBoundedText(req.query.mediaType, 10)
-    )?.toLowerCase();
-    const format = parseBoundedText(req.query.format, 30) || parseBoundedText(req.query.mediaFormat, 30);
-    const yearRaw = parseBoundedText(req.query.year, 4);
-    const result = await resolveTmdbBackground({
-      kitsuId: parsePositiveInt(req.query.kitsuId),
-      malId: parsePositiveInt(req.query.malId),
-      anilistId: parsePositiveInt(req.query.anilistId),
-      anikuraId: parsePositiveInt(req.query.anikuraId),
-      tmdbId: parsePositiveInt(req.query.tmdbId) || movieId || tvId,
-      mediaType: mediaTypeParam === 'tv' || mediaTypeParam === 'movie'
-        ? mediaTypeParam
-        : movieId ? 'movie' : tvId ? 'tv' : undefined,
+      mediaType: typeParam === 'tv' || typeParam === 'movie' ? typeParam : undefined,
       title: parseBoundedText(req.query.title, 200),
-      year: yearRaw && /^\d{4}$/.test(yearRaw) ? Number(yearRaw) : undefined,
-      format,
+      year,
+      format: parseBoundedText(req.query.format, 30),
     });
-    res.setHeader('Cache-Control', result.ok ? 'public, max-age=1800, stale-while-revalidate=3600' : 'no-store');
-    if (!result.ok) {
-      res.status(result.reason === 'not_configured' ? 503 : 200).json(result);
-      return;
-    }
-    res.json({
-      ...result,
-      tmdbId: result.tmdbId,
-      tvId: result.mediaType === 'tv' ? result.tmdbId : null,
-      movieId: result.mediaType === 'movie' ? result.tmdbId : null,
-      preferredHeroUrl: result.backdropUrl,
-      preferredPosterUrl: result.posterUrl,
-      preferredBackdropUrl: result.backdropUrl,
-    });
+    res.setHeader('Cache-Control', result.ok ? 'public, max-age=86400, stale-while-revalidate=3600' : 'no-store');
+    res.status(result.ok ? 200 : result.reason === 'not_configured' ? 503 : 200).json(result);
   });
 
   app.post('/api/auth/signup', (req: Request, res: Response) => {

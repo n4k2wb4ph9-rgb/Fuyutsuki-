@@ -16,7 +16,7 @@ import {
 } from '../data/mockData';
 import { fetchAnimeById, fetchSequelChain } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
-import { fetchTmdbBackground } from '../api/tmdbImages';
+import { fetchTmdbHero } from '../api/tmdbHero';
 import {
   fetchAnikuraCatalog,
   isAnikuraArtworkUrl,
@@ -42,7 +42,6 @@ import {
   formatSeasonYear,
 } from '../utils/catalog';
 import {
-  buildAmbientBackdropGradient,
   deriveCommonSenseCardData,
   deriveRatingBoxLabel,
   deriveTomatometerCardData,
@@ -50,7 +49,6 @@ import {
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { AnimeTitleText } from '../components/AnimeTitleText';
 import { getAnimeDisplayTitle } from '../utils/animePresentation';
-import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { DetailHeroSection } from '../components/DetailHeroSection';
 import { DetailStickyHeader } from '../components/DetailStickyHeader';
 import { PersonAvatar } from '../components/PersonAvatar';
@@ -89,7 +87,6 @@ export function DetailPage() {
     Record<string, AioMetaData | null>
   >({});
   const [aioMetaResolved, setAioMetaResolved] = useState(false);
-  const [backgroundFailed, setBackgroundFailed] = useState(false);
   const [aioLogoFailed, setAioLogoFailed] = useState(false);
   const [tvdbEpisodes, setTvdbEpisodes] = useState<EpisodeItem[] | null>(null);
   const [stickyHeaderVisible, setStickyHeaderVisible] = useState(false);
@@ -148,7 +145,6 @@ export function DetailPage() {
   }, []);
 
   useEffect(() => {
-    setBackgroundFailed(false);
     setAioLogoFailed(false);
   }, [selectedSeasonNum]);
 
@@ -164,7 +160,6 @@ export function DetailPage() {
     setSeasonAioMetaMap({});
     setAioMetaResolved(false);
     setTmdbHeroUrl(null);
-    setBackgroundFailed(false);
     setAioLogoFailed(false);
     setTvdbEpisodes(null);
     setStickyHeaderVisible(false);
@@ -194,8 +189,7 @@ export function DetailPage() {
         if (!mounted || !meta) return;
         aioMetaRef.current = meta;
         setAioMeta(meta);
-        setBackgroundFailed(false);
-        setAioLogoFailed(false);
+            setAioLogoFailed(false);
         const current = animeRef.current.id === base.id ? animeRef.current : base;
         const aioSeasons = buildSeasonsFromAioVideos(
           meta.videos,
@@ -461,7 +455,6 @@ export function DetailPage() {
     currentSeason,
     sequelChain,
     seasonAioMetaMap,
-    backgroundFailed,
     logoFailed: aioLogoFailed,
   });
 
@@ -557,7 +550,6 @@ export function DetailPage() {
     setSelectedSeasonNum(season.seasonNumber);
     setSeasonMenuOpen(false);
     setOpenEpisodeMenu(null);
-    setBackgroundFailed(false);
     setAioLogoFailed(false);
 
     const targetId = season.id || season.animeId || anime.id;
@@ -661,14 +653,13 @@ export function DetailPage() {
   };
 
 
-  // The detail hero is intentionally TMDB-only: when resolution fails its backdrop
-  // stays solid black instead of silently displaying stale AIO/AniList artwork.
+  // Detail hero art is TMDB-poster-only. Failure leaves the hero solid black.
   useEffect(() => {
     if (!anime?.id) return;
     const controller = new AbortController();
     setTmdbHeroUrl(null);
     const activeAniListId = Number(activeSeasonAnime.id);
-    fetchTmdbBackground({
+    fetchTmdbHero({
       tmdbId: activeSeasonAnime.tmdbId || anime.tmdbId,
       kitsuId: activeSeasonAnime.kitsuId || anime.kitsuId,
       malId: activeSeasonAnime.malId || anime.malId,
@@ -681,7 +672,7 @@ export function DetailPage() {
       signal: controller.signal,
     }).then((result) => {
       if (controller.signal.aborted) return;
-      if (result?.ok && result.backdropUrl) setTmdbHeroUrl(result.backdropUrl);
+      if (result?.ok && result.heroUrl) setTmdbHeroUrl(result.heroUrl);
       else setTmdbHeroUrl(null);
     });
     return () => controller.abort();
@@ -695,8 +686,6 @@ export function DetailPage() {
   ]);
 
   const detailHeroUrl = tmdbHeroUrl || undefined;
-  const ambientImageUrl = detailHeroUrl;
-  const mobileAmbientImageUrl = detailHeroUrl;
   const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
@@ -705,50 +694,6 @@ export function DetailPage() {
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-black pb-16 text-white">
-      {/* Feature 1: Dynamic Ambient Background (top fade-to-black by default, or full-page via Setting) */}
-      <div
-        aria-hidden="true"
-        data-testid="detail-ambient-background"
-        data-full-page={fullPageAmbient ? 'true' : 'false'}
-        className={`pointer-events-none z-0 overflow-hidden ${
-          fullPageAmbient
-            ? 'fixed inset-0'
-            : 'absolute inset-x-0 top-0 h-[1350px] sm:h-[1450px]'
-        }`}
-      >
-        <AmbientColorBackdrop
-          imageUrl={mobileAmbientImageUrl}
-          colorHex={anime.coverColor || anime.artTheme.accent}
-          intensity={settings.ambientColorIntensity}
-          enabled={Boolean(detailHeroUrl) && settings.dynamicAmbientColors}
-          fullPage={fullPageAmbient}
-          className="sm:hidden"
-          testId="detail-artwork-ambient"
-        />
-        <AmbientColorBackdrop
-          imageUrl={ambientImageUrl}
-          colorHex={anime.coverColor || anime.artTheme.accent}
-          intensity={settings.ambientColorIntensity}
-          enabled={Boolean(detailHeroUrl) && settings.dynamicAmbientColors}
-          fullPage={fullPageAmbient}
-          className="hidden sm:block"
-          testId="detail-desktop-artwork-ambient"
-        />
-
-        {/* Smooth vertical gradient overlay (fades to solid #000000 or maintains ambient color) */}
-        <AnimatePresence initial={false} mode="sync">
-          <motion.div
-            key={`detail-veil:${fullPageAmbient}`}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.9, ease: 'easeInOut' }}
-            className="absolute inset-0"
-            style={{ background: buildAmbientBackdropGradient(fullPageAmbient) }}
-          />
-        </AnimatePresence>
-      </div>
-
       {/* Feature 2: Sticky Glassmorphism Header on Scroll */}
       <DetailStickyHeader
         visible={stickyHeaderVisible}
@@ -774,7 +719,6 @@ export function DetailPage() {
           resolvedAverageScore={activeSeasonMedia.averageScore}
           resolvedWriterCredit={activeSeasonMedia.writer || activeSeasonMedia.director}
           heroImageUrl={detailHeroUrl}
-          posterUrl={activeSeasonMedia.posterUrl}
           logoUrl={activeSeasonMedia.logoUrl}
           usingParentLogoFallback={activeSeasonMedia.usingParentLogoFallback}
           aioMetaResolved={aioMetaResolved}
@@ -782,7 +726,7 @@ export function DetailPage() {
           currentSeasonNumber={activeSeasonNumber}
           firstEpisodeNumber={displayedEpisodes[0]?.number ?? 1}
           hideTopNav={stickyHeaderVisible}
-          onBackgroundError={() => setBackgroundFailed(true)}
+          onBackgroundError={() => setTmdbHeroUrl(null)}
           onLogoError={() => setAioLogoFailed(true)}
           onBack={handleBack}
           onShare={handleShare}
