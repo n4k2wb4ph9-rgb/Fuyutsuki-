@@ -400,20 +400,6 @@ async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: Ab
 
   const details = asRecord(response.json);
   const primaryPath = posterPath(details?.poster_path);
-  if (mediaType === 'movie' && primaryPath) {
-    const primaryPoster: TmdbPoster = { file_path: primaryPath };
-    console.info('[TMDB] selected poster:', {
-      file_path: primaryPoster.file_path,
-      iso_639_1: null,
-      width: null,
-      height: null,
-      vote_average: null,
-      vote_count: null,
-      source: 'primary',
-    });
-    return { poster: primaryPoster, source: 'primary', postersCount: 0, languageNeutralCount: 0 };
-  }
-
   const images = asRecord(details?.images);
   const posters = (Array.isArray(images?.posters) ? images.posters : [])
     .map((item) => asRecord(item) as TmdbPoster | undefined)
@@ -431,18 +417,21 @@ async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: Ab
 
   let selected: TmdbPoster | undefined;
   let source: 'ja' | 'null' | 'primary' = 'primary';
-  if (japanese.length > 0) {
-    const highResolutionJapanese = japanese.filter((poster) =>
-      (poster.width ?? 0) >= 1000 && (poster.height ?? 0) >= 1500
-    );
-    selected = sortByPopularity(highResolutionJapanese.length ? highResolutionJapanese : japanese)[0];
-    source = 'ja';
-  } else if (languageNeutral.length > 0) {
+  if (languageNeutral.length > 0) {
     const highResolutionNeutral = languageNeutral.filter((poster) =>
       (poster.width ?? 0) >= 1000 && (poster.height ?? 0) >= 1500
     );
     selected = sortByPopularity(highResolutionNeutral.length ? highResolutionNeutral : languageNeutral)[0];
     source = 'null';
+  } else if (mediaType === 'movie' && primaryPoster) {
+    selected = primaryPoster;
+    source = 'primary';
+  } else if (japanese.length > 0) {
+    const highResolutionJapanese = japanese.filter((poster) =>
+      (poster.width ?? 0) >= 1000 && (poster.height ?? 0) >= 1500
+    );
+    selected = sortByPopularity(highResolutionJapanese.length ? highResolutionJapanese : japanese)[0];
+    source = 'ja';
   } else if (primaryPoster) {
     selected = primaryPoster;
     source = 'primary';
