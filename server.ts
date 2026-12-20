@@ -12,6 +12,7 @@ import {
   buildOAuthSuccessRedirectUrl,
 } from './lib/oauthRedirect.ts';
 import { fetchAioMeta } from './lib/aioMetadata.ts';
+import { fetchTmdbImages, findTmdbIdFromMal } from './lib/tmdbImages.ts';
 import {
   getProviderStatuses,
   isWebtorConfigured,
@@ -253,6 +254,51 @@ async function createServer() {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'AniList proxy failed';
       res.status(502).json({ errors: [{ message }] });
+    }
+  });
+
+
+  // TMDB images — first "No Language" poster preferred for detail heroes
+  app.get('/api/tmdb/images', async (req: Request, res: Response) => {
+    try {
+      const tvId = parsePositiveInt(req.query.tvId);
+      const movieId = parsePositiveInt(req.query.movieId);
+      const malId = parsePositiveInt(req.query.malId);
+      let resolvedTv = tvId;
+      let resolvedMovie = movieId;
+      if (!resolvedTv && !resolvedMovie && malId) {
+        const found = await findTmdbIdFromMal(malId);
+        if (found?.tvId) resolvedTv = found.tvId;
+        else if (found?.movieId) resolvedMovie = found.movieId;
+      }
+      if (!resolvedTv && !resolvedMovie) {
+        res.status(400).json({ ok: false, error: 'Provide tvId, movieId, or malId.' });
+        return;
+      }
+      const images = await fetchTmdbImages({ tvId: resolvedTv, movieId: resolvedMovie });
+      if (!images) {
+        res.status(502).json({
+          ok: false,
+          error: process.env.TMDB_READ_ACCESS_TOKEN?.trim()
+            ? 'TMDB images unavailable.'
+            : 'TMDB_READ_ACCESS_TOKEN is not configured on the server.',
+        });
+        return;
+      }
+      res.json({
+        ok: true,
+        tmdbId: images.id,
+        tvId: resolvedTv || null,
+        movieId: resolvedMovie || null,
+        preferredHeroUrl: images.preferredHeroUrl,
+        preferredPosterUrl: images.preferredPosterUrl,
+        preferredBackdropUrl: images.preferredBackdropUrl,
+        posterCount: images.posters.length,
+        backdropCount: images.backdrops.length,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'TMDB images failed';
+      res.status(502).json({ ok: false, error: message });
     }
   });
 

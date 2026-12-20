@@ -16,6 +16,7 @@ import {
 } from '../data/mockData';
 import { fetchAnimeById, fetchSequelChain } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
+import { fetchTmdbHeroImages } from '../api/tmdbImages';
 import {
   fetchAnikuraCatalog,
   isAnikuraArtworkUrl,
@@ -83,6 +84,7 @@ export function DetailPage() {
   const [anime, setAnime] = useState<AnimeEntry>(fallbackAnime);
   const [sequelChain, setSequelChain] = useState<AnimeEntry[]>([]);
   const [aioMeta, setAioMeta] = useState<AioMetaData | null>(null);
+  const [tmdbHeroUrl, setTmdbHeroUrl] = useState<string | null>(null);
   const [seasonAioMetaMap, setSeasonAioMetaMap] = useState<
     Record<string, AioMetaData | null>
   >({});
@@ -161,6 +163,7 @@ export function DetailPage() {
     animeRef.current = base;
     setSeasonAioMetaMap({});
     setAioMetaResolved(false);
+    setTmdbHeroUrl(null);
     setBackgroundFailed(false);
     setAioLogoFailed(false);
     setTvdbEpisodes(null);
@@ -657,8 +660,32 @@ export function DetailPage() {
     }
   };
 
-  const ambientImageUrl = activeSeasonMedia.heroImageUrl;
-  const mobileAmbientImageUrl = activeSeasonMedia.heroImageUrl;
+
+  // TMDB first "No Language" poster as preferred detail hero (e.g. Erased red key visual)
+  useEffect(() => {
+    if (!anime?.id) return;
+    const controller = new AbortController();
+    const tmdbId = anime.tmdbId;
+    const malId = anime.malId;
+    if (!tmdbId && !malId) return;
+
+    fetchTmdbHeroImages({
+      tmdbId,
+      malId,
+      mediaFormat: anime.mediaFormat || anime.rawFormat,
+      signal: controller.signal,
+    }).then((result) => {
+      if (controller.signal.aborted) return;
+      const url = result?.preferredHeroUrl?.trim();
+      if (url) setTmdbHeroUrl(url);
+    });
+
+    return () => controller.abort();
+  }, [anime?.id, anime?.tmdbId, anime?.malId, anime?.mediaFormat, anime?.rawFormat]);
+
+  const detailHeroUrl = tmdbHeroUrl || activeSeasonMedia.heroImageUrl;
+  const ambientImageUrl = detailHeroUrl;
+  const mobileAmbientImageUrl = detailHeroUrl;
   const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
@@ -736,7 +763,7 @@ export function DetailPage() {
           resolvedRating={activeSeasonMedia.rating}
           resolvedAverageScore={activeSeasonMedia.averageScore}
           resolvedWriterCredit={activeSeasonMedia.writer || activeSeasonMedia.director}
-          heroImageUrl={activeSeasonMedia.heroImageUrl}
+          heroImageUrl={detailHeroUrl}
           posterUrl={activeSeasonMedia.posterUrl}
           logoUrl={activeSeasonMedia.logoUrl}
           usingParentLogoFallback={activeSeasonMedia.usingParentLogoFallback}
