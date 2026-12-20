@@ -263,6 +263,7 @@ export function HomeHeroSection({
                     <HeroTitle
                       title={splitTitle.mainTitle}
                       logoUrl={effectiveHeroLogoUrl}
+                      mediaFormat={activeAnime.mediaFormat || activeAnime.rawFormat}
                       loading={!aioHeroResolved}
                       align="center"
                       maxHeightClassName="max-h-[92px] sm:max-h-[120px]"

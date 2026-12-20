@@ -111,6 +111,7 @@ function FeaturedGenreCard({ anime }: { anime: AnimeEntry }) {
             <HeroTitle
               title={displayTitle}
               logoUrl={!logoFailed ? logoUrl : null}
+              mediaFormat={anime.mediaFormat || anime.rawFormat}
               align="left"
               maxHeightClassName="max-h-[54px] sm:max-h-[64px]"
               textClassName="text-3xl sm:text-4xl"

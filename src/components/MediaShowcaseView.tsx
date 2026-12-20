@@ -443,6 +443,7 @@ export function MediaShowcaseView({
                       <HeroTitle
                         title={activeHeroDisplayTitle}
                         logoUrl={effectiveLogoUrl}
+                        mediaFormat={activeHero.mediaFormat || activeHero.rawFormat}
                         loading={!aioHeroResolved}
                         align="left"
                         maxHeightClassName="max-h-[82px] sm:max-h-[108px]"
