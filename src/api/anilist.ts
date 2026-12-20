@@ -1,5 +1,6 @@
 import type { AnimeEntry, ArtTheme, CastMember, EpisodeItem } from '../data/mockData';
 import { filterHeroBannerItems, stripHtmlTags } from '../utils/catalog';
+import { parseSeasonDescriptor } from '../utils/seasonNumber';
 import {
   computePersonInitials,
   deriveWorkSubtitle,
@@ -82,6 +83,7 @@ export interface AniListMedia {
       relationType?: string | null;
       node: {
         id: number;
+        idMal?: number | null;
         type?: string | null;
         format?: string | null;
         title?: {
@@ -156,6 +158,7 @@ const DETAIL_QUERY = `
           relationType
           node {
             id
+            idMal
             type
             format
             title { romaji english native }
@@ -343,8 +346,10 @@ export function mapAniListMediaToAnimeEntry(
     return rank(a.relationType) - rank(b.relationType);
   });
 
-  const relatedItems = sortedAnimeEdges.slice(0, 12).map((edge) => ({
+  const relatedItems = sortedAnimeEdges.map((edge) => ({
     id: String(edge.node!.id),
+    anilistId: edge.node!.id,
+    malId: edge.node!.idMal && edge.node!.idMal > 0 ? edge.node!.idMal : undefined,
     title:
       edge.node!.title?.english ||
       edge.node!.title?.romaji ||
@@ -448,56 +453,75 @@ export async function fetchAnimeById(
   return mapped;
 }
 
-const SEQUEL_FORMATS = new Set(['TV', 'TV_SHORT', 'ONA']);
-
 export async function fetchSequelChain(
   startAnime: AnimeEntry,
   signal?: AbortSignal,
-  maxHops: number = 4
+  maxHops: number = 8
 ): Promise<AnimeEntry[]> {
   const chain: AnimeEntry[] = [startAnime];
   const visited = new Set<string>([startAnime.id]);
-  let current: AnimeEntry = startAnime;
+  const queue: Array<{ anime: AnimeEntry; depth: number }> = [{ anime: startAnime, depth: 0 }];
 
-  for (let hop = 0; hop < maxHops; hop += 1) {
-    const nextSequelRel = (current.relatedItems ?? []).find(
-      (rel) =>
-        rel.relationType === 'SEQUEL' &&
-        !visited.has(rel.id) &&
-        (!rel.format || SEQUEL_FORMATS.has(rel.format.toUpperCase()))
-    );
-    if (!nextSequelRel) break;
-    visited.add(nextSequelRel.id);
+  while (queue.length) {
+    if (signal?.aborted) break;
+    const { anime: current, depth } = queue.shift()!;
+    if (depth >= maxHops) continue;
 
-    const sequelNumId = Number(nextSequelRel.id);
-    if (!Number.isInteger(sequelNumId) || sequelNumId <= 0) break;
-
-    try {
-      const nextAnime = await fetchAnimeById(sequelNumId, signal);
-      chain.push(nextAnime);
-      current = nextAnime;
-    } catch {
-      // Fallback gracefully with the relation node metadata already present
-      chain.push({
-        ...startAnime,
-        id: nextSequelRel.id,
-        title: nextSequelRel.title,
-        englishTitle: nextSequelRel.englishTitle ?? startAnime.englishTitle,
-        romajiTitle: nextSequelRel.romajiTitle ?? startAnime.romajiTitle,
-        nativeTitle: nextSequelRel.nativeTitle ?? startAnime.nativeTitle,
-        posterUrl: nextSequelRel.posterUrl ?? startAnime.posterUrl,
-        bannerImage: nextSequelRel.bannerImage ?? startAnime.bannerImage,
-        heroUrl:
-          nextSequelRel.bannerImage ||
-          nextSequelRel.posterUrl ||
-          startAnime.heroUrl,
-        releaseYear: nextSequelRel.releaseYear ?? startAnime.releaseYear,
-        totalEpisodes: nextSequelRel.totalEpisodes ?? startAnime.totalEpisodes,
-        episodeDurationMinutes:
-          nextSequelRel.episodeDurationMinutes ?? startAnime.episodeDurationMinutes,
-        relatedItems: [],
+    const sequelRelations = (current.relatedItems ?? [])
+      .filter((rel) => {
+        const descriptor = parseSeasonDescriptor(rel.title, depth + 2, rel.format);
+        const isSpecialEntry = descriptor.isSpecials || ['SPECIAL', 'OVA', 'OAD'].includes((rel.format || '').toUpperCase());
+        return !visited.has(rel.id) && (rel.relationType === 'SEQUEL' || isSpecialEntry);
+      })
+      .sort((a, b) => {
+        const aDescriptor = parseSeasonDescriptor(a.title, depth + 2, a.format);
+        const bDescriptor = parseSeasonDescriptor(b.title, depth + 2, b.format);
+        const aSeason = aDescriptor.isSpecials ? Number.MAX_SAFE_INTEGER : aDescriptor.seasonNumber;
+        const bSeason = bDescriptor.isSpecials ? Number.MAX_SAFE_INTEGER : bDescriptor.seasonNumber;
+        return aSeason - bSeason;
       });
-      break;
+
+    for (const relation of sequelRelations) {
+      if (visited.has(relation.id)) continue;
+      const id = Number(relation.anilistId ?? relation.id);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      visited.add(relation.id);
+
+      let entry: AnimeEntry;
+      try {
+        entry = await fetchAnimeById(id, signal);
+      } catch {
+        entry = {
+          ...current,
+          id: String(id),
+          title: relation.title,
+          englishTitle: relation.englishTitle,
+          romajiTitle: relation.romajiTitle,
+          nativeTitle: relation.nativeTitle,
+          posterUrl: relation.posterUrl ?? '',
+          anilistPoster: relation.posterUrl ?? undefined,
+          anikuraPoster: undefined,
+          anikuraBanner: undefined,
+          artworkVariants: undefined,
+          bannerImage: relation.bannerImage ?? '',
+          heroUrl: relation.bannerImage || '',
+          logoUrl: undefined,
+          tmdbId: undefined,
+          kitsuId: undefined,
+          anikuraId: undefined,
+          mediaFormat: relation.format === 'MOVIE' ? 'MOVIE' : 'TV',
+          rawFormat: relation.format ?? current.rawFormat,
+          releaseYear: relation.releaseYear ?? '',
+          relatedItems: [],
+        };
+      }
+      entry.id = String(id);
+      entry.anilistId = id;
+      entry.malId = relation.malId ?? entry.malId;
+      entry.rawFormat = relation.format ?? entry.rawFormat;
+      entry.isSpecials = parseSeasonDescriptor(relation.title, depth + 2, relation.format).isSpecials;
+      chain.push(entry);
+      queue.push({ anime: entry, depth: depth + 1 });
     }
   }
 
@@ -551,6 +575,7 @@ const LIST_QUERY = `
             relationType
             node {
               id
+              idMal
               type
               format
               title { romaji english native }

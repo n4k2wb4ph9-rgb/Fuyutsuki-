@@ -11,6 +11,7 @@ type ResolveInput = {
   nativeTitle?: string;
   year?: number;
   format?: string;
+  seasonNumber?: number;
 };
 
 type TmdbPoster = {
@@ -38,6 +39,8 @@ type TmdbHeroSuccess = {
   height: number | null;
   iso_639_1: string | null;
   cached: boolean;
+  seasonNumber?: number;
+  resolvedSeasonNumber?: number;
 };
 
 export type TmdbHeroResponse = TmdbHeroSuccess | {
@@ -481,6 +484,75 @@ async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: Ab
   return { poster: selected, logo, source, postersCount: posters.length, languageNeutralCount: languageNeutral.length };
 }
 
+async function fetchSeasonArtwork(
+  tmdbId: number,
+  requestedSeason: number,
+  title: string | undefined,
+  signal?: AbortSignal,
+): Promise<{ actualSeason: number; poster?: TmdbPoster; hero?: TmdbPoster; logo?: TmdbPoster } | null> {
+  const show = await tmdbRequest(requestUrl(`/tv/${tmdbId}`, { language: 'en-US' }), signal);
+  if (show.status < 200 || show.status >= 300) return null;
+  const seasons = asRecord(show.json)?.seasons;
+  const list = (Array.isArray(seasons) ? seasons : [])
+    .map(asRecord)
+    .filter((item): item is Record<string, unknown> => Boolean(item));
+  const normalize = (value: unknown) => typeof value === 'string'
+    ? value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+    : '';
+  // Prefer title matches before the numeric index so AniList/TMDB numbering
+  // disagreements (especially named finales and Specials) can resolve correctly.
+  let season: Record<string, unknown> | undefined;
+  if (title) {
+    const key = normalize(title);
+    season = list.find((item) => {
+      const name = normalize(item.name);
+      if (!name || !(name === key || name.includes(key) || key.includes(name))) return false;
+      const titleSuffix = key.startsWith(name) ? key.slice(name.length).trim() : '';
+      // Do not mistake the show-level title in a sequel title for that season's name.
+      if (titleSuffix && /\b(?:season|special|ova|oad)\b/.test(titleSuffix)) return false;
+      return true;
+    });
+  }
+  season ||= list.find((item) => Number(item.season_number) === requestedSeason);
+  if (!season) {
+    console.warn('[TMDB] requested season unavailable:', { tmdbId, requestedSeason, seasons: list.map((s) => ({ season_number: s.season_number, name: s.name })) });
+    return null;
+  }
+  const actualSeason = Number(season.season_number);
+  const result = await tmdbRequest(requestUrl(`/tv/${tmdbId}/season/${actualSeason}`, {
+    language: 'en-US', append_to_response: 'images', include_image_language: 'ja,en,null',
+  }), signal);
+  if (result.status < 200 || result.status >= 300) return null;
+  const details = asRecord(result.json);
+  const images = asRecord(details?.images);
+  const posters = (Array.isArray(images?.posters) ? images.posters : [])
+    .map((item) => asRecord(item) as TmdbPoster | undefined)
+    .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
+  const stills = (Array.isArray(images?.stills) ? images.stills : [])
+    .map((item) => asRecord(item) as TmdbPoster | undefined)
+    .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
+  const seasonPosterPath = posterPath(details?.poster_path);
+  const poster = (seasonPosterPath && posters.find((item) => item.file_path === seasonPosterPath)) ||
+    sortByResolution(posters)[0] ||
+    (seasonPosterPath ? { file_path: seasonPosterPath } : undefined);
+  const hero = sortByResolution(stills.filter((still) =>
+    (still.width ?? 0) / Math.max(still.height ?? 1, 1) >= 1.3
+  ))[0] || poster;
+  const logo = selectTitleLogo(images?.logos);
+  console.info('[TMDB] season artwork:', {
+    tmdbId, requestedSeason, actualSeason, title: season.name,
+    imageCounts: {
+      posters: posters.length,
+      stills: stills.length,
+      logos: Array.isArray(images?.logos) ? images.logos.length : 0,
+    },
+    poster: poster?.file_path ?? null,
+    hero: hero?.file_path ?? null,
+    logo: logo?.file_path ?? null,
+  });
+  return { actualSeason, poster, hero, logo };
+}
+
 export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal): Promise<TmdbHeroResponse> {
   const title = input.title?.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200) || undefined;
   const nativeTitle = input.nativeTitle?.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200) || undefined;
@@ -495,11 +567,12 @@ export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal)
     nativeTitle: nativeTitle ?? null,
     year: input.year ?? null,
     format: format ?? null,
+    seasonNumber: input.seasonNumber ?? null,
   });
 
   const { token, apiKey } = credentials();
   const authMode = token ? 'bearer' : apiKey ? 'api_key' : 'none';
-  const cacheKey = [input.tmdbId, input.mediaType, input.kitsuId, input.malId, input.anilistId, input.anikuraId, cleanTitle(title), cleanTitle(nativeTitle), input.year, format, authMode].join('|');
+  const cacheKey = [input.tmdbId, input.mediaType, input.kitsuId, input.malId, input.anilistId, input.anikuraId, cleanTitle(title), cleanTitle(nativeTitle), input.year, format, input.seasonNumber, authMode].join('|');
   const cached = cache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return { ...cached.value, cached: true } as TmdbHeroResponse;
 
@@ -569,6 +642,33 @@ export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal)
       source,
     });
     const types: TmdbMediaType[] = mediaType ? [mediaType] : ['tv', 'movie'];
+    if (Number.isInteger(input.seasonNumber) && input.seasonNumber! >= 0 && types.includes('tv')) {
+      const season = await fetchSeasonArtwork(tmdbId, input.seasonNumber!, resolvedTargetTitle || title, signal);
+      if (!season) {
+        const failure: TmdbHeroResponse = { ok: false, reason: 'no_poster' };
+        cacheResult(cacheKey, failure, FAILURE_TTL_MS);
+        return failure;
+      }
+      const posterUrl = season.poster?.file_path ? `${IMAGE_BASE}${season.poster.file_path}` : undefined;
+      const heroUrl = season.hero?.file_path ? `${IMAGE_BASE}${season.hero.file_path}` : posterUrl;
+      const logoUrl = season.logo?.file_path ? `${IMAGE_BASE}${season.logo.file_path}` : undefined;
+      console.info('[TMDB] season status/art:', { tmdbId, requestedSeason: input.seasonNumber, resolvedSeason: season.actualSeason, posterUrl: posterUrl ?? null, heroUrl: heroUrl ?? null, logoUrl: logoUrl ?? null });
+      if (!posterUrl && !logoUrl) {
+        const failure: TmdbHeroResponse = { ok: false, reason: 'no_poster' };
+        cacheResult(cacheKey, failure, FAILURE_TTL_MS);
+        return failure;
+      }
+      const success: TmdbHeroSuccess = {
+        ok: true, source: 'tmdb', tmdbId, mediaType: 'tv', heroUrl,
+        posterUrl, posterPath: season.poster?.file_path, logoUrl, logoPath: season.logo?.file_path,
+        logoWidth: season.logo?.width ?? null, logoHeight: season.logo?.height ?? null,
+        width: season.hero?.width ?? season.poster?.width ?? null, height: season.hero?.height ?? season.poster?.height ?? null,
+        iso_639_1: season.poster?.iso_639_1 ?? null, cached: false,
+        seasonNumber: input.seasonNumber, resolvedSeasonNumber: season.actualSeason,
+      };
+      cacheResult(cacheKey, success, SUCCESS_TTL_MS);
+      return success;
+    }
     for (const type of types) {
       const result = await fetchPoster(tmdbId, type, signal);
       if (!result) continue;

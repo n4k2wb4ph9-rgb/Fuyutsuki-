@@ -330,3 +330,54 @@ test('failures are cached for 5 minutes and missing credentials report unconfigu
     error: 'TMDB is not configured on the server.',
   });
 });
+
+test('uses the matched TMDB season image, resolves AniList/TMDB numbering mismatches, and caches by season', async () => {
+  configureToken();
+  const requested: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    requested.push(url.pathname);
+    if (url.pathname === '/3/tv/99001') {
+      return new Response(JSON.stringify({ seasons: [
+        { season_number: 0, name: 'Specials' },
+        { season_number: 5, name: 'My Hero Academia Season 6' },
+        { season_number: 8, name: 'Season 8' },
+      ] }), { status: 200 });
+    }
+    if (url.pathname === '/3/tv/99001/season/0') {
+      return new Response(JSON.stringify({ poster_path: '/mha-special-tmdb.jpg', images: { posters: [] } }), { status: 200 });
+    }
+    if (url.pathname === '/3/tv/99001/season/5') {
+      return new Response(JSON.stringify({ poster_path: '/mha-s6-tmdb.jpg', images: { posters: [], stills: [
+        { file_path: '/mha-s6-backdrop.jpg', width: 1920, height: 1080 },
+      ] } }), { status: 200 });
+    }
+    if (url.pathname === '/3/tv/99001/season/8') {
+      return new Response(JSON.stringify({ poster_path: '/mha-s8-tmdb.jpg', images: { posters: [] } }), { status: 200 });
+    }
+    return new Response(JSON.stringify({}), { status: 404 });
+  }) as typeof fetch;
+
+  const s6 = await resolveTmdbHero({
+    tmdbId: 99001, mediaType: 'tv', seasonNumber: 6, title: 'My Hero Academia Season 6',
+  });
+  const s8 = await resolveTmdbHero({
+    tmdbId: 99001, mediaType: 'tv', seasonNumber: 8, title: 'My Hero Academia Season 8',
+  });
+  const specials = await resolveTmdbHero({
+    tmdbId: 99001, mediaType: 'tv', seasonNumber: 0, title: 'My Hero Academia Specials',
+  });
+  assert.equal(s6.ok, true);
+  assert.equal(s6.resolvedSeasonNumber, 5);
+  assert.equal(s6.posterPath, '/mha-s6-tmdb.jpg');
+  assert.equal(s6.heroUrl, 'https://image.tmdb.org/t/p/original/mha-s6-backdrop.jpg');
+  assert.equal(s8.ok, true);
+  assert.equal(s8.resolvedSeasonNumber, 8);
+  assert.equal(s8.posterPath, '/mha-s8-tmdb.jpg');
+  assert.equal(specials.ok, true);
+  assert.equal(specials.resolvedSeasonNumber, 0);
+  assert.equal(specials.posterPath, '/mha-special-tmdb.jpg');
+  assert.deepEqual(requested.filter((path) => path.includes('/season/')), [
+    '/3/tv/99001/season/5', '/3/tv/99001/season/8', '/3/tv/99001/season/0',
+  ]);
+});

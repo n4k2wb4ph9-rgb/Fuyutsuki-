@@ -23,6 +23,11 @@ export interface SeasonData {
   label: string;
   episodes: EpisodeItem[];
   animeId?: string;
+  anilistId?: number;
+  malId?: number;
+  tmdbId?: number;
+  format?: string;
+  isSpecials?: boolean;
   title?: string;
   synopsis?: string;
   posterUrl?: string;
@@ -51,6 +56,9 @@ export interface TrailerItem {
 
 export interface RelatedAnimePreview {
   id: string;
+  anilistId?: number;
+  malId?: number;
+  tmdbId?: number;
   title: string;
   englishTitle?: string;
   romajiTitle?: string;
@@ -107,6 +115,7 @@ export interface AnimeEntry {
   logoUrl?: string;
   mediaFormat?: 'TV' | 'MOVIE';
   rawFormat?: string;
+  isSpecials?: boolean;
   averageScore?: number;
   director?: string;
   writer?: string;

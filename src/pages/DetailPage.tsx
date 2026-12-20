@@ -84,6 +84,7 @@ export function DetailPage() {
   const [sequelChain, setSequelChain] = useState<AnimeEntry[]>([]);
   const [aioMeta, setAioMeta] = useState<AioMetaData | null>(null);
   const [tmdbHeroUrl, setTmdbHeroUrl] = useState<string | null>(null);
+  const [tmdbArtworkKey, setTmdbArtworkKey] = useState('');
   const [tmdbTitleLogoUrl, setTmdbTitleLogoUrl] = useState<string | null>(null);
   const [tmdbTitleLogoFailed, setTmdbTitleLogoFailed] = useState(false);
   const [seasonAioMetaMap, setSeasonAioMetaMap] = useState<
@@ -101,8 +102,9 @@ export function DetailPage() {
   const anikuraMetaRef = useRef<AnikuraMetadata | null>(null);
 
   const [selectedSeasonNum, setSelectedSeasonNum] = useState<number>(() => {
-    const fromUrl = Number(searchParams.get('season'));
-    return Number.isInteger(fromUrl) && fromUrl > 0 ? fromUrl : (fallbackAnime.seasons ?? [])[0]?.seasonNumber ?? 1;
+    const rawSeason = searchParams.get('season');
+    const fromUrl = rawSeason === null ? Number.NaN : Number(rawSeason);
+    return Number.isInteger(fromUrl) && fromUrl >= 0 ? fromUrl : (fallbackAnime.seasons ?? [])[0]?.seasonNumber ?? 1;
   });
   const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
   const [openEpisodeMenu, setOpenEpisodeMenu] = useState<number | null>(null);
@@ -170,8 +172,9 @@ export function DetailPage() {
     setAioLogoFailed(false);
     setTvdbEpisodes(null);
     setStickyHeaderVisible(false);
-    const urlSeason = Number(new URLSearchParams(window.location.search).get('season'));
-    setSelectedSeasonNum(Number.isInteger(urlSeason) && urlSeason > 0 ? urlSeason : (base.seasons ?? [])[0]?.seasonNumber ?? 1);
+    const rawUrlSeason = new URLSearchParams(window.location.search).get('season');
+    const urlSeason = rawUrlSeason === null ? Number.NaN : Number(rawUrlSeason);
+    setSelectedSeasonNum(Number.isInteger(urlSeason) && urlSeason >= 0 ? urlSeason : (base.seasons ?? [])[0]?.seasonNumber ?? 1);
     setSeasonMenuOpen(false);
     setOpenEpisodeMenu(null);
     setOpenTrailerMenu(null);
@@ -214,8 +217,9 @@ export function DetailPage() {
             : season
         );
         if (mappedSeasons.length > 0) {
-          const requestedSeason = Number(new URLSearchParams(window.location.search).get('season'));
-          setSelectedSeasonNum(mappedSeasons.some((season) => season.seasonNumber === requestedSeason) ? requestedSeason : mappedSeasons[0].seasonNumber);
+          const rawRequestedSeason = new URLSearchParams(window.location.search).get('season');
+          const requestedSeason = rawRequestedSeason === null ? Number.NaN : Number(rawRequestedSeason);
+          setSelectedSeasonNum(Number.isInteger(requestedSeason) && mappedSeasons.some((season) => season.seasonNumber === requestedSeason) ? requestedSeason : mappedSeasons[0].seasonNumber);
         }
         const aioEnriched: AnimeEntry = {
           ...current,
@@ -489,14 +493,31 @@ export function DetailPage() {
   const activeSeasonAnime =
     sequelChain.find((entry) => entry.id === activeSeasonMedia.effectiveAnimeId) || anime;
   const displayTitle = getAnimeDisplayTitle(
-    { ...activeSeasonAnime, title: activeSeasonMedia.title },
+    {
+      ...activeSeasonAnime,
+      title: activeSeasonMedia.title,
+      ...(currentSeason?.isSpecials ? {
+        englishTitle: activeSeasonMedia.title,
+        romajiTitle: activeSeasonMedia.title,
+        nativeTitle: activeSeasonMedia.title,
+      } : {}),
+    },
     settings.titleLanguage
   );
   const getSeasonDisplayTitle = (season: (typeof availableSeasons)[number]) => {
     const seasonAnime =
       sequelChain.find((entry) => entry.id === (season.animeId || season.id)) || anime;
+    const seasonTitle = season.title || seasonAnime.title;
     return getAnimeDisplayTitle(
-      { ...seasonAnime, title: season.title || seasonAnime.title },
+      {
+        ...seasonAnime,
+        title: seasonTitle,
+        ...(season.isSpecials ? {
+          englishTitle: seasonTitle,
+          romajiTitle: seasonTitle,
+          nativeTitle: seasonTitle,
+        } : {}),
+      },
       settings.titleLanguage
     );
   };
@@ -706,11 +727,22 @@ export function DetailPage() {
     const controller = new AbortController();
     setTmdbHeroUrl(null);
     setTmdbTitleLogoUrl(null);
+    setTmdbArtworkKey('');
     setTmdbTitleLogoFailed(false);
     const activeAniListId = Number(activeSeasonAnime.id);
+    const requestArtworkKey = `${activeSeasonAnime.id}:${currentSeason?.seasonNumber ?? 1}`;
     const activeIsBase = activeSeasonAnime.id === anime.id;
+    const artworkRequest = {
+      tmdbId: activeSeasonAnime.tmdbId || anime.tmdbId,
+      anilistId: activeSeasonAnime.anilistId || (Number.isSafeInteger(activeAniListId) ? activeAniListId : undefined),
+      malId: activeSeasonAnime.malId || (activeIsBase ? anime.malId : undefined),
+      title: activeSeasonAnime.title || currentSeason?.title,
+      format: activeSeasonAnime.mediaFormat || activeSeasonAnime.rawFormat || (activeIsBase ? anime.mediaFormat || anime.rawFormat : undefined),
+      seasonNumber: currentSeason?.seasonNumber ?? 1,
+    };
+    console.info('[Anime season] artwork request:', artworkRequest);
     fetchTmdbHero({
-      tmdbId: activeSeasonAnime.tmdbId || (activeIsBase ? anime.tmdbId : undefined),
+      tmdbId: artworkRequest.tmdbId,
       kitsuId: activeSeasonAnime.kitsuId || (activeIsBase ? anime.kitsuId : undefined),
       malId: activeSeasonAnime.malId || (activeIsBase ? anime.malId : undefined),
       anilistId: activeSeasonAnime.anilistId || (activeIsBase ? anime.anilistId : undefined) ||
@@ -720,28 +752,47 @@ export function DetailPage() {
       title: activeSeasonAnime.title || (activeIsBase ? anime.title : currentSeason?.title),
       nativeTitle: activeSeasonAnime.nativeTitle || (activeIsBase ? anime.nativeTitle : undefined),
       year: activeSeasonAnime.releaseYear || (activeIsBase ? anime.releaseYear : undefined),
+      seasonNumber: currentSeason?.seasonNumber ?? 1,
       signal: controller.signal,
     }).then((result) => {
       if (controller.signal.aborted) return;
-      if (result?.ok && result.heroUrl) setTmdbHeroUrl(result.heroUrl);
-      else setTmdbHeroUrl(null);
-      setTmdbTitleLogoUrl(result?.ok ? result.logoUrl || null : null);
+      console.info('[Anime season] TMDB artwork result:', {
+        ...artworkRequest,
+        ok: result?.ok ?? false,
+        reason: result?.reason ?? null,
+        tmdbId: result?.tmdbId ?? artworkRequest.tmdbId ?? null,
+        resolvedSeasonNumber: result?.resolvedSeasonNumber ?? null,
+        posterPath: result?.posterPath ?? null,
+        logoPath: result?.logoPath ?? null,
+        heroUrl: result?.heroUrl ?? null,
+        logoUrl: result?.logoUrl ?? null,
+      });
+      if (result?.ok && (result.heroUrl || result.logoUrl)) {
+        setTmdbHeroUrl(result.heroUrl || null);
+        setTmdbTitleLogoUrl(result.logoUrl || null);
+        setTmdbArtworkKey(requestArtworkKey);
+      } else {
+        setTmdbHeroUrl(null);
+        setTmdbTitleLogoUrl(null);
+      }
     });
     return () => controller.abort();
   }, [
     anime?.id, anime?.tmdbId, anime?.malId, anime?.anilistId, anime?.kitsuId,
     anime?.anikuraId, anime?.mediaFormat, anime?.rawFormat, anime?.title,
-    anime?.releaseYear, activeSeasonAnime.id, activeSeasonAnime.tmdbId,
+    anime?.releaseYear, activeSeasonAnime.id, currentSeason?.seasonNumber, activeSeasonAnime.tmdbId,
     activeSeasonAnime.malId, activeSeasonAnime.anilistId, activeSeasonAnime.kitsuId,
     activeSeasonAnime.anikuraId, activeSeasonAnime.mediaFormat,
     activeSeasonAnime.rawFormat, activeSeasonAnime.title, activeSeasonAnime.nativeTitle,
     activeSeasonAnime.releaseYear, anime?.nativeTitle,
   ]);
 
+  const detailArtworkKey = `${activeSeasonMedia.effectiveAnimeId}:${activeSeasonNumber}`;
+  const currentTmdbArtwork = tmdbArtworkKey === detailArtworkKey;
   const detailHeroUrl =
-    tmdbHeroUrl || activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl || undefined;
+    (currentTmdbArtwork ? tmdbHeroUrl : null) || activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl || undefined;
   const detailTitleLogoUrl =
-    (!tmdbTitleLogoFailed && tmdbTitleLogoUrl) || activeSeasonMedia.logoUrl;
+    (!tmdbTitleLogoFailed && currentTmdbArtwork ? tmdbTitleLogoUrl : null) || activeSeasonMedia.logoUrl;
   const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
@@ -763,6 +814,7 @@ export function DetailPage() {
       {/* 1. Apple TV iOS 26 In-Depth Atmospheric Hero */}
       <div ref={heroContainerRef} className="relative z-10">
         <DetailHeroSection
+          key={`${detailArtworkKey}:${detailHeroUrl || 'no-hero'}:${detailTitleLogoUrl || 'text-title'}`}
           anime={anime}
           resolvedId={activeSeasonMedia.effectiveAnimeId}
           resolvedTitle={displayTitle}
