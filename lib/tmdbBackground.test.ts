@@ -27,7 +27,7 @@ function configureToken() {
   delete process.env.TMDB_API_KEY;
 }
 
-test('ERASED selects the highest-rated maximum-width language-neutral poster with original URL', async () => {
+test('ERASED falls back to the most popular language-neutral poster and requests Japanese images too', async () => {
   configureToken();
   let requestUrl = '';
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -51,19 +51,52 @@ test('ERASED selects the highest-rated maximum-width language-neutral poster wit
   assert.match(requestUrl, /\/tv\/65249\?/);
   const query = new URL(requestUrl).searchParams;
   assert.equal(query.get('append_to_response'), 'images');
-  assert.equal(query.get('include_image_language'), 'en,null');
-  assert.equal(result.posterPath, '/neutral-2000-winner.jpg');
-  assert.equal(result.heroUrl, 'https://image.tmdb.org/t/p/original/neutral-2000-winner.jpg');
-  assert.equal(result.width, 2000);
-  assert.equal(result.height, 3000);
+  assert.equal(query.get('include_image_language'), 'ja,en,null');
+  assert.equal(result.posterPath, '/neutral-1500.jpg');
+  assert.equal(result.heroUrl, 'https://image.tmdb.org/t/p/original/neutral-1500.jpg');
+  assert.equal(result.width, 1500);
+  assert.equal(result.height, 2250);
   assert.equal(result.iso_639_1, null);
 });
 
-test('when no high-resolution neutral poster exists, choose the highest-resolution poster then top-level poster_path', async () => {
+test('Japanese posters outrank more popular textless posters and are ranked by vote_count times vote_average', async () => {
+  configureToken();
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    images: { posters: [
+      { file_path: '/neutral-popular.jpg', iso_639_1: null, width: 3000, height: 4500, vote_average: 10, vote_count: 1000 },
+      { file_path: '/japanese-lower-score.jpg', iso_639_1: 'ja', width: 2000, height: 3000, vote_average: 10, vote_count: 20 },
+      { file_path: '/japanese-popular.jpg', iso_639_1: 'ja', width: 1500, height: 2250, vote_average: 9, vote_count: 100 },
+    ] },
+  }), { status: 200 })) as typeof fetch;
+
+  const result = await resolveTmdbHero({ tmdbId: 8765, mediaType: 'tv' });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.posterPath, '/japanese-popular.jpg');
+    assert.equal(result.iso_639_1, 'ja');
+  }
+});
+
+test('movie anime uses the top-level primary poster before scanning Japanese or textless images', async () => {
+  configureToken();
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    poster_path: '/primary-original.jpg',
+    images: { posters: [
+      { file_path: '/japanese-alt.jpg', iso_639_1: 'ja', width: 3000, height: 4500, vote_average: 10, vote_count: 1000 },
+      { file_path: '/textless-alt.jpg', iso_639_1: null, width: 3000, height: 4500, vote_average: 10, vote_count: 2000 },
+    ] },
+  }), { status: 200 })) as typeof fetch;
+
+  const result = await resolveTmdbHero({ tmdbId: 20001, mediaType: 'movie' });
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.posterPath, '/primary-original.jpg');
+});
+
+test('falls back to the highest-resolution poster when no preferred language or primary poster exists', async () => {
   configureToken();
   const responses = [
     { images: { posters: [
-      { file_path: '/neutral-small.jpg', iso_639_1: null, width: 900, height: 1350 },
+      { file_path: '/english-smaller.jpg', iso_639_1: 'en', width: 900, height: 1350 },
       { file_path: '/english-largest.jpg', iso_639_1: 'en', width: 1800, height: 2700, vote_average: 8 },
     ] } },
     { poster_path: '/top-level-poster.jpg', images: { posters: [] } },
@@ -106,7 +139,82 @@ test('an empty TMDB search returns no_tmdb_id', async () => {
 
   const result = await resolveTmdbHero({ title: 'No Such Anime', year: 2001, format: 'TV' });
   assert.deepEqual(result, { ok: false, reason: 'no_tmdb_id' });
-  assert.equal(requestCount, 1);
+  assert.equal(requestCount, 2);
+});
+
+test('A Silent Voice search favors the matching Japanese movie and selects its Japanese key visual', async () => {
+  configureToken();
+  const requested: URL[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    requested.push(url);
+    if (url.pathname === '/3/search/movie' && url.searchParams.get('query') === 'A Silent Voice') {
+      return new Response(JSON.stringify({ results: [
+        { id: 111, title: 'A Silent Voice', original_language: 'en', release_date: '2014-01-01' },
+      ] }), { status: 200 });
+    }
+    if (url.pathname === '/3/search/movie' && url.searchParams.get('query') === '聲の形') {
+      return new Response(JSON.stringify({ results: [
+        { id: 112, title: 'Koe no Katachi', original_title: '聲の形', original_language: 'ja', release_date: '2013-09-17' },
+        { id: 262195, title: 'A Silent Voice: The Movie', original_title: '聲の形', original_language: 'ja', release_date: '2016-09-17' },
+      ] }), { status: 200 });
+    }
+    if (url.pathname === '/3/movie/262195') {
+      return new Response(JSON.stringify({ images: { posters: [
+        { file_path: '/textless-gray-hands.jpg', iso_639_1: null, width: 3000, height: 4500, vote_average: 9.8, vote_count: 500 },
+        { file_path: '/japanese-theatrical-key-visual.jpg', iso_639_1: 'ja', width: 2000, height: 3000, vote_average: 9.1, vote_count: 300 },
+      ] } }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ results: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  const result = await resolveTmdbHero({
+    title: 'A Silent Voice',
+    nativeTitle: '聲の形',
+    year: 2016,
+    format: 'MOVIE',
+  });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.tmdbId, 262195);
+    assert.equal(result.mediaType, 'movie');
+    assert.equal(result.posterPath, '/japanese-theatrical-key-visual.jpg');
+    assert.equal(result.iso_639_1, 'ja');
+  }
+  assert.deepEqual(requested.slice(0, 4).map((url) => [url.pathname, url.searchParams.get('query')]), [
+    ['/3/search/movie', 'A Silent Voice'],
+    ['/3/search/tv', 'A Silent Voice'],
+    ['/3/search/movie', '聲の形'],
+    ['/3/search/tv', '聲の形'],
+  ]);
+});
+
+test('subtitle-stripped title is the final TMDB search fallback', async () => {
+  configureToken();
+  const queries: Array<[string, string | null]> = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.pathname.startsWith('/3/search/')) {
+      queries.push([url.pathname, url.searchParams.get('query')]);
+      if (url.pathname === '/3/search/movie' && url.searchParams.get('query') === 'A Silent Voice') {
+        return new Response(JSON.stringify({ results: [
+          { id: 262195, title: 'A Silent Voice: The Movie', original_language: 'ja', release_date: '2016-09-17' },
+        ] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ poster_path: '/primary.jpg' }), { status: 200 });
+  }) as typeof fetch;
+
+  const result = await resolveTmdbHero({ title: 'A Silent Voice: The Movie', year: 2016, format: 'MOVIE' });
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.tmdbId, 262195);
+  assert.deepEqual(queries.slice(0, 6), [
+    ['/3/search/movie', 'A Silent Voice: The Movie'],
+    ['/3/search/tv', 'A Silent Voice: The Movie'],
+    ['/3/search/movie', 'A Silent Voice'],
+    ['/3/search/tv', 'A Silent Voice'],
+  ]);
 });
 
 test('successful posters are cached for 24 hours', async () => {
@@ -149,10 +257,10 @@ test('failures are cached for 5 minutes and missing credentials report unconfigu
   const cachedFailure = await resolveTmdbHero(missing);
   assert.equal(cachedFailure.ok, false);
   assert.equal(cachedFailure.cached, true);
-  assert.equal(requestCount, 1);
+  assert.equal(requestCount, 2);
   now += 2 * 60_000;
   await resolveTmdbHero(missing);
-  assert.equal(requestCount, 2);
+  assert.equal(requestCount, 4);
 
   delete process.env.TMDB_ACCESS_TOKEN;
   delete process.env.TMDB_READ_ACCESS_TOKEN;

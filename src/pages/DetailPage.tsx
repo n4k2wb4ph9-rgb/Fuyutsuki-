@@ -668,6 +668,7 @@ export function DetailPage() {
       anikuraId: activeSeasonAnime.anikuraId || anime.anikuraId,
       mediaFormat: activeSeasonAnime.mediaFormat || activeSeasonAnime.rawFormat || anime.mediaFormat || anime.rawFormat,
       title: activeSeasonAnime.title || anime.title,
+      nativeTitle: activeSeasonAnime.nativeTitle || anime.nativeTitle,
       year: activeSeasonAnime.releaseYear || anime.releaseYear,
       signal: controller.signal,
     }).then((result) => {
@@ -682,7 +683,8 @@ export function DetailPage() {
     anime?.releaseYear, activeSeasonAnime.id, activeSeasonAnime.tmdbId,
     activeSeasonAnime.malId, activeSeasonAnime.anilistId, activeSeasonAnime.kitsuId,
     activeSeasonAnime.anikuraId, activeSeasonAnime.mediaFormat,
-    activeSeasonAnime.rawFormat, activeSeasonAnime.title, activeSeasonAnime.releaseYear,
+    activeSeasonAnime.rawFormat, activeSeasonAnime.title, activeSeasonAnime.nativeTitle,
+    activeSeasonAnime.releaseYear, anime?.nativeTitle,
   ]);
 
   const detailHeroUrl = tmdbHeroUrl || undefined;
