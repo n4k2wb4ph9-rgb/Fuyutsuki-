@@ -458,7 +458,9 @@ export async function resolveTmdbBackground(input: ResolveInput, signal?: AbortS
       }
       const searched = await searchTmdb(searchInput, signal);
       targetId = searched.tmdbId;
-      mediaType = mediaType || searched.mediaType;
+      // The search result carries TMDB's authoritative namespace. Let it correct
+      // stale/incorrect catalog format hints (e.g. a film marked TV in our source).
+      mediaType = searched.mediaType || mediaType;
     }
     if (!targetId) {
       console.info('[TMDB] resolved target:', { tmdbId: null, mediaType: null });

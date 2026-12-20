@@ -96,6 +96,44 @@ test('uses AniList title metadata to search TMDB when a legacy request only has 
   assert.ok(urls.some((url) => url.includes('/search/multi?')));
 });
 
+test('uses TMDB search media type when app format incorrectly labels a movie as TV', async () => {
+  process.env.TMDB_ACCESS_TOKEN = 'unit-test-secret';
+  delete process.env.TMDB_READ_ACCESS_TOKEN;
+  delete process.env.TMDB_API_KEY;
+  const requested: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    requested.push(url);
+    if (url.includes('/search/multi?')) {
+      return new Response(JSON.stringify({ results: [{
+        id: 372058,
+        media_type: 'movie',
+        title: 'Your Name.',
+        release_date: '2016-08-26',
+        genre_ids: [16, 18],
+      }] }), { status: 200 });
+    }
+    assert.match(url, /\/movie\/372058\?/);
+    return new Response(JSON.stringify({
+      id: 372058,
+      backdrop_path: '/your-name-backdrop.jpg',
+      images: { backdrops: [] },
+    }), { status: 200 });
+  }) as typeof fetch;
+
+  const result = await resolveTmdbBackground({
+    title: 'Your Name.',
+    year: 2016,
+    format: 'TV',
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.tmdbId, 372058);
+  assert.equal(result.mediaType, 'movie');
+  assert.equal(result.backdropUrl, 'https://image.tmdb.org/t/p/original/your-name-backdrop.jpg');
+  assert.ok(requested.some((url) => url.includes('/movie/372058?')));
+});
+
 test('returns a structured configuration failure without contacting upstream services', async () => {
   delete process.env.TMDB_ACCESS_TOKEN;
   delete process.env.TMDB_READ_ACCESS_TOKEN;
