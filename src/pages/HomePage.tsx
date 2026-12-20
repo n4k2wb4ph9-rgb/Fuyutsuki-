@@ -26,7 +26,7 @@ import {
   type AnikuraMetadata,
 } from '../services/anikuraCatalog';
 
-const homeTmdbHeroCache = new Map<string, string | null>();
+const homeTmdbHeroCache = new Map<string, { backdropUrl: string | null; logoUrl: string | null }>();
 
 const HOME_GENRES = ['Comedy', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
@@ -43,6 +43,8 @@ export function HomePage() {
   const [aioHeroResolved, setAioHeroResolved] = useState(false);
   const [aioHeroLogoFailed, setAioHeroLogoFailed] = useState(false);
   const [tmdbHomeHero, setTmdbHomeHero] = useState<string | null>(null);
+  const [tmdbHomeLogo, setTmdbHomeLogo] = useState<string | null>(null);
+  const [tmdbHomeLogoFailed, setTmdbHomeLogoFailed] = useState(false);
 
   const {
     trendingAnime,
@@ -171,15 +173,20 @@ export function HomePage() {
     );
   };
 
-  // Resolve and retain TMDB key art per anime so returning to a slide is instant.
+  // Resolve and cache each anime's TMDB hero image and title-logo asset.
   useEffect(() => {
-    if (!activeAnime?.id) { setTmdbHomeHero(null); return; }
+    if (!activeAnime?.id) { setTmdbHomeHero(null); setTmdbHomeLogo(null); return; }
+    setTmdbHomeLogoFailed(false);
     if (homeTmdbHeroCache.has(activeAnime.id)) {
-      setTmdbHomeHero(homeTmdbHeroCache.get(activeAnime.id) || null);
+      const cached = homeTmdbHeroCache.get(activeAnime.id)!;
+      setTmdbHomeHero(cached.backdropUrl);
+      setTmdbHomeLogo(cached.logoUrl);
       return;
     }
     const controller = new AbortController();
     setTmdbHomeHero(null);
+    setTmdbHomeLogo(null);
+    setTmdbHomeLogoFailed(false);
     const numericId = Number(activeAnime.id);
     fetchTmdbHero({
       tmdbId: activeAnime.tmdbId,
@@ -194,9 +201,13 @@ export function HomePage() {
       signal: controller.signal,
     }).then((result) => {
       if (controller.signal.aborted) return;
-      const art = result?.ok ? result.posterUrl || result.heroUrl || null : null;
-      homeTmdbHeroCache.set(activeAnime.id, art);
-      setTmdbHomeHero(art);
+      const artwork = {
+        backdropUrl: result?.ok ? result.posterUrl || result.heroUrl || null : null,
+        logoUrl: result?.ok ? result.logoUrl || null : null,
+      };
+      homeTmdbHeroCache.set(activeAnime.id, artwork);
+      setTmdbHomeHero(artwork.backdropUrl);
+      setTmdbHomeLogo(artwork.logoUrl);
     });
     return () => controller.abort();
   }, [activeAnime?.id]);
@@ -251,7 +262,8 @@ export function HomePage() {
   const posterUrl =
     activeAnime?.anikuraPoster || anikuraHeroMeta?.poster || activeAnime?.posterUrl || aioHeroMeta?.poster || '';
   const effectiveHeroLogoUrl =
-    aioLogo && aioLogo !== posterUrl ? aioLogo : '';
+    (!tmdbHomeLogoFailed && tmdbHomeLogo) ||
+    (aioLogo && aioLogo !== posterUrl ? aioLogo : '');
 
   const effectiveHeroBackdropUrl =
     tmdbHomeHero ||
@@ -315,7 +327,10 @@ export function HomePage() {
         onSelectIndex={setCurrentHeroIndex}
         onSwipe={handleHeroSwipe}
         onPauseChange={setIsHeroPaused}
-        onLogoError={() => setAioHeroLogoFailed(true)}
+        onLogoError={() => {
+          if (tmdbHomeLogo && !tmdbHomeLogoFailed) setTmdbHomeLogoFailed(true);
+          else setAioHeroLogoFailed(true);
+        }}
         onRetryCatalog={reloadTrending}
       />
 

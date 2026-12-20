@@ -9,6 +9,7 @@ import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { HeroTitle } from '../components/HeroTitle';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
+import { useAnimeTitleLogo } from '../hooks/useAnimeTitleLogo';
 
 export function AppleTvPage() {
   const {
@@ -21,10 +22,12 @@ export function AppleTvPage() {
   const tvShows = trendingAnime.filter((item) => item.mediaFormat !== 'MOVIE');
   const list = tvShows.length > 0 ? tvShows : trendingAnime;
   const featured = list[0];
+  const tmdbFeaturedLogo = useAnimeTitleLogo(featured);
 
   const [aioFeatured, setAioFeatured] = useState<AioMetaData | null>(null);
   const [aioFeaturedResolved, setAioFeaturedResolved] = useState(false);
   const [aioFeaturedLogoFailed, setAioFeaturedLogoFailed] = useState(false);
+  const [tmdbFeaturedLogoFailed, setTmdbFeaturedLogoFailed] = useState(false);
 
   useEffect(() => {
     if (!featured?.id) {
@@ -36,6 +39,7 @@ export function AppleTvPage() {
     setAioFeatured(null);
     setAioFeaturedResolved(false);
     setAioFeaturedLogoFailed(false);
+    setTmdbFeaturedLogoFailed(false);
     fetchAioMeta(featured.id, {
       title: featured.title,
       type: featured.mediaFormat === 'MOVIE' ? 'movie' : 'series',
@@ -54,13 +58,15 @@ export function AppleTvPage() {
   }, [featured?.id, featured?.title, featured?.mediaFormat]);
 
   const featuredPoster = featured?.posterUrl || aioFeatured?.poster || '';
-  const featuredLogoUrl =
+  const aioFeaturedLogoUrl =
     !aioFeaturedLogoFailed &&
     aioFeatured?.logo &&
     aioFeatured.logo.trim() &&
     aioFeatured.logo.trim() !== featuredPoster
       ? aioFeatured.logo.trim()
       : '';
+  const featuredLogoUrl =
+    (!tmdbFeaturedLogoFailed && tmdbFeaturedLogo) || aioFeaturedLogoUrl;
   const featuredBackdropUrl =
     aioFeatured?.background ||
     featured?.bannerImage ||
@@ -121,7 +127,10 @@ export function AppleTvPage() {
                 align="left"
                 maxHeightClassName="max-h-[76px] sm:max-h-[96px]"
                 textClassName="text-3xl sm:text-5xl"
-                onLogoError={() => setAioFeaturedLogoFailed(true)}
+                onLogoError={() => {
+                  if (tmdbFeaturedLogo && !tmdbFeaturedLogoFailed) setTmdbFeaturedLogoFailed(true);
+                  else setAioFeaturedLogoFailed(true);
+                }}
               />
               <p className="mt-2.5 max-w-xl line-clamp-2 text-sm text-gray-300">
                 {featured.synopsis}

@@ -14,7 +14,7 @@ interface HeroTitleProps {
 export function HeroTitle({
   title,
   logoUrl,
-  logoAspectRatio,
+  logoAspectRatio = 716 / 301,
   loading = false,
   align = 'center',
   maxHeightClassName = 'max-h-[96px] sm:max-h-[124px]',

@@ -28,6 +28,7 @@ import {
 import { ArtworkDisplay } from './ArtworkDisplay';
 import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { HeroTitle } from './HeroTitle';
+import { useAnimeTitleLogo } from '../hooks/useAnimeTitleLogo';
 
 interface MediaShowcaseViewProps {
   mode: MediaShowcaseMode;
@@ -206,6 +207,7 @@ export function MediaShowcaseView({
   const [aioHeroMeta, setAioHeroMeta] = useState<AioMetaData | null>(null);
   const [aioHeroResolved, setAioHeroResolved] = useState(false);
   const [aioHeroLogoFailed, setAioHeroLogoFailed] = useState(false);
+  const [tmdbHeroLogoFailed, setTmdbHeroLogoFailed] = useState(false);
 
   const showcase = useMemo(
     () =>
@@ -221,6 +223,7 @@ export function MediaShowcaseView({
   const safeHeroIndex =
     showcase.heroSlides.length > 0 ? heroIndex % showcase.heroSlides.length : 0;
   const activeHero = showcase.heroSlides[safeHeroIndex];
+  const tmdbHeroLogo = useAnimeTitleLogo(activeHero);
   const activeHeroDisplayTitle = activeHero
     ? getAnimeDisplayTitle(activeHero, settings.titleLanguage)
     : '';
@@ -265,6 +268,7 @@ export function MediaShowcaseView({
     setAioHeroMeta(null);
     setAioHeroResolved(false);
     setAioHeroLogoFailed(false);
+    setTmdbHeroLogoFailed(false);
 
     fetchAioMeta(activeHero.id, {
       title: activeHero.title,
@@ -294,7 +298,9 @@ export function MediaShowcaseView({
       ? aioHeroMeta.logo.trim()
       : '';
   const posterUrl = activeHero?.posterUrl || aioHeroMeta?.poster || '';
-  const effectiveLogoUrl = aioLogo && aioLogo !== posterUrl ? aioLogo : '';
+  const aioLogoUrl = aioLogo && aioLogo !== posterUrl ? aioLogo : '';
+  const effectiveLogoUrl =
+    (!tmdbHeroLogoFailed && tmdbHeroLogo) || aioLogoUrl;
   const desktopBackdropUrl =
     aioHeroMeta?.background ||
     activeHero?.bannerImage ||
@@ -440,7 +446,10 @@ export function MediaShowcaseView({
                         loading={!aioHeroResolved}
                         align="left"
                         maxHeightClassName="max-h-[82px] sm:max-h-[108px]"
-                        onLogoError={() => setAioHeroLogoFailed(true)}
+                        onLogoError={() => {
+                          if (tmdbHeroLogo && !tmdbHeroLogoFailed) setTmdbHeroLogoFailed(true);
+                          else setAioHeroLogoFailed(true);
+                        }}
                       />
                     ) : (
                       <span className="font-display-cinematic block max-w-lg text-balance text-[38px] leading-[1.03] font-semibold tracking-tight text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.92)] sm:text-5xl md:text-6xl">

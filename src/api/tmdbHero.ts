@@ -5,6 +5,11 @@ export interface TmdbHeroResult {
   mediaType?: 'tv' | 'movie';
   heroUrl?: string;
   posterUrl?: string;
+  /** TMDB wordmark/title artwork for the series or movie. */
+  logoUrl?: string;
+  logoPath?: string;
+  logoWidth?: number | null;
+  logoHeight?: number | null;
   posterPath?: string;
   width?: number | null;
   height?: number | null;
