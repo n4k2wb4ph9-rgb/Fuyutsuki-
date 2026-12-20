@@ -42,13 +42,20 @@ test('ERASED selects the high-resolution language-neutral 2:3 poster and request
     return new Response(JSON.stringify({
       id: 65249,
       poster_path: '/tagged-poster.jpg',
-      images: { posters: [
-        { file_path: '/english-3000.jpg', iso_639_1: 'en', width: 3000, height: 4500, vote_average: 10, vote_count: 99 },
-        { file_path: '/neutral-1500.jpg', iso_639_1: null, width: 1500, height: 2250, vote_average: 9.9, vote_count: 90 },
-        { file_path: '/neutral-2000-lower.jpg', iso_639_1: null, width: 2000, height: 3000, vote_average: 8.9, vote_count: 70 },
-        { file_path: '/neutral-2000-winner.jpg', iso_639_1: null, width: 2000, height: 3000, vote_average: 9.5, vote_count: 30 },
-        { file_path: '/neutral-landscape.jpg', iso_639_1: null, width: 1920, height: 1080, vote_average: 10, vote_count: 5000 },
-      ] },
+      images: {
+        logos: [
+          { file_path: '/erased-ja-logo.png', iso_639_1: 'ja', width: 1500, height: 300 },
+          { file_path: '/erased-en-logo.png', iso_639_1: 'en', width: 1200, height: 140 },
+          { file_path: '/erased-en-logo-later.png', iso_639_1: 'en', width: 600, height: 100 },
+        ],
+        posters: [
+          { file_path: '/english-3000.jpg', iso_639_1: 'en', width: 3000, height: 4500, vote_average: 10, vote_count: 99 },
+          { file_path: '/neutral-1500.jpg', iso_639_1: null, width: 1500, height: 2250, vote_average: 9.9, vote_count: 90 },
+          { file_path: '/neutral-2000-lower.jpg', iso_639_1: null, width: 2000, height: 3000, vote_average: 8.9, vote_count: 70 },
+          { file_path: '/neutral-2000-winner.jpg', iso_639_1: null, width: 2000, height: 3000, vote_average: 9.5, vote_count: 30 },
+          { file_path: '/neutral-landscape.jpg', iso_639_1: null, width: 1920, height: 1080, vote_average: 10, vote_count: 5000 },
+        ],
+      },
     }), { status: 200 });
   }) as typeof fetch;
 
@@ -59,14 +66,15 @@ test('ERASED selects the high-resolution language-neutral 2:3 poster and request
   const query = new URL(requestUrl).searchParams;
   assert.equal(query.get('append_to_response'), 'images');
   assert.equal(query.get('include_image_language'), 'ja,en,null');
-  assert.equal(result.posterPath, '/neutral-2000-winner.jpg');
-  assert.equal(result.heroUrl, 'https://image.tmdb.org/t/p/original/neutral-2000-winner.jpg');
+  assert.equal(result.logoPath, '/erased-en-logo.png');
+  assert.equal(result.posterPath, '/neutral-2000-lower.jpg');
+  assert.equal(result.heroUrl, 'https://image.tmdb.org/t/p/original/neutral-2000-lower.jpg');
   assert.equal(result.width, 2000);
   assert.equal(result.height, 3000);
   assert.equal(result.iso_639_1, null);
 });
 
-test('prefers English > Japanese > null TMDB title logo with the 716:301 wordmark ratio', async () => {
+test('selects English TMDB logos before lower-language logos', async () => {
   configureToken();
   globalThis.fetch = (async () => new Response(JSON.stringify({
     poster_path: '/poster.jpg',
@@ -407,7 +415,7 @@ test('uses the matched TMDB season image, resolves AniList/TMDB numbering mismat
   ]);
 });
 
-test('movie title logos prefer the 1270:269 wordmark ratio', async () => {
+test('movie title logos prefer English over language-neutral candidates', async () => {
   configureToken();
   globalThis.fetch = (async () => new Response(JSON.stringify({
     images: { logos: [
@@ -425,7 +433,7 @@ test('movie title logos prefer the 1270:269 wordmark ratio', async () => {
   }
 });
 
-test('selectBestPoster enforces null > ja > en > poster_path and ranks resolution before aspect and votes', () => {
+test('selectBestPoster enforces language tiers, ranks resolution and area, then preserves order on ties', () => {
   const withNull = selectBestPoster([
     { file_path: '/en-big.jpg', iso_639_1: 'en', width: 2000, height: 3000, vote_average: 10, vote_count: 100 },
     { file_path: '/null-small.jpg', iso_639_1: null, width: 1000, height: 1500, vote_average: 9, vote_count: 50 },
@@ -458,7 +466,7 @@ test('selectBestPoster enforces null > ja > en > poster_path and ranks resolutio
   assert.equal(withFallback.poster?.file_path, '/top.jpg');
 });
 
-test('selectTitleLogo uses strict language tiers, valid dimensions, target size/aspect, then votes', () => {
+test('selectTitleLogo keeps TMDB order within the strict English > Japanese > null tiers', () => {
   const tvLogo = selectTitleLogo([
     { file_path: '/null.png', iso_639_1: null, width: 716, height: 301, vote_average: 10, vote_count: 50 },
     { file_path: '/ja.png', iso_639_1: 'ja', width: 716, height: 301, vote_average: 10, vote_count: 50 },
@@ -466,43 +474,50 @@ test('selectTitleLogo uses strict language tiers, valid dimensions, target size/
     { file_path: '/en-low.png', iso_639_1: 'en', width: 716, height: 301, vote_average: 5, vote_count: 5 },
     { file_path: '/en-high.png', iso_639_1: 'en', width: 716, height: 301, vote_average: 9, vote_count: 40 },
   ], 'tv');
-  assert.equal(tvLogo?.file_path, '/en-high.png');
+  assert.equal(tvLogo?.file_path, '/en-oversized.png');
 
-  // Your Name: English is a hard tier even when the Japanese logo matches the
-  // target movie aspect more closely.
+  // Your Name: use the first English result, not the Japanese or later English logo.
   const yourNameLogo = selectTitleLogo([
     { file_path: '/your-name-ja.png', iso_639_1: 'ja', width: 1270, height: 269 },
-    { file_path: '/your-name-en.png', iso_639_1: 'en', width: 800, height: 310 },
-    { file_path: '/your-name-en-tiny.png', iso_639_1: 'en', width: 120, height: 40 },
+    { file_path: '/your-name-en-first.png', iso_639_1: 'en', width: 1278, height: 135 },
+    { file_path: '/your-name-en-later.png', iso_639_1: 'en', width: 800, height: 310 },
   ], 'movie');
-  assert.equal(yourNameLogo?.file_path, '/your-name-en.png');
+  assert.equal(yourNameLogo?.file_path, '/your-name-en-first.png');
 
-  // I Want to Eat Your Pancreas: select the usable English 800x310 PNG.
+  const spiritedAwayLogo = selectTitleLogo([
+    { file_path: '/spirited-ja.png', iso_639_1: 'ja', width: 1500, height: 200 },
+    { file_path: '/spirited-en-first.png', iso_639_1: 'en', width: 1687, height: 176 },
+    { file_path: '/spirited-en-later.png', iso_639_1: 'en', width: 900, height: 250 },
+  ], 'movie');
+  assert.equal(spiritedAwayLogo?.file_path, '/spirited-en-first.png');
+
+  // I Want to Eat Your Pancreas: the first English entry is the 800x310 PNG.
   const pancreasLogo = selectTitleLogo([
     { file_path: '/pancreas-ja.png', iso_639_1: 'ja', width: 1270, height: 269 },
     { file_path: '/pancreas-en.png', iso_639_1: 'en', width: 800, height: 310 },
-    { file_path: '/pancreas-en-tiny.png', iso_639_1: 'en', width: 200, height: 60 },
+    { file_path: '/pancreas-en-later.png', iso_639_1: 'en', width: 501, height: 147 },
   ], 'movie');
   assert.equal(pancreasLogo?.file_path, '/pancreas-en.png');
 
-  const noValidEnglishFallback = selectTitleLogo([
-    { file_path: '/tiny-en.png', iso_639_1: 'en', width: 120, height: 40 },
+  const firstSmallEnglishStillWins = selectTitleLogo([
+    { file_path: '/small-en-first.png', iso_639_1: 'en', width: 501, height: 147 },
     { file_path: '/large-ja.png', iso_639_1: 'ja', width: 1270, height: 269 },
+    { file_path: '/large-en-later.png', iso_639_1: 'en', width: 1278, height: 135 },
   ], 'movie');
-  assert.equal(noValidEnglishFallback, undefined);
+  assert.equal(firstSmallEnglishStillWins?.file_path, '/small-en-first.png');
 });
 
-test('buildTmdbArtworkCacheKey includes v2 prefix, mediaType, tmdbId, seasonNumber, and artworkType', () => {
+test('buildTmdbArtworkCacheKey includes v3 prefix, mediaType, tmdbId, seasonNumber, and artworkType', () => {
   assert.equal(
     buildTmdbArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 6, artworkType: 'hero' }),
-    'v2_tv_65930_s6_hero'
+    'v3_tv_65930_s6_hero'
   );
   assert.equal(
     buildTmdbArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 0, artworkType: 'logo' }),
-    'v2_tv_65930_s0_logo'
+    'v3_tv_65930_s0_logo'
   );
   assert.equal(
     buildTmdbArtworkCacheKey({ mediaType: 'movie', tmdbId: 378064, seasonNumber: null, artworkType: 'poster' }),
-    'v2_movie_378064_show_poster'
+    'v3_movie_378064_show_poster'
   );
 });

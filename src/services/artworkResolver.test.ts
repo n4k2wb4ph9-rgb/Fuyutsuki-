@@ -24,18 +24,18 @@ afterEach(() => {
   clearArtworkResolverCache();
 });
 
-test('builds v2 cache keys with mediaType, tmdbId, seasonNumber, and artworkType', () => {
+test('builds v3 cache keys with mediaType, tmdbId, seasonNumber, and artworkType', () => {
   assert.equal(
     buildArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 6, artworkType: 'hero' }),
-    'v2_tv_65930_s6_hero'
+    'v3_tv_65930_s6_hero'
   );
   assert.equal(
     buildArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 0, artworkType: 'logo' }),
-    'v2_tv_65930_s0_logo'
+    'v3_tv_65930_s0_logo'
   );
   assert.equal(
     buildArtworkCacheKey({ mediaType: 'movie', tmdbId: 378064, seasonNumber: null, artworkType: 'poster' }),
-    'v2_movie_378064_show_poster'
+    'v3_movie_378064_show_poster'
   );
   assert.equal(isCurrentArtworkCacheKey(`${ARTWORK_CACHE_VERSION}tv_1_s1_hero`), true);
   assert.equal(isCurrentArtworkCacheKey('legacy_tv_1_s1_hero'), false);
@@ -116,9 +116,12 @@ test('resolveCardThumbnailUrl keeps AniList cover art ahead of TMDB posters', ()
   );
 });
 
-test('purgeLegacyArtworkCache removes old cache entries while preserving v2 keys', () => {
+test('purgeLegacyArtworkCache removes old cache entries while preserving v3 keys', () => {
   const store = new Map<string, string>([
     ['fuyu_artwork:v2_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
+    ['fuyu_artwork:v3_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
+    ['artwork_cache_v2', '{}'],
+    ['tmdb_hero_cache_v1', '{}'],
     ['fuyu_artwork:legacy_tv_1_s1_hero', '{}'],
     ['anikura_cache:old', '{}'],
     ['user_preference', 'dark'],
@@ -145,8 +148,9 @@ test('purgeLegacyArtworkCache removes old cache entries while preserving v2 keys
   } as Storage;
 
   const removed = purgeLegacyArtworkCache(fakeStorage);
-  assert.equal(removed, 2);
-  assert.equal(store.has('fuyu_artwork:v2_tv_1_s1_hero'), true);
+  assert.equal(removed, 5);
+  assert.equal(store.has('fuyu_artwork:v3_tv_1_s1_hero'), true);
+  assert.equal(store.has('fuyu_artwork:v2_tv_1_s1_hero'), false);
   assert.equal(store.has('user_preference'), true);
   assert.equal(store.has('fuyu_artwork:legacy_tv_1_s1_hero'), false);
   assert.equal(store.has('anikura_cache:old'), false);
