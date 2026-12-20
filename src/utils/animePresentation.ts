@@ -11,6 +11,7 @@ export type AnimeArtworkSource = Partial<
   Pick<
     AnimeEntry,
     | 'posterUrl'
+    | 'anilistPoster'
     | 'bannerImage'
     | 'heroUrl'
     | 'artworkVariants'

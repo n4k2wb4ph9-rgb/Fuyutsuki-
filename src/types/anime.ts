@@ -126,6 +126,8 @@ export interface AnimeEntry {
   badges: string[];
   synopsis: string;
   posterUrl?: string;
+  /** AniList cover art, preferred for small card/search artwork. */
+  anilistPoster?: string;
   /** Optional localized or textless artwork supplied by metadata providers. */
   artworkVariants?: AnimeArtworkVariants;
   bannerImage?: string;
