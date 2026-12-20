@@ -163,8 +163,10 @@ export function ArtworkDisplay({
         )
       : strictWideArtwork && variant === 'hero'
         ? (() => {
-            const candidates = [imageUrl, anikuraBannerResolved].filter((url): url is string =>
-              isAnikuraArtworkUrl(url, 'banner')
+            // Prefer explicit hero URL (TMDB first poster, AIO, AniList, Anikura).
+            // Do NOT require Anikura host — that blocked all TMDB heroes.
+            const candidates = [imageUrl, anikuraBannerResolved].filter(
+              (url): url is string => typeof url === 'string' && Boolean(url.trim())
             );
             return candidates[0];
           })()
@@ -198,12 +200,15 @@ export function ArtworkDisplay({
         alt={displayAlt}
         referrerPolicy="no-referrer"
         onLoad={(event) => {
+          // Portrait TMDB key art (e.g. Erased red poster) is allowed for heroes.
+          // Only reject broken 1x1 / tracking pixels.
           if (
             strictWideArtwork &&
             variant === 'hero' &&
             event.currentTarget.naturalWidth > 0 &&
             event.currentTarget.naturalHeight > 0 &&
-            event.currentTarget.naturalWidth / event.currentTarget.naturalHeight < 1.2
+            event.currentTarget.naturalWidth < 64 &&
+            event.currentTarget.naturalHeight < 64
           ) {
             setImgFailed(true);
             onError?.();
