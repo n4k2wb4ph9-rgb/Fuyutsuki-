@@ -109,6 +109,7 @@ export function MoviesPage() {
     (!tmdbSpotlightLogoFailed && tmdbSpotlightLogo) || aioSpotlightLogoUrl;
   const spotlightBackdropUrl =
     aioSpotlight?.background ||
+    spotlight?.anikuraBanner ||
     spotlight?.bannerImage ||
     spotlight?.heroUrl ||
     spotlight?.posterUrl;

@@ -44,5 +44,10 @@ export function useAnimeTitleLogo(anime?: AnimeEntry, seasonNumber = 1): string 
   ]);
 
   const resolved = useResolvedArtwork(request);
-  return resolved.logoUrl;
+  const localLogo = anime?.logoUrl?.trim();
+  const knownPosterUrls = [anime?.posterUrl, anime?.anikuraPoster]
+    .map((url) => url?.trim())
+    .filter((url): url is string => Boolean(url));
+  const validLocalLogo = localLogo && !knownPosterUrls.includes(localLogo) ? localLogo : null;
+  return resolved.logoUrl || validLocalLogo;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ArtTheme } from '../types/anime';
 import { useAppState } from '../context/AppStateContext';
-import { resolveCardThumbnailUrl } from '../services/artworkResolver';
+import { isWideArtworkDimensions, resolveCardThumbnailUrl } from '../services/artworkResolver';
 import {
   getAnimeArtworkUrl,
   getAnimeDisplayTitle,
@@ -93,10 +93,10 @@ export function ArtworkDisplay({
           if (
             strictWideArtwork &&
             variant === 'hero' &&
-            event.currentTarget.naturalWidth > 0 &&
-            event.currentTarget.naturalHeight > 0 &&
-            event.currentTarget.naturalWidth < 64 &&
-            event.currentTarget.naturalHeight < 64
+            !isWideArtworkDimensions(
+              event.currentTarget.naturalWidth,
+              event.currentTarget.naturalHeight,
+            )
           ) {
             setImgFailed(true);
             onError?.();

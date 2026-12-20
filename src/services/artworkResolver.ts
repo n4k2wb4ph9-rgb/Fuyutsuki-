@@ -120,6 +120,10 @@ export function buildHeroCrossfadeKey(
   return `${anilistId ?? 'unknown'}-${seasonNumber}-${heroUrl || 'loading'}`;
 }
 
+export function isWideArtworkDimensions(width: number, height: number): boolean {
+  return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 && width / height >= 1.2;
+}
+
 export function resolveCardThumbnailUrl(source?: {
   anilistPoster?: string;
   posterUrl?: string;
@@ -177,11 +181,7 @@ export function resolveSeasonFallbackArtwork(params: {
     (isBaseSeries ? clean(params.basePoster) : undefined);
 
   const seasonSpecificLogo = clean(params.seasonLogo) || clean(params.seasonEntryLogo);
-  const logoUrl = isBaseSeries
-    ? seasonSpecificLogo || baseLogo
-    : seasonSpecificLogo && seasonSpecificLogo !== baseLogo
-      ? seasonSpecificLogo
-      : undefined;
+  const logoUrl = seasonSpecificLogo || baseLogo;
 
   return { heroUrl, posterUrl, logoUrl };
 }

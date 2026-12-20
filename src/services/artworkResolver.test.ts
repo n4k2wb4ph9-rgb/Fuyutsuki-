@@ -10,6 +10,7 @@ import {
   clearArtworkResolverCache,
   getTargetLogoAspect,
   isCurrentArtworkCacheKey,
+  isWideArtworkDimensions,
   normalizeMediaType,
   purgeLegacyArtworkCache,
   resolveArtwork,
@@ -51,6 +52,14 @@ test('normalizes media types and exposes target logo aspect ratios', () => {
   assert.equal(getTargetLogoAspect('movie'), MOVIE_LOGO_TARGET_ASPECT);
 });
 
+test('strict full-bleed artwork accepts landscape images and rejects portrait posters', () => {
+  assert.equal(isWideArtworkDimensions(1920, 1080), true);
+  assert.equal(isWideArtworkDimensions(1600, 1200), true);
+  assert.equal(isWideArtworkDimensions(2000, 3000), false);
+  assert.equal(isWideArtworkDimensions(1000, 1000), false);
+  assert.equal(isWideArtworkDimensions(0, 1000), false);
+});
+
 test('builds stable crossfade keys per anilistId, seasonNumber, and artwork URL', () => {
   assert.equal(
     buildLogoCrossfadeKey(21459, 6, 'https://image.tmdb.org/t/p/original/s6-logo.png'),
@@ -63,7 +72,7 @@ test('builds stable crossfade keys per anilistId, seasonNumber, and artwork URL'
   );
 });
 
-test('resolveSeasonFallbackArtwork never borrows Season 1 artwork for Seasons 6-8 or Specials', () => {
+test('resolveSeasonFallbackArtwork keeps backgrounds season-specific and falls back to original title art', () => {
   const s6 = resolveSeasonFallbackArtwork({
     seasonNumber: 6,
     baseBanner: 'https://anilist.co/s1-banner.jpg',
@@ -72,21 +81,20 @@ test('resolveSeasonFallbackArtwork never borrows Season 1 artwork for Seasons 6-
   });
   assert.equal(s6.heroUrl, undefined);
   assert.equal(s6.posterUrl, undefined);
-  assert.equal(s6.logoUrl, undefined);
+  assert.equal(s6.logoUrl, 'https://tmdb.org/s1-logo.png');
 
   const specials = resolveSeasonFallbackArtwork({
     seasonNumber: 0,
     isSpecials: true,
     seasonBanner: 'https://anilist.co/special-banner.jpg',
     seasonPoster: 'https://anilist.co/special-poster.jpg',
-    seasonLogo: 'https://tmdb.org/s1-logo.png',
     baseBanner: 'https://anilist.co/s1-banner.jpg',
     basePoster: 'https://anilist.co/s1-poster.jpg',
     baseLogo: 'https://tmdb.org/s1-logo.png',
   });
   assert.equal(specials.heroUrl, 'https://anilist.co/special-banner.jpg');
   assert.equal(specials.posterUrl, 'https://anilist.co/special-poster.jpg');
-  assert.equal(specials.logoUrl, undefined);
+  assert.equal(specials.logoUrl, 'https://tmdb.org/s1-logo.png');
 
   const s1 = resolveSeasonFallbackArtwork({
     seasonNumber: 1,
