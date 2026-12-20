@@ -27,9 +27,13 @@ type TmdbHeroSuccess = {
   source: 'tmdb';
   tmdbId: number;
   mediaType: TmdbMediaType;
-  heroUrl: string;
-  posterUrl: string;
-  posterPath: string;
+  heroUrl?: string;
+  posterUrl?: string;
+  posterPath?: string;
+  logoUrl?: string;
+  logoPath?: string;
+  logoWidth?: number | null;
+  logoHeight?: number | null;
   width: number | null;
   height: number | null;
   iso_639_1: string | null;
@@ -380,8 +384,29 @@ function posterPath(value: unknown): string | undefined {
   return value;
 }
 
+const TITLE_ART_ASPECT = 716 / 301;
+
+function selectTitleLogo(rawLogos: unknown): TmdbPoster | undefined {
+  const logos = (Array.isArray(rawLogos) ? rawLogos : [])
+    .map((item) => asRecord(item) as TmdbPoster | undefined)
+    .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
+  const languageRank = (image: TmdbPoster) =>
+    image.iso_639_1 === null ? 0 : image.iso_639_1 === 'en' ? 1 : image.iso_639_1 === 'ja' ? 2 : 3;
+  return [...logos].sort((a, b) => {
+    const ratioDistance = (item: TmdbPoster) => {
+      const ratio = item.width && item.height ? item.width / item.height : 0;
+      return ratio > 0 ? Math.abs(Math.log(ratio / TITLE_ART_ASPECT)) : Number.POSITIVE_INFINITY;
+    };
+    return languageRank(a) - languageRank(b) ||
+      ratioDistance(a) - ratioDistance(b) ||
+      ((b.width ?? 0) * (b.height ?? 0)) - ((a.width ?? 0) * (a.height ?? 0)) ||
+      posterPopularity(b) - posterPopularity(a);
+  })[0];
+}
+
 async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: AbortSignal): Promise<{
-  poster: TmdbPoster;
+  poster?: TmdbPoster;
+  logo?: TmdbPoster;
   source: 'ja' | 'null' | 'primary';
   postersCount: number;
   languageNeutralCount: number;
@@ -406,6 +431,9 @@ async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: Ab
     .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
   const japanese = posters.filter((poster) => poster.iso_639_1 === 'ja');
   const languageNeutral = posters.filter((poster) => poster.iso_639_1 === null);
+  const logo = selectTitleLogo(images?.logos);
+  console.info('[TMDB] logo assets count:', Array.isArray(images?.logos) ? images.logos.length : 0);
+  console.info('[TMDB] selected title logo:', logo?.file_path ?? null);
   console.info('[TMDB] posters count:', posters.length);
   console.info('[TMDB] Japanese posters count:', japanese.length);
   console.info('[TMDB] language-neutral posters count:', languageNeutral.length);
@@ -440,8 +468,8 @@ async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: Ab
     source = 'primary';
   }
 
-  if (!selected?.file_path) return null;
-  console.info('[TMDB] selected poster:', {
+  if (!selected?.file_path && !logo?.file_path) return null;
+  if (selected?.file_path) console.info('[TMDB] selected poster:', {
     file_path: selected.file_path,
     iso_639_1: selected.iso_639_1 ?? null,
     width: selected.width ?? null,
@@ -450,7 +478,7 @@ async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: Ab
     vote_count: selected.vote_count ?? null,
     source,
   });
-  return { poster: selected, source, postersCount: posters.length, languageNeutralCount: languageNeutral.length };
+  return { poster: selected, logo, source, postersCount: posters.length, languageNeutralCount: languageNeutral.length };
 }
 
 export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal): Promise<TmdbHeroResponse> {
@@ -544,20 +572,28 @@ export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal)
     for (const type of types) {
       const result = await fetchPoster(tmdbId, type, signal);
       if (!result) continue;
-      const path = result.poster.file_path!;
-      const heroUrl = `${IMAGE_BASE}${path}`;
-      console.info('[TMDB] final hero URL:', heroUrl);
+      const path = result.poster?.file_path;
+      const logoPath = result.logo?.file_path;
+      if (!path && !logoPath) continue;
+      const posterUrl = path ? `${IMAGE_BASE}${path}` : undefined;
+      const logoUrl = logoPath ? `${IMAGE_BASE}${logoPath}` : undefined;
+      console.info('[TMDB] final poster URL:', posterUrl ?? null);
+      console.info('[TMDB] final title logo URL:', logoUrl ?? null);
       const success: TmdbHeroSuccess = {
         ok: true,
         source: 'tmdb',
         tmdbId,
         mediaType: type,
-        heroUrl,
-        posterUrl: heroUrl,
+        heroUrl: posterUrl,
+        posterUrl,
         posterPath: path,
-        width: typeof result.poster.width === 'number' ? result.poster.width : null,
-        height: typeof result.poster.height === 'number' ? result.poster.height : null,
-        iso_639_1: result.poster.iso_639_1 ?? null,
+        logoUrl,
+        logoPath,
+        logoWidth: typeof result.logo?.width === 'number' ? result.logo.width : null,
+        logoHeight: typeof result.logo?.height === 'number' ? result.logo.height : null,
+        width: typeof result.poster?.width === 'number' ? result.poster.width : null,
+        height: typeof result.poster?.height === 'number' ? result.poster.height : null,
+        iso_639_1: result.poster?.iso_639_1 ?? null,
         cached: false,
       };
       cacheResult(cacheKey, success, SUCCESS_TTL_MS);

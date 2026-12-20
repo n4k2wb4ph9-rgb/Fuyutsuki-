@@ -84,6 +84,8 @@ export function DetailPage() {
   const [sequelChain, setSequelChain] = useState<AnimeEntry[]>([]);
   const [aioMeta, setAioMeta] = useState<AioMetaData | null>(null);
   const [tmdbHeroUrl, setTmdbHeroUrl] = useState<string | null>(null);
+  const [tmdbTitleLogoUrl, setTmdbTitleLogoUrl] = useState<string | null>(null);
+  const [tmdbTitleLogoFailed, setTmdbTitleLogoFailed] = useState(false);
   const [seasonAioMetaMap, setSeasonAioMetaMap] = useState<
     Record<string, AioMetaData | null>
   >({});
@@ -148,6 +150,7 @@ export function DetailPage() {
 
   useEffect(() => {
     setAioLogoFailed(false);
+    setTmdbTitleLogoFailed(false);
   }, [selectedSeasonNum]);
 
   useEffect(() => {
@@ -162,6 +165,8 @@ export function DetailPage() {
     setSeasonAioMetaMap({});
     setAioMetaResolved(false);
     setTmdbHeroUrl(null);
+    setTmdbTitleLogoUrl(null);
+    setTmdbTitleLogoFailed(false);
     setAioLogoFailed(false);
     setTvdbEpisodes(null);
     setStickyHeaderVisible(false);
@@ -695,11 +700,13 @@ export function DetailPage() {
   };
 
 
-  // Resolve TMDB hero art first; the selected season's own AniList artwork remains the fallback.
+  // Resolve the active season's TMDB title logo and hero image independently.
   useEffect(() => {
     if (!anime?.id) return;
     const controller = new AbortController();
     setTmdbHeroUrl(null);
+    setTmdbTitleLogoUrl(null);
+    setTmdbTitleLogoFailed(false);
     const activeAniListId = Number(activeSeasonAnime.id);
     const activeIsBase = activeSeasonAnime.id === anime.id;
     fetchTmdbHero({
@@ -718,6 +725,7 @@ export function DetailPage() {
       if (controller.signal.aborted) return;
       if (result?.ok && result.heroUrl) setTmdbHeroUrl(result.heroUrl);
       else setTmdbHeroUrl(null);
+      setTmdbTitleLogoUrl(result?.ok ? result.logoUrl || null : null);
     });
     return () => controller.abort();
   }, [
@@ -732,6 +740,8 @@ export function DetailPage() {
 
   const detailHeroUrl =
     tmdbHeroUrl || activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl || undefined;
+  const detailTitleLogoUrl =
+    (!tmdbTitleLogoFailed && tmdbTitleLogoUrl) || activeSeasonMedia.logoUrl;
   const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
@@ -744,7 +754,7 @@ export function DetailPage() {
       <DetailStickyHeader
         visible={stickyHeaderVisible}
         title={displayTitle}
-        logoUrl={activeSeasonMedia.logoUrl}
+        logoUrl={detailTitleLogoUrl}
         inList={inLibrary}
         onBack={handleBack}
         onToggleList={() => toggleLibrary(anime.id, displayTitle)}
@@ -765,7 +775,7 @@ export function DetailPage() {
           resolvedAverageScore={activeSeasonMedia.averageScore}
           resolvedWriterCredit={activeSeasonMedia.writer || activeSeasonMedia.director}
           heroImageUrl={detailHeroUrl}
-          logoUrl={activeSeasonMedia.logoUrl}
+          logoUrl={detailTitleLogoUrl}
           usingParentLogoFallback={activeSeasonMedia.usingParentLogoFallback}
           aioMetaResolved={aioMetaResolved}
           runtimeLabel={runtimeLabel}
@@ -773,7 +783,10 @@ export function DetailPage() {
           firstEpisodeNumber={displayedEpisodes[0]?.number ?? 1}
           hideTopNav={stickyHeaderVisible}
           onBackgroundError={() => setTmdbHeroUrl(null)}
-          onLogoError={() => setAioLogoFailed(true)}
+          onLogoError={() => {
+            if (tmdbTitleLogoUrl && !tmdbTitleLogoFailed) setTmdbTitleLogoFailed(true);
+            else setAioLogoFailed(true);
+          }}
           onBack={handleBack}
           onShare={handleShare}
           onPlay={() =>

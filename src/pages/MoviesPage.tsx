@@ -11,6 +11,7 @@ import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { HeroTitle } from '../components/HeroTitle';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
+import { useAnimeTitleLogo } from '../hooks/useAnimeTitleLogo';
 
 const MOVIE_GENRES = ['All', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
@@ -61,10 +62,12 @@ export function MoviesPage() {
   }, [movies, trendingAnime, selectedGenre]);
 
   const spotlight = filteredMovies[0];
+  const tmdbSpotlightLogo = useAnimeTitleLogo(spotlight);
 
   const [aioSpotlight, setAioSpotlight] = useState<AioMetaData | null>(null);
   const [aioSpotlightResolved, setAioSpotlightResolved] = useState(false);
   const [aioSpotlightLogoFailed, setAioSpotlightLogoFailed] = useState(false);
+  const [tmdbSpotlightLogoFailed, setTmdbSpotlightLogoFailed] = useState(false);
 
   useEffect(() => {
     if (!spotlight?.id) {
@@ -76,6 +79,7 @@ export function MoviesPage() {
     setAioSpotlight(null);
     setAioSpotlightResolved(false);
     setAioSpotlightLogoFailed(false);
+    setTmdbSpotlightLogoFailed(false);
     fetchAioMeta(spotlight.id, {
       title: spotlight.title,
       type: 'movie',
@@ -94,13 +98,15 @@ export function MoviesPage() {
   }, [spotlight?.id, spotlight?.title]);
 
   const spotlightPoster = spotlight?.posterUrl || aioSpotlight?.poster || '';
-  const spotlightLogoUrl =
+  const aioSpotlightLogoUrl =
     !aioSpotlightLogoFailed &&
     aioSpotlight?.logo &&
     aioSpotlight.logo.trim() &&
     aioSpotlight.logo.trim() !== spotlightPoster
       ? aioSpotlight.logo.trim()
       : '';
+  const spotlightLogoUrl =
+    (!tmdbSpotlightLogoFailed && tmdbSpotlightLogo) || aioSpotlightLogoUrl;
   const spotlightBackdropUrl =
     aioSpotlight?.background ||
     spotlight?.bannerImage ||
@@ -185,7 +191,10 @@ export function MoviesPage() {
                 align="left"
                 maxHeightClassName="max-h-[72px] sm:max-h-[92px]"
                 textClassName="text-2xl sm:text-4xl"
-                onLogoError={() => setAioSpotlightLogoFailed(true)}
+                onLogoError={() => {
+                  if (tmdbSpotlightLogo && !tmdbSpotlightLogoFailed) setTmdbSpotlightLogoFailed(true);
+                  else setAioSpotlightLogoFailed(true);
+                }}
               />
               <p className="mt-2.5 max-w-xl line-clamp-2 text-sm text-gray-300">
                 {spotlight.synopsis}

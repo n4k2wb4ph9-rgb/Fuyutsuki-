@@ -59,6 +59,48 @@ test('ERASED falls back to the most popular language-neutral poster and requests
   assert.equal(result.iso_639_1, null);
 });
 
+test('prefers a language-neutral TMDB title logo and selects the 716:301 wordmark asset', async () => {
+  configureToken();
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    poster_path: '/poster.jpg',
+    images: {
+      posters: [{ file_path: '/poster.jpg', iso_639_1: null, width: 1000, height: 1500 }],
+      logos: [
+        { file_path: '/english-title-logo.png', iso_639_1: 'en', width: 1432, height: 602 },
+        { file_path: '/neutral-16x9-logo.png', iso_639_1: null, width: 1920, height: 1080 },
+        { file_path: '/neutral-title-logo-716x301.png', iso_639_1: null, width: 1432, height: 602 },
+      ],
+    },
+  }), { status: 200 })) as typeof fetch;
+
+  const result = await resolveTmdbHero({ tmdbId: 76544, mediaType: 'tv' });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.logoPath, '/neutral-title-logo-716x301.png');
+    assert.equal(result.logoUrl, 'https://image.tmdb.org/t/p/original/neutral-title-logo-716x301.png');
+    assert.equal(result.logoWidth, 1432);
+    assert.equal(result.logoHeight, 602);
+    assert.equal(result.posterUrl, 'https://image.tmdb.org/t/p/original/poster.jpg');
+  }
+});
+
+test('resolves a TMDB title logo even when the record has no poster artwork', async () => {
+  configureToken();
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    images: { logos: [
+      { file_path: '/title-lockup.png', iso_639_1: null, width: 1432, height: 602 },
+    ] },
+  }), { status: 200 })) as typeof fetch;
+
+  const result = await resolveTmdbHero({ tmdbId: 76545, mediaType: 'tv' });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.posterUrl, undefined);
+    assert.equal(result.heroUrl, undefined);
+    assert.equal(result.logoUrl, 'https://image.tmdb.org/t/p/original/title-lockup.png');
+  }
+});
+
 test('Japanese poster fallback is ranked by vote_count times vote_average', async () => {
   configureToken();
   globalThis.fetch = (async () => new Response(JSON.stringify({
