@@ -1,4 +1,4 @@
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 
 export const RECENT_SEARCHES_STORAGE_KEY = 'anikura_recent_searches_v1';
 

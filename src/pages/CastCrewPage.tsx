@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { fetchAnimeById } from '../api/anilist';
 import { useAppState } from '../context/AppStateContext';
-import type { CastMember } from '../data/mockData';
+import type { CastMember } from '../types/anime';
 import { PersonAvatar } from '../components/PersonAvatar';
 import { buildPersonProfilePath } from '../utils/castFilmography';
 

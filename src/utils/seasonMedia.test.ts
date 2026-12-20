@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFallbackAnimeEntry, type AnimeEntry } from '../data/mockData';
+import { createFallbackAnimeEntry, type AnimeEntry } from '../types/anime';
 import type { AioMetaData } from '../api/aioMeta';
 import {
   isNumberedSeasonTitle,

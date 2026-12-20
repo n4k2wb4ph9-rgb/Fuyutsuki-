@@ -2,7 +2,7 @@
  * Multi-source anime search: AniList + Jikan (MAL) + Kitsu.
  * Results are normalized to AnimeEntry and deduped by AniList/MAL id.
  */
-import type { AnimeEntry, ArtTheme } from '../data/mockData';
+import type { AnimeEntry, ArtTheme } from '../types/anime';
 import { searchAnime as searchAniListOnly } from './anilist';
 
 const JIKAN_BASE = 'https://api.jikan.moe/v4';

@@ -16,7 +16,7 @@ import {
   Bell,
   User,
 } from 'lucide-react';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from './ArtworkDisplay';
 import { HeroTitle } from './HeroTitle';
@@ -24,6 +24,7 @@ import { WATCH_STATUS_LABELS, type WatchStatus } from '../utils/catalog';
 import { splitDetailTitle } from '../utils/detailFormatters';
 import { formatHomeHeroMeta } from '../utils/homeCarousels';
 import { getAnimeDisplayTitle } from '../utils/animePresentation';
+import { buildLogoCrossfadeKey } from '../services/artworkResolver';
 
 const STATUS_OPTIONS: WatchStatus[] = [
   'watching',
@@ -39,6 +40,7 @@ interface HomeHeroSectionProps {
   activeAnime?: AnimeEntry;
   effectiveHeroBackdropUrl?: string;
   effectiveHeroLogoUrl: string;
+  logoAspectRatio?: number;
   aioHeroResolved: boolean;
   isLoadingTrending: boolean;
   onSelectIndex: (index: number) => void;
@@ -54,6 +56,7 @@ export function HomeHeroSection({
   activeAnime,
   effectiveHeroBackdropUrl,
   effectiveHeroLogoUrl,
+  logoAspectRatio,
   aioHeroResolved,
   isLoadingTrending,
   onSelectIndex,
@@ -203,20 +206,20 @@ export function HomeHeroSection({
                     className="absolute inset-0 cursor-grab active:cursor-grabbing touch-pan-y"
                     style={{ touchAction: 'pan-y' }}
                   >
-                    {/* Mobile portrait key art (1-to-1 with Apple TV iOS vertical framing) */}
+                    {/* Mobile portrait key art (center 20% vertical crop) */}
                     <div className="h-full w-full sm:hidden">
                       <ArtworkDisplay
-                        imageUrl={effectiveHeroBackdropUrl || activeAnime.anikuraBanner || activeAnime.bannerImage || activeAnime.heroUrl}
+                        imageUrl={effectiveHeroBackdropUrl}
                         alt={displayTitle}
                         anime={activeAnime}
                         artTheme={activeAnime.artTheme}
                         variant="hero"
                         strictWideArtwork
-                        className="h-full w-full object-cover object-top"
+                        className="h-full w-full object-cover object-[50%_20%]"
                       />
                     </div>
 
-                    {/* Desktop & tablet widescreen framing */}
+                    {/* Desktop & tablet widescreen framing (center 20% vertical crop) */}
                     <div className="hidden h-full w-full sm:block">
                       <ArtworkDisplay
                         imageUrl={effectiveHeroBackdropUrl}
@@ -225,7 +228,7 @@ export function HomeHeroSection({
                         artTheme={activeAnime.artTheme}
                         variant="hero"
                         strictWideArtwork
-                        className="h-full w-full object-cover object-[50%_22%]"
+                        className="h-full w-full object-cover object-[50%_20%]"
                       />
                     </div>
                   </motion.div>
@@ -261,8 +264,10 @@ export function HomeHeroSection({
                 >
                   {effectiveHeroLogoUrl ? (
                     <HeroTitle
+                      key={buildLogoCrossfadeKey(activeAnime.id, 1, effectiveHeroLogoUrl)}
                       title={splitTitle.mainTitle}
                       logoUrl={effectiveHeroLogoUrl}
+                      logoAspectRatio={logoAspectRatio}
                       mediaFormat={activeAnime.mediaFormat || activeAnime.rawFormat}
                       loading={!aioHeroResolved}
                       align="center"

@@ -14,7 +14,7 @@ import {
   useAnimeTitleResolver,
 } from '../components/AnimeTitleText';
 import { useAppState } from '../context/AppStateContext';
-import type { ArtTheme } from '../data/mockData';
+import type { ArtTheme } from '../types/anime';
 import {
   categorizeActorFilmography,
   type ActorFilmographyCategory,

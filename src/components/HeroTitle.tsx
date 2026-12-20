@@ -53,14 +53,10 @@ export function HeroTitle({
             setFailed(true);
             onLogoError?.();
           }}
-          style={
-            resolvedLogoAspectRatio && Number.isFinite(resolvedLogoAspectRatio) && resolvedLogoAspectRatio > 0
-              ? { aspectRatio: String(resolvedLogoAspectRatio) }
-              : undefined
-          }
-          className={`${maxHeightClassName} w-auto max-w-[82%] border-0 bg-transparent object-contain transition-opacity duration-500 ease-out ${
+          className={`${maxHeightClassName} h-auto w-auto max-w-[82%] border-0 bg-transparent object-contain transition-opacity duration-500 ease-out ${
             loaded ? 'opacity-100' : 'opacity-0'
           } ${align === 'center' ? 'mx-auto' : 'mr-auto'}`}
+          data-target-aspect={String(resolvedLogoAspectRatio)}
         />
       </div>
     );

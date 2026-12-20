@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Film, Play, Plus, Check } from 'lucide-react';
-import { type AnimeEntry } from '../data/mockData';
+import { type AnimeEntry } from '../types/anime';
 import { fetchAnimeMovies } from '../api/anilist';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';

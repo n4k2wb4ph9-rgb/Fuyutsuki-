@@ -5,7 +5,7 @@ import {
   findGenreCategory,
   deduplicateAnimeShelves,
 } from './genreData';
-import { createFallbackAnimeEntry, type AnimeEntry } from '../data/mockData';
+import { createFallbackAnimeEntry, type AnimeEntry } from '../types/anime';
 
 test('APPLE_TV_GENRE_CATEGORIES contains expected 3-column Apple TV grid categories', () => {
   assert.ok(APPLE_TV_GENRE_CATEGORIES.length >= 12);

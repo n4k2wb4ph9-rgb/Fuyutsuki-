@@ -16,7 +16,7 @@ import {
   searchAnimeEverywhere as searchAnime,
   searchLocalAnime,
 } from '../api/searchCatalog';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 import { groupSequelsForSearch } from '../utils/searchGrouping';
 import {
   formatSearchResultMeta,

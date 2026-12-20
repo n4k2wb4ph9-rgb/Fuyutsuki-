@@ -22,7 +22,7 @@ import {
   ALL_ANIME_LIST,
   createFallbackAnimeEntry,
   type AnimeEntry,
-} from '../data/mockData';
+} from '../types/anime';
 import {
   fetchTrendingAnime,
   fetchSimulcasts,
@@ -989,7 +989,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     if (id && catalogRef.current[id]) {
       return catalogRef.current[id];
     }
-    return trendingRef.current[0] ?? createFallbackAnimeEntry(id);
+    return createFallbackAnimeEntry(id);
   }, []);
 
   const toggleLibrary = useCallback(

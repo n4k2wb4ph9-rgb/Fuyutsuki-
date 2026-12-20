@@ -16,7 +16,7 @@ import {
   Bell,
   CheckCircle2,
 } from 'lucide-react';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 import { useAppState } from '../context/AppStateContext';
 import { HeroTitle } from './HeroTitle';
 import { RatingMetricsRow } from './RatingMetricsRow';
@@ -29,6 +29,11 @@ import {
   formatDetailGenreRow,
   splitDetailTitle,
 } from '../utils/detailFormatters';
+import {
+  buildHeroCrossfadeKey,
+  buildLogoCrossfadeKey,
+  preloadImage,
+} from '../services/artworkResolver';
 
 const STATUS_OPTIONS: WatchStatus[] = [
   'watching',
@@ -64,32 +69,68 @@ function AgeCheckIcon() {
 function CrossfadeHeroArt({
   imageUrl,
   alt,
+  artKey,
+  isLoading = false,
   className,
   onError,
 }: {
   imageUrl?: string;
   alt: string;
+  artKey: string;
+  isLoading?: boolean;
   className: string;
   onError: () => void;
 }) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  useEffect(() => setFailedUrl(null), [imageUrl]);
+  const shouldReduceMotion = useReducedMotion();
+  const [readyArt, setReadyArt] = useState<{ key: string; url: string } | null>(null);
+  const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    const requestId = ++requestIdRef.current;
+    if (!imageUrl || isLoading) {
+      setReadyArt(null);
+      return;
+    }
+    const controller = new AbortController();
+    // Immediately clear old season's art while the new season's art preloads.
+    setReadyArt(null);
+    preloadImage(imageUrl, controller.signal).then((ok) => {
+      if (controller.signal.aborted || requestIdRef.current !== requestId) return;
+      if (ok) {
+        setReadyArt({ key: artKey, url: imageUrl });
+      } else {
+        onError();
+      }
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [imageUrl, artKey, isLoading, onError]);
+
+  const activeArt = !isLoading && readyArt && readyArt.key === artKey ? readyArt : null;
 
   return (
     <div className={`relative h-full w-full bg-black ${className}`}>
-      {imageUrl && failedUrl !== imageUrl && (
-        <img
-          src={imageUrl}
-          alt={alt}
-          referrerPolicy="no-referrer"
-          className="absolute inset-0"
-          style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }}
-          onError={() => {
-            setFailedUrl(imageUrl);
-            onError();
-          }}
-        />
-      )}
+      <AnimatePresence mode="sync" initial={false}>
+        {activeArt && (
+          <motion.img
+            key={activeArt.key}
+            src={activeArt.url}
+            alt={alt}
+            referrerPolicy="no-referrer"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: shouldReduceMotion ? 0.01 : 0.45, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute inset-0 h-full w-full"
+            style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }}
+            onError={() => {
+              setReadyArt((prev) => (prev?.key === activeArt.key ? null : prev));
+              onError();
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -108,8 +149,10 @@ interface DetailHeroSectionProps {
   resolvedWriterCredit?: string;
   heroImageUrl?: string;
   logoUrl?: string;
+  logoAspectRatio?: number;
   usingParentLogoFallback?: boolean;
   aioMetaResolved: boolean;
+  isHeroLoading?: boolean;
   runtimeLabel: string;
   currentSeasonNumber: number;
   firstEpisodeNumber: number;
@@ -135,8 +178,10 @@ export function DetailHeroSection({
   resolvedWriterCredit,
   heroImageUrl,
   logoUrl,
+  logoAspectRatio,
   usingParentLogoFallback = false,
   aioMetaResolved,
+  isHeroLoading = false,
   runtimeLabel,
   currentSeasonNumber,
   firstEpisodeNumber,
@@ -235,7 +280,8 @@ export function DetailHeroSection({
     duration: shouldReduceMotion ? 0.01 : 0.45,
     ease: [0.22, 1, 0.36, 1] as const,
   };
-  const titleArtKey = `s${currentSeasonNumber}:${logoUrl || ''}:${mainTitle}:${titleNameParts.subtitle || ''}`;
+  const heroArtKey = buildHeroCrossfadeKey(resolvedId || anime.id, currentSeasonNumber, heroImageUrl);
+  const titleArtKey = buildLogoCrossfadeKey(resolvedId || anime.id, currentSeasonNumber, logoUrl);
 
   return (
     <section aria-label={resolvedTitle} className="relative w-full overflow-hidden bg-black">
@@ -292,9 +338,10 @@ export function DetailHeroSection({
           className="absolute inset-0 h-full w-full"
         >
           <CrossfadeHeroArt
-            key={`poster-${anime.id}`}
+            artKey={heroArtKey}
             imageUrl={heroImageUrl}
             alt={resolvedTitle}
+            isLoading={isHeroLoading}
             onError={onBackgroundError}
             className="h-full w-full"
           />
@@ -324,10 +371,12 @@ export function DetailHeroSection({
               {logoUrl ? (
                 <div className="flex w-full flex-col items-center text-center">
                   <HeroTitle
+                    key={titleArtKey}
                     title={mainTitle}
                     logoUrl={logoUrl}
+                    logoAspectRatio={logoAspectRatio}
                     mediaFormat={anime.mediaFormat || anime.rawFormat}
-                    loading={!aioMetaResolved}
+                    loading={!aioMetaResolved || isHeroLoading}
                     align="center"
                     maxHeightClassName="max-h-[96px] sm:max-h-[120px]"
                     onLogoError={onLogoError}

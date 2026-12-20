@@ -8,7 +8,7 @@ import {
   AnimeTitleText,
   useAnimeTitleResolver,
 } from '../components/AnimeTitleText';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 
 export function CategoryListPage() {
   const getAnimeTitle = useAnimeTitleResolver();

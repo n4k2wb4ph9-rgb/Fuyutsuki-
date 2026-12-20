@@ -12,6 +12,7 @@ type ResolveInput = {
   year?: number;
   format?: string;
   seasonNumber?: number;
+  artworkType?: TmdbArtworkType;
 };
 
 type TmdbPoster = {
@@ -22,6 +23,8 @@ type TmdbPoster = {
   vote_average?: number;
   vote_count?: number;
 };
+
+export type TmdbArtworkType = 'logo' | 'hero' | 'poster';
 
 type TmdbHeroSuccess = {
   ok: true;
@@ -35,6 +38,7 @@ type TmdbHeroSuccess = {
   logoPath?: string;
   logoWidth?: number | null;
   logoHeight?: number | null;
+  logoLanguage?: string | null;
   width: number | null;
   height: number | null;
   iso_639_1: string | null;
@@ -56,6 +60,7 @@ const REQUEST_TIMEOUT_MS = 6_000;
 const SUCCESS_TTL_MS = 24 * 60 * 60_000;
 const FAILURE_TTL_MS = 5 * 60_000;
 const cache = new Map<string, { expiresAt: number; value: TmdbHeroResponse }>();
+let warnedMissingTmdbConfig = false;
 
 type MediaHint = { tmdbId?: number; mediaType?: TmdbMediaType; title?: string; year?: number; format?: string };
 
@@ -371,46 +376,126 @@ function posterPath(value: unknown): string | undefined {
   return value;
 }
 
-const SHOW_TITLE_ART_ASPECT = 716 / 301;
-const MOVIE_TITLE_ART_ASPECT = 1270 / 269;
-const POSTER_ART_ASPECT = 2000 / 3000;
+export const SHOW_TITLE_ART_ASPECT = 716 / 301;
+export const MOVIE_TITLE_ART_ASPECT = 1270 / 269;
+export const POSTER_ART_ASPECT = 2000 / 3000;
+
+export function buildTmdbArtworkCacheKey(params: {
+  mediaType: TmdbMediaType | 'unknown';
+  tmdbId: number | string;
+  seasonNumber?: number | null;
+  artworkType: TmdbArtworkType;
+}): string {
+  const seasonSegment =
+    typeof params.seasonNumber === 'number' && Number.isInteger(params.seasonNumber) && params.seasonNumber >= 0
+      ? `s${params.seasonNumber}`
+      : 'show';
+  return `v2_${params.mediaType}_${params.tmdbId}_${seasonSegment}_${params.artworkType}`;
+}
 
 function titleArtAspect(mediaType: TmdbMediaType): number {
   return mediaType === 'movie' ? MOVIE_TITLE_ART_ASPECT : SHOW_TITLE_ART_ASPECT;
 }
 
-function sortByPosterAspect(images: TmdbPoster[]): TmdbPoster[] {
-  const ratioDistance = (image: TmdbPoster) => {
-    const ratio = image.width && image.height ? image.width / image.height : 0;
-    return ratio > 0 ? Math.abs(Math.log(ratio / POSTER_ART_ASPECT)) : Number.POSITIVE_INFINITY;
-  };
-  return [...images].sort((a, b) => ratioDistance(a) - ratioDistance(b) ||
-    ((b.width ?? 0) * (b.height ?? 0)) - ((a.width ?? 0) * (a.height ?? 0)) ||
-    posterPopularity(b) - posterPopularity(a));
+function posterAspectDistance(image: TmdbPoster): number {
+  const ratio = image.width && image.height ? image.width / image.height : 0;
+  return ratio > 0 ? Math.abs(Math.log(ratio / POSTER_ART_ASPECT)) : Number.POSITIVE_INFINITY;
 }
 
-function selectTitleLogo(rawLogos: unknown, mediaType: TmdbMediaType): TmdbPoster | undefined {
+function isTargetPosterResolution(image: TmdbPoster): boolean {
+  return (image.width ?? 0) >= 2000 && (image.height ?? 0) >= 3000;
+}
+
+function comparePosterQuality(a: TmdbPoster, b: TmdbPoster): number {
+  const aTarget = Number(isTargetPosterResolution(a));
+  const bTarget = Number(isTargetPosterResolution(b));
+  if (bTarget !== aTarget) return bTarget - aTarget;
+
+  const aDist = posterAspectDistance(a);
+  const bDist = posterAspectDistance(b);
+  if (Math.abs(aDist - bDist) > 1e-4) return aDist - bDist;
+
+  const aPop = posterPopularity(a);
+  const bPop = posterPopularity(b);
+  if (bPop !== aPop) return bPop - aPop;
+
+  const aAvg = a.vote_average ?? 0;
+  const bAvg = b.vote_average ?? 0;
+  if (bAvg !== aAvg) return bAvg - aAvg;
+
+  const aCount = a.vote_count ?? 0;
+  const bCount = b.vote_count ?? 0;
+  if (bCount !== aCount) return bCount - aCount;
+
+  return ((b.width ?? 0) * (b.height ?? 0)) - ((a.width ?? 0) * (a.height ?? 0));
+}
+
+export function selectBestPoster(
+  rawPosters: unknown,
+  fallbackPosterPath?: string | null,
+): { poster?: TmdbPoster; source: 'null' | 'ja' | 'en' | 'poster_path' | 'none'; postersCount: number; languageNeutralCount: number; japaneseCount: number } {
+  const posters = (Array.isArray(rawPosters) ? rawPosters : [])
+    .map((item) => asRecord(item) as TmdbPoster | undefined)
+    .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
+  const languageNeutral = posters.filter((poster) => poster.iso_639_1 === null);
+  const japanese = posters.filter((poster) => poster.iso_639_1 === 'ja');
+  const english = posters.filter((poster) => poster.iso_639_1 === 'en');
+
+  const sortTier = (tier: TmdbPoster[]) => [...tier].sort(comparePosterQuality);
+  if (languageNeutral.length > 0) {
+    return { poster: sortTier(languageNeutral)[0], source: 'null', postersCount: posters.length, languageNeutralCount: languageNeutral.length, japaneseCount: japanese.length };
+  }
+  if (japanese.length > 0) {
+    return { poster: sortTier(japanese)[0], source: 'ja', postersCount: posters.length, languageNeutralCount: 0, japaneseCount: japanese.length };
+  }
+  if (english.length > 0) {
+    return { poster: sortTier(english)[0], source: 'en', postersCount: posters.length, languageNeutralCount: 0, japaneseCount: 0 };
+  }
+  const cleanFallback = posterPath(fallbackPosterPath);
+  if (cleanFallback) {
+    return {
+      poster: { file_path: cleanFallback, iso_639_1: null, width: undefined, height: undefined },
+      source: 'poster_path',
+      postersCount: posters.length,
+      languageNeutralCount: 0,
+      japaneseCount: 0,
+    };
+  }
+  return { poster: undefined, source: 'none', postersCount: posters.length, languageNeutralCount: 0, japaneseCount: 0 };
+}
+
+export function selectTitleLogo(rawLogos: unknown, mediaType: TmdbMediaType): TmdbPoster | undefined {
   const logos = (Array.isArray(rawLogos) ? rawLogos : [])
     .map((item) => asRecord(item) as TmdbPoster | undefined)
     .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
+  const targetAspect = titleArtAspect(mediaType);
+  // Strict language tiebreaker: "en" > "ja" > null > other
   const languageRank = (image: TmdbPoster) =>
-    image.iso_639_1 === null ? 0 : image.iso_639_1 === 'en' ? 1 : image.iso_639_1 === 'ja' ? 2 : 3;
+    image.iso_639_1 === 'en' ? 0 : image.iso_639_1 === 'ja' ? 1 : image.iso_639_1 === null ? 2 : 3;
+  const ratioDistance = (item: TmdbPoster) => {
+    const ratio = item.width && item.height ? item.width / item.height : 0;
+    return ratio > 0 ? Math.abs(Math.log(ratio / targetAspect)) : Number.POSITIVE_INFINITY;
+  };
   return [...logos].sort((a, b) => {
-    const ratioDistance = (item: TmdbPoster) => {
-      const ratio = item.width && item.height ? item.width / item.height : 0;
-      return ratio > 0 ? Math.abs(Math.log(ratio / titleArtAspect(mediaType))) : Number.POSITIVE_INFINITY;
-    };
-    return ratioDistance(a) - ratioDistance(b) ||
-      languageRank(a) - languageRank(b) ||
-      ((b.width ?? 0) * (b.height ?? 0)) - ((a.width ?? 0) * (a.height ?? 0)) ||
-      posterPopularity(b) - posterPopularity(a);
+    const aDist = ratioDistance(a);
+    const bDist = ratioDistance(b);
+    if (Math.abs(aDist - bDist) > 1e-4) return aDist - bDist;
+    const langDiff = languageRank(a) - languageRank(b);
+    if (langDiff !== 0) return langDiff;
+    const popDiff = posterPopularity(b) - posterPopularity(a);
+    if (popDiff !== 0) return popDiff;
+    const avgDiff = (b.vote_average ?? 0) - (a.vote_average ?? 0);
+    if (avgDiff !== 0) return avgDiff;
+    const countDiff = (b.vote_count ?? 0) - (a.vote_count ?? 0);
+    if (countDiff !== 0) return countDiff;
+    return ((b.width ?? 0) * (b.height ?? 0)) - ((a.width ?? 0) * (a.height ?? 0));
   })[0];
 }
 
 async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: AbortSignal): Promise<{
   poster?: TmdbPoster;
   logo?: TmdbPoster;
-  source: 'null' | 'primary';
+  source: 'null' | 'ja' | 'en' | 'poster_path' | 'none';
   postersCount: number;
   languageNeutralCount: number;
 } | null> {
@@ -428,35 +513,32 @@ async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: Ab
 
   const details = asRecord(response.json);
   const images = asRecord(details?.images);
-  const posters = (Array.isArray(images?.posters) ? images.posters : [])
-    .map((item) => asRecord(item) as TmdbPoster | undefined)
-    .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
-  const japanese = posters.filter((poster) => poster.iso_639_1 === 'ja');
-  const languageNeutral = posters.filter((poster) => poster.iso_639_1 === null);
+  const topLevelPoster = posterPath(details?.poster_path);
+  const posterPick = selectBestPoster(images?.posters, topLevelPoster);
   const logo = selectTitleLogo(images?.logos, mediaType);
   console.info('[TMDB] logo assets count:', Array.isArray(images?.logos) ? images.logos.length : 0);
   console.info('[TMDB] selected title logo:', logo?.file_path ?? null);
-  console.info('[TMDB] posters count:', posters.length);
-  console.info('[TMDB] Japanese posters count:', japanese.length);
-  console.info('[TMDB] language-neutral posters count:', languageNeutral.length);
+  console.info('[TMDB] posters count:', posterPick.postersCount);
+  console.info('[TMDB] Japanese posters count:', posterPick.japaneseCount);
+  console.info('[TMDB] language-neutral posters count:', posterPick.languageNeutralCount);
 
-  const highResolutionNeutral = languageNeutral.filter((poster) =>
-    (poster.width ?? 0) >= 1000 && (poster.height ?? 0) >= 1500
-  );
-  const selected = sortByPosterAspect(highResolutionNeutral.length ? highResolutionNeutral : languageNeutral)[0];
-  const source: 'null' | 'primary' = selected ? 'null' : 'primary';
-
-  if (!selected?.file_path && !logo?.file_path) return null;
-  if (selected?.file_path) console.info('[TMDB] selected poster:', {
-    file_path: selected.file_path,
-    iso_639_1: selected.iso_639_1 ?? null,
-    width: selected.width ?? null,
-    height: selected.height ?? null,
-    vote_average: selected.vote_average ?? null,
-    vote_count: selected.vote_count ?? null,
-    source,
+  if (!posterPick.poster?.file_path && !logo?.file_path) return null;
+  if (posterPick.poster?.file_path) console.info('[TMDB] selected poster:', {
+    file_path: posterPick.poster.file_path,
+    iso_639_1: posterPick.poster.iso_639_1 ?? null,
+    width: posterPick.poster.width ?? null,
+    height: posterPick.poster.height ?? null,
+    vote_average: posterPick.poster.vote_average ?? null,
+    vote_count: posterPick.poster.vote_count ?? null,
+    source: posterPick.source,
   });
-  return { poster: selected, logo, source, postersCount: posters.length, languageNeutralCount: languageNeutral.length };
+  return {
+    poster: posterPick.poster,
+    logo,
+    source: posterPick.source,
+    postersCount: posterPick.postersCount,
+    languageNeutralCount: posterPick.languageNeutralCount,
+  };
 }
 
 async function fetchSeasonArtwork(
@@ -474,16 +556,19 @@ async function fetchSeasonArtwork(
   const normalize = (value: unknown) => typeof value === 'string'
     ? value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
     : '';
-  // Prefer title matches before the numeric index so AniList/TMDB numbering
-  // disagreements (especially named finales and Specials) can resolve correctly.
+  // Prefer explicit title matches before numeric index so AniList/TMDB numbering
+  // disagreements (especially named finales and Specials) can resolve accurately.
+  // Never match a generic show title onto Season 1 when requestedSeason !== 1.
   let season: Record<string, unknown> | undefined;
   if (title) {
     const key = normalize(title);
     season = list.find((item) => {
+      const candidateNum = Number(item.season_number);
+      if (requestedSeason !== 1 && candidateNum === 1) return false;
+      if (requestedSeason === 0 && candidateNum !== 0) return false;
       const name = normalize(item.name);
       if (!name || !(name === key || name.includes(key) || key.includes(name))) return false;
       const titleSuffix = key.startsWith(name) ? key.slice(name.length).trim() : '';
-      // Do not mistake the show-level title in a sequel title for that season's name.
       if (titleSuffix && /\b(?:season|special|ova|oad)\b/.test(titleSuffix)) return false;
       return true;
     });
@@ -500,22 +585,20 @@ async function fetchSeasonArtwork(
   if (result.status < 200 || result.status >= 300) return null;
   const details = asRecord(result.json);
   const images = asRecord(details?.images);
-  const allPosters = (Array.isArray(images?.posters) ? images.posters : [])
-    .map((item) => asRecord(item) as TmdbPoster | undefined)
-    .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
-  const posters = allPosters.filter((item) => item.iso_639_1 === null);
   const seasonPosterPath = posterPath(details?.poster_path);
-  const poster = (seasonPosterPath && posters.find((item) => item.file_path === seasonPosterPath)) ||
-    sortByPosterAspect(posters)[0];
+  const posterPick = selectBestPoster(images?.posters, seasonPosterPath);
+  const poster = posterPick.poster;
   const hero = poster;
+  // Strictly use ONLY this season's logo array — never inherit Season 1's logo.
   const logo = selectTitleLogo(images?.logos, 'tv');
   console.info('[TMDB] season artwork:', {
     tmdbId, requestedSeason, actualSeason, title: season.name,
     imageCounts: {
-      posters: allPosters.length,
-      noLanguagePosters: posters.length,
+      posters: posterPick.postersCount,
+      noLanguagePosters: posterPick.languageNeutralCount,
       logos: Array.isArray(images?.logos) ? images.logos.length : 0,
     },
+    posterSource: posterPick.source,
     poster: poster?.file_path ?? null,
     hero: hero?.file_path ?? null,
     logo: logo?.file_path ?? null,
@@ -542,12 +625,23 @@ export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal)
 
   const { token, apiKey } = credentials();
   const authMode = token ? 'bearer' : apiKey ? 'api_key' : 'none';
-  const cacheKey = [input.tmdbId, input.mediaType, input.kitsuId, input.malId, input.anilistId, input.anikuraId, cleanTitle(title), cleanTitle(nativeTitle), input.year, format, input.seasonNumber, authMode].join('|');
+  const cacheMediaType = input.mediaType || mediaTypeFromFormat(format) || 'unknown';
+  const cacheArtworkType = input.artworkType || 'hero';
+  const cacheId = input.tmdbId ?? `al-${input.anilistId || input.malId || input.kitsuId || cleanTitle(title) || 'none'}`;
+  const cacheKey = `${buildTmdbArtworkCacheKey({
+    mediaType: cacheMediaType,
+    tmdbId: cacheId,
+    seasonNumber: input.seasonNumber,
+    artworkType: cacheArtworkType,
+  })}_${authMode}`;
   const cached = cache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return { ...cached.value, cached: true } as TmdbHeroResponse;
 
   if (!token && !apiKey) {
-    console.error('[TMDB] Configuration error: set TMDB_ACCESS_TOKEN (recommended) or TMDB_API_KEY on the backend.');
+    if (!warnedMissingTmdbConfig) {
+      warnedMissingTmdbConfig = true;
+      console.warn('[TMDB] Not configured: set TMDB_ACCESS_TOKEN (recommended) or TMDB_API_KEY on the backend to enable TMDB hero artwork and logos.');
+    }
     const failure: TmdbHeroResponse = { ok: false, reason: 'not_configured', error: 'TMDB is not configured on the server.' };
     cacheResult(cacheKey, failure, FAILURE_TTL_MS);
     return failure;
@@ -632,6 +726,7 @@ export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal)
         ok: true, source: 'tmdb', tmdbId, mediaType: 'tv', heroUrl,
         posterUrl, posterPath: season.poster?.file_path, logoUrl, logoPath: season.logo?.file_path,
         logoWidth: season.logo?.width ?? null, logoHeight: season.logo?.height ?? null,
+        logoLanguage: season.logo?.iso_639_1 ?? null,
         width: season.hero?.width ?? season.poster?.width ?? null, height: season.hero?.height ?? season.poster?.height ?? null,
         iso_639_1: season.poster?.iso_639_1 ?? null, cached: false,
         seasonNumber: input.seasonNumber, resolvedSeasonNumber: season.actualSeason,
@@ -661,6 +756,7 @@ export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal)
         logoPath,
         logoWidth: typeof result.logo?.width === 'number' ? result.logo.width : null,
         logoHeight: typeof result.logo?.height === 'number' ? result.logo.height : null,
+        logoLanguage: result.logo?.iso_639_1 ?? null,
         width: typeof result.poster?.width === 'number' ? result.poster.width : null,
         height: typeof result.poster?.height === 'number' ? result.poster.height : null,
         iso_639_1: result.poster?.iso_639_1 ?? null,

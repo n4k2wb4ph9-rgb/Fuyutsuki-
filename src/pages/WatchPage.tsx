@@ -8,7 +8,7 @@ import {
 import { useAppState } from '../context/AppStateContext';
 import { fetchAnimeById } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
 import { getSavedResumeTime } from '../utils/catalog';
 import {

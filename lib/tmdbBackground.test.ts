@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { getTmdbHealth, resolveTmdbHero } from './tmdbBackground.ts';
+import {
+  buildTmdbArtworkCacheKey,
+  getTmdbHealth,
+  resolveTmdbHero,
+  selectBestPoster,
+  selectTitleLogo,
+} from './tmdbBackground.ts';
 
 const originalFetch = globalThis.fetch;
 const originalNow = Date.now;
@@ -60,16 +66,17 @@ test('ERASED selects the high-resolution language-neutral 2:3 poster and request
   assert.equal(result.iso_639_1, null);
 });
 
-test('prefers a language-neutral TMDB title logo and selects the 716:301 wordmark asset', async () => {
+test('prefers English > Japanese > null TMDB title logo with the 716:301 wordmark ratio', async () => {
   configureToken();
   globalThis.fetch = (async () => new Response(JSON.stringify({
     poster_path: '/poster.jpg',
     images: {
       posters: [{ file_path: '/poster.jpg', iso_639_1: null, width: 1000, height: 1500 }],
       logos: [
-        { file_path: '/english-title-logo.png', iso_639_1: 'en', width: 1432, height: 602 },
-        { file_path: '/neutral-16x9-logo.png', iso_639_1: null, width: 1920, height: 1080 },
         { file_path: '/neutral-title-logo-716x301.png', iso_639_1: null, width: 1432, height: 602 },
+        { file_path: '/ja-title-logo-716x301.png', iso_639_1: 'ja', width: 1432, height: 602 },
+        { file_path: '/neutral-16x9-logo.png', iso_639_1: null, width: 1920, height: 1080 },
+        { file_path: '/english-title-logo.png', iso_639_1: 'en', width: 1432, height: 602 },
       ],
     },
   }), { status: 200 })) as typeof fetch;
@@ -77,10 +84,11 @@ test('prefers a language-neutral TMDB title logo and selects the 716:301 wordmar
   const result = await resolveTmdbHero({ tmdbId: 76544, mediaType: 'tv' });
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.equal(result.logoPath, '/neutral-title-logo-716x301.png');
-    assert.equal(result.logoUrl, 'https://image.tmdb.org/t/p/original/neutral-title-logo-716x301.png');
+    assert.equal(result.logoPath, '/english-title-logo.png');
+    assert.equal(result.logoUrl, 'https://image.tmdb.org/t/p/original/english-title-logo.png');
     assert.equal(result.logoWidth, 1432);
     assert.equal(result.logoHeight, 602);
+    assert.equal(result.logoLanguage, 'en');
     assert.equal(result.posterUrl, 'https://image.tmdb.org/t/p/original/poster.jpg');
   }
 });
@@ -102,7 +110,7 @@ test('resolves a TMDB title logo even when the record has no poster artwork', as
   }
 });
 
-test('rejects language-tagged posters when no language-neutral poster exists', async () => {
+test('falls back to Japanese 2000x3000 poster when no language-neutral poster exists', async () => {
   configureToken();
   globalThis.fetch = (async () => new Response(JSON.stringify({
     images: { posters: [
@@ -112,7 +120,13 @@ test('rejects language-tagged posters when no language-neutral poster exists', a
   }), { status: 200 })) as typeof fetch;
 
   const result = await resolveTmdbHero({ tmdbId: 8765, mediaType: 'tv' });
-  assert.deepEqual(result, { ok: false, reason: 'no_poster' });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.posterPath, '/japanese-lower-score.jpg');
+    assert.equal(result.iso_639_1, 'ja');
+    assert.equal(result.width, 2000);
+    assert.equal(result.height, 3000);
+  }
 });
 
 test('language-neutral movie posters take priority over Japanese and top-level primary art', async () => {
@@ -133,7 +147,7 @@ test('language-neutral movie posters take priority over Japanese and top-level p
   }
 });
 
-test('movie does not use language-tagged or unclassified primary art without a no-language poster', async () => {
+test('movie falls back to Japanese poster before top-level poster_path when no null poster exists', async () => {
   configureToken();
   globalThis.fetch = (async () => new Response(JSON.stringify({
     poster_path: '/primary-original.jpg',
@@ -143,10 +157,14 @@ test('movie does not use language-tagged or unclassified primary art without a n
   }), { status: 200 })) as typeof fetch;
 
   const result = await resolveTmdbHero({ tmdbId: 20002, mediaType: 'movie' });
-  assert.deepEqual(result, { ok: false, reason: 'no_poster' });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.posterPath, '/japanese-alt.jpg');
+    assert.equal(result.iso_639_1, 'ja');
+  }
 });
 
-test('does not select English or unclassified top-level art when no language-neutral poster exists', async () => {
+test('falls back to English poster and then top-level poster_path when null and ja are absent', async () => {
   configureToken();
   const responses = [
     { images: { posters: [
@@ -158,9 +176,16 @@ test('does not select English or unclassified top-level art when no language-neu
   globalThis.fetch = (async () => new Response(JSON.stringify(responses.shift()), { status: 200 })) as typeof fetch;
 
   const first = await resolveTmdbHero({ tmdbId: 30001, mediaType: 'tv' });
-  assert.deepEqual(first, { ok: false, reason: 'no_poster' });
+  assert.equal(first.ok, true);
+  if (first.ok) {
+    assert.equal(first.posterPath, '/english-largest.jpg');
+    assert.equal(first.iso_639_1, 'en');
+  }
   const second = await resolveTmdbHero({ tmdbId: 30002, mediaType: 'movie' });
-  assert.deepEqual(second, { ok: false, reason: 'no_poster' });
+  assert.equal(second.ok, true);
+  if (second.ok) {
+    assert.equal(second.posterPath, '/top-level-poster.jpg');
+  }
 });
 
 test('movie anime uses the TMDB movie details endpoint', async () => {
@@ -398,4 +423,62 @@ test('movie title logos prefer the 1270:269 wordmark ratio', async () => {
     assert.equal(result.logoWidth, 1270);
     assert.equal(result.logoHeight, 269);
   }
+});
+
+test('selectBestPoster enforces null > ja > en > poster_path and prefers 2000x3000 2:3', () => {
+  const withNull = selectBestPoster([
+    { file_path: '/en-big.jpg', iso_639_1: 'en', width: 2000, height: 3000, vote_average: 10, vote_count: 100 },
+    { file_path: '/null-small.jpg', iso_639_1: null, width: 1000, height: 1500, vote_average: 9, vote_count: 50 },
+    { file_path: '/null-2000.jpg', iso_639_1: null, width: 2000, height: 3000, vote_average: 7, vote_count: 10 },
+  ], '/top.jpg');
+  assert.equal(withNull.source, 'null');
+  assert.equal(withNull.poster?.file_path, '/null-2000.jpg');
+
+  const withJa = selectBestPoster([
+    { file_path: '/en.jpg', iso_639_1: 'en', width: 2000, height: 3000 },
+    { file_path: '/ja.jpg', iso_639_1: 'ja', width: 2000, height: 3000 },
+  ], '/top.jpg');
+  assert.equal(withJa.source, 'ja');
+  assert.equal(withJa.poster?.file_path, '/ja.jpg');
+
+  const withEn = selectBestPoster([
+    { file_path: '/en.jpg', iso_639_1: 'en', width: 2000, height: 3000 },
+  ], '/top.jpg');
+  assert.equal(withEn.source, 'en');
+  assert.equal(withEn.poster?.file_path, '/en.jpg');
+
+  const withFallback = selectBestPoster([], '/top.jpg');
+  assert.equal(withFallback.source, 'poster_path');
+  assert.equal(withFallback.poster?.file_path, '/top.jpg');
+});
+
+test('selectTitleLogo ranks aspect ratio first, then en > ja > null, then votes', () => {
+  const tvLogo = selectTitleLogo([
+    { file_path: '/null.png', iso_639_1: null, width: 716, height: 301, vote_average: 10, vote_count: 50 },
+    { file_path: '/ja.png', iso_639_1: 'ja', width: 716, height: 301, vote_average: 10, vote_count: 50 },
+    { file_path: '/en-low.png', iso_639_1: 'en', width: 716, height: 301, vote_average: 5, vote_count: 5 },
+    { file_path: '/en-high.png', iso_639_1: 'en', width: 716, height: 301, vote_average: 9, vote_count: 40 },
+  ], 'tv');
+  assert.equal(tvLogo?.file_path, '/en-high.png');
+
+  const movieLogo = selectTitleLogo([
+    { file_path: '/tv-ratio.png', iso_639_1: 'en', width: 716, height: 301 },
+    { file_path: '/movie-ratio.png', iso_639_1: 'ja', width: 1270, height: 269 },
+  ], 'movie');
+  assert.equal(movieLogo?.file_path, '/movie-ratio.png');
+});
+
+test('buildTmdbArtworkCacheKey includes v2 prefix, mediaType, tmdbId, seasonNumber, and artworkType', () => {
+  assert.equal(
+    buildTmdbArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 6, artworkType: 'hero' }),
+    'v2_tv_65930_s6_hero'
+  );
+  assert.equal(
+    buildTmdbArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 0, artworkType: 'logo' }),
+    'v2_tv_65930_s0_logo'
+  );
+  assert.equal(
+    buildTmdbArtworkCacheKey({ mediaType: 'movie', tmdbId: 378064, seasonNumber: null, artworkType: 'poster' }),
+    'v2_movie_378064_show_poster'
+  );
 });

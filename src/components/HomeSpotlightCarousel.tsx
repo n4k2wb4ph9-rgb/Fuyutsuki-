@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ChevronRight, Tv } from 'lucide-react';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 import { ArtworkDisplay } from './ArtworkDisplay';
 import { HeroTitle } from './HeroTitle';
 import { useAppState } from '../context/AppStateContext';
+import { useAnimeTitleLogo } from '../hooks/useAnimeTitleLogo';
 import { getAnimeDisplayTitle } from '../utils/animePresentation';
-import { fetchAioMeta } from '../api/aioMeta';
 import { deriveSpotlightCallout } from '../utils/homeCarousels';
 
 interface SpotlightCardProps {
@@ -19,32 +19,8 @@ interface SpotlightCardProps {
 function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
   const { settings } = useAppState();
   const displayTitle = getAnimeDisplayTitle(anime, settings.titleLanguage);
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const logoUrl = useAnimeTitleLogo(anime);
   const [logoFailed, setLogoFailed] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLogoUrl(null);
-    setLogoFailed(false);
-
-    fetchAioMeta(anime.id, {
-      title: anime.title,
-      type: anime.mediaFormat === 'MOVIE' ? 'movie' : 'series',
-      signal: controller.signal,
-    })
-      .then((meta) => {
-        if (controller.signal.aborted) return;
-        const candidate = meta?.logo?.trim();
-        if (candidate && candidate !== anime.posterUrl) {
-          setLogoUrl(candidate);
-        }
-      })
-      .catch(() => {
-        // Fallback to clean display typography
-      });
-
-    return () => controller.abort();
-  }, [anime.id, anime.title, anime.mediaFormat, anime.posterUrl]);
 
   const callout = deriveSpotlightCallout(anime, index, categoryLabel);
 

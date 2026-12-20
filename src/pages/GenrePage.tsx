@@ -16,7 +16,7 @@ import {
   formatFeaturedCardMeta,
   formatStandardCardMeta,
 } from '../utils/genreData';
-import { ALL_ANIME_LIST, type AnimeEntry } from '../data/mockData';
+import { ALL_ANIME_LIST, type AnimeEntry } from '../types/anime';
 
 const rowVariants = {
   hidden: { opacity: 0, y: 18 },

@@ -4,7 +4,7 @@ import type {
   ExternalLinkItem,
   SeasonData,
   TrailerItem,
-} from '../data/mockData';
+} from '../types/anime';
 import type { AioMetaData } from '../api/aioMeta';
 import { isAnikuraArtworkUrl } from '../services/anikuraCatalog';
 import { buildSeasonsFromAioVideos, resolveDetailHeroMedia } from './aioMetaMapper';

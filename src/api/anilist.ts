@@ -1,4 +1,4 @@
-import type { AnimeEntry, ArtTheme, CastMember, EpisodeItem } from '../data/mockData';
+import type { AnimeEntry, ArtTheme, CastMember, EpisodeItem } from '../types/anime';
 import { filterHeroBannerItems, stripHtmlTags } from '../utils/catalog';
 import { parseSeasonDescriptor } from '../utils/seasonNumber';
 import {

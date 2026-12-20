@@ -1,49 +1,33 @@
-import { useEffect, useState } from 'react';
-import type { AnimeEntry } from '../data/mockData';
-import { fetchTmdbHero } from '../api/tmdbHero';
+import { useMemo } from 'react';
+import type { AnimeEntry } from '../types/anime';
+import {
+  normalizeMediaType,
+  useResolvedArtwork,
+  type ArtworkResolveRequest,
+} from '../services/artworkResolver';
 
-const logoCache = new Map<string, string>();
-
-/** Resolve a show's TMDB logo asset, keeping its wordmark separate from backdrop artwork. */
-export function useAnimeTitleLogo(anime?: AnimeEntry): string | null {
-  const [logo, setLogo] = useState<{ id: string; url: string | null } | null>(() => {
-    const url = anime?.id ? logoCache.get(anime.id) : undefined;
-    return anime?.id && url ? { id: anime.id, url } : null;
-  });
-
-  useEffect(() => {
-    if (!anime?.id) {
-      setLogo(null);
-      return;
-    }
-    const cached = logoCache.get(anime.id);
-    if (cached) {
-      setLogo({ id: anime.id, url: cached });
-      return;
-    }
-
-    const controller = new AbortController();
-    setLogo({ id: anime.id, url: null });
-    const id = Number(anime.id);
-    fetchTmdbHero({
+/** Resolve a show or movie title logo through the unified artworkResolver service. */
+export function useAnimeTitleLogo(anime?: AnimeEntry, seasonNumber = 1): string | null {
+  const request = useMemo<ArtworkResolveRequest | null>(() => {
+    if (!anime?.id) return null;
+    const numericId = Number(anime.id);
+    const selectedMediaType = normalizeMediaType(anime.mediaFormat || anime.rawFormat);
+    return {
+      selectedAnimeId: anime.id,
+      selectedSeasonNumber: selectedMediaType === 'movie' ? 1 : seasonNumber,
+      selectedMediaType,
       tmdbId: anime.tmdbId,
       kitsuId: anime.kitsuId,
       malId: anime.malId,
-      anilistId: anime.anilistId || (Number.isSafeInteger(id) && id > 0 ? id : undefined),
+      anilistId:
+        anime.anilistId ||
+        (Number.isSafeInteger(numericId) && numericId > 0 ? numericId : undefined),
       anikuraId: anime.anikuraId,
-      mediaFormat: anime.mediaFormat || anime.rawFormat,
+      format: anime.mediaFormat || anime.rawFormat,
       title: anime.title,
       nativeTitle: anime.nativeTitle,
       year: anime.releaseYear,
-      signal: controller.signal,
-    }).then((result) => {
-      if (controller.signal.aborted) return;
-      const url = result?.ok ? result.logoUrl || null : null;
-      if (url) logoCache.set(anime.id, url);
-      setLogo({ id: anime.id, url });
-    });
-
-    return () => controller.abort();
+    };
   }, [
     anime?.id,
     anime?.tmdbId,
@@ -56,7 +40,9 @@ export function useAnimeTitleLogo(anime?: AnimeEntry): string | null {
     anime?.title,
     anime?.nativeTitle,
     anime?.releaseYear,
+    seasonNumber,
   ]);
 
-  return anime?.id && logo?.id === anime.id ? logo.url : null;
+  const resolved = useResolvedArtwork(request);
+  return resolved.logoUrl;
 }

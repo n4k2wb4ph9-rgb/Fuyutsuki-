@@ -2,7 +2,7 @@ import type {
   AnimeEntry,
   RelatedAnimePreview,
   SeasonData,
-} from '../data/mockData';
+} from '../types/anime';
 
 const SEQUEL_MEDIA_FORMATS = new Set(['TV', 'TV_SHORT', 'ONA']);
 

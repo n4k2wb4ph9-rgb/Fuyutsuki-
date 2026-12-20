@@ -17,7 +17,7 @@ import {
 import { useAppState } from '../context/AppStateContext';
 import { browseAniListAnime } from '../api/anilist';
 import { fetchAioMeta } from '../api/aioMeta';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import {
   AnimeTitleText,
@@ -338,7 +338,7 @@ export function PlaylistDetailPage() {
   }, [firstAnimeId, firstAnimeTitle, firstAnimeType]);
 
   const ambientImageUrl =
-    aioBackground?.animeId === firstAnimeId ? aioBackground.url : coverArtUrl;
+    aioBackground && aioBackground.animeId === firstAnimeId ? aioBackground.url : coverArtUrl;
 
   const allTracksInLibrary =
     tracks.length > 0 && tracks.every((track) => libraryIds.includes(track.id));

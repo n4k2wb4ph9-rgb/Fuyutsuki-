@@ -58,7 +58,7 @@ import {
   loadSkipTimesForEpisode,
   type AniSkipInterval,
 } from '../api/aniskip';
-import type { EpisodeItem } from '../data/mockData';
+import type { EpisodeItem } from '../types/anime';
 import {
   ASPECT_RATIO_OPTIONS,
   clampSeekSeconds,

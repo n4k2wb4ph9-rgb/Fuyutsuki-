@@ -13,7 +13,7 @@ import {
   Search,
   TvMinimalPlay,
 } from 'lucide-react';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 import { useAppState } from '../context/AppStateContext';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import { getNextHeroIndex } from '../utils/catalog';

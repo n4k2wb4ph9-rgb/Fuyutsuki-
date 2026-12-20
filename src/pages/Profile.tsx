@@ -27,7 +27,7 @@ import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { CommunityShelf } from '../components/CommunityShelf';
 import { useAppState } from '../context/AppStateContext';
 import { browseAniListAnime, fetchAnimeMovies } from '../api/anilist';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 import { pickRandomCatalogId } from '../utils/catalog';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import {

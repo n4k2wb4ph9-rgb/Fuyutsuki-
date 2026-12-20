@@ -12,7 +12,7 @@ import { stripHtmlTags } from '../utils/catalog';
 import { buildCommunityProfileSections } from '../utils/communityProfile';
 import { extractPaletteFromImageUrl, resolveProfileBackgroundState } from '../utils/profileColor';
 import { fetchAniListPublicProfile, type ExternalUserProfile } from '../utils/profileData';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 
 const shelfClass = 'scrollbar-hide -mx-4 flex gap-3.5 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0';
 const titleClass = 'mb-3 text-2xl font-extrabold tracking-tight text-white';

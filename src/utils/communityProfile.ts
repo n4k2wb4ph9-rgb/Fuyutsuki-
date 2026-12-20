@@ -1,4 +1,4 @@
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 import { buildFavoriteGenres, buildFranchiseCollections, type ExternalUserProfile } from './profileData';
 
 /** Only derive shelves from the visited account's public data, never local/trending fallback data. */

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CastMember } from '../data/mockData';
+import type { CastMember } from '../types/anime';
 import {
   computePersonInitials,
   isAniListPlaceholderImage,

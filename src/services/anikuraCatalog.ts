@@ -1,4 +1,4 @@
-import { createFallbackAnimeEntry, type AnimeEntry, type EpisodeItem, type SeasonData } from '../data/mockData';
+import { createFallbackAnimeEntry, type AnimeEntry, type EpisodeItem, type SeasonData } from '../types/anime';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 
 const API_PREFIX = '/api/metadata/anikura';
@@ -395,7 +395,7 @@ export function normalizeAnikuraMetadata(value: unknown): AnikuraMetadata | null
     ratings,
     totalEpisodes: episodeCount && episodeCount > 0 ? Math.floor(episodeCount) : episodes.length || undefined,
     durationMinutes: duration && duration > 0 ? Math.round(duration > 180 ? duration / 60 : duration) : undefined,
-    mediaFormat: /MOVIE|FILM/.test(format) ? 'MOVIE' : 'TV',
+    mediaFormat: format ? (/MOVIE|FILM/.test(format) ? 'MOVIE' : 'TV') : undefined,
     rawFormat: format || undefined,
     genres,
     episodes,

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { browseAniListAnime } from '../api/anilist';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import {
   AnimeTitleText,

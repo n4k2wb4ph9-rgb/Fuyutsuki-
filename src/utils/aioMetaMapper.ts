@@ -1,4 +1,4 @@
-import type { ArtTheme, SeasonData } from '../data/mockData';
+import type { ArtTheme, SeasonData } from '../types/anime';
 import type { AioMetaData, AioMetaVideo } from '../api/aioMeta';
 import { isAnikuraArtworkUrl } from '../services/anikuraCatalog';
 

@@ -1,4 +1,4 @@
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 import type { WatchHistoryRecord, WatchStatus } from './catalog';
 
 export interface AniListGenreStat {

@@ -12,7 +12,7 @@ import { fetchStaffProfile } from '../api/anilist';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { useAnimeTitleResolver } from '../components/AnimeTitleText';
 import { useAppState } from '../context/AppStateContext';
-import type { ArtTheme, CastMember } from '../data/mockData';
+import type { ArtTheme, CastMember } from '../types/anime';
 import {
   categorizeActorFilmography,
   type ActorFilmographyItem,

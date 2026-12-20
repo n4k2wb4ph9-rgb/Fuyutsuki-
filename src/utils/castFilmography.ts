@@ -1,4 +1,4 @@
-import type { CastMember } from '../data/mockData';
+import type { CastMember } from '../types/anime';
 
 export interface ActorFilmographyItem {
   id: string;

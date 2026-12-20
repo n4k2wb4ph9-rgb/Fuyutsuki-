@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { createFallbackAnimeEntry } from '../data/mockData';
+import { createFallbackAnimeEntry } from '../types/anime';
 import { fetchSequelChain } from './anilist';
 
 const originalFetch = globalThis.fetch;

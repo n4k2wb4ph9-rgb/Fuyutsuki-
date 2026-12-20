@@ -1,4 +1,4 @@
-import type { ExternalLinkItem } from '../data/mockData';
+import type { ExternalLinkItem } from '../types/anime';
 
 export interface ProviderBadgeInfo {
   name: string;

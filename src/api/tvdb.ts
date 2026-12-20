@@ -1,4 +1,4 @@
-import type { EpisodeItem, ArtTheme } from '../data/mockData';
+import type { EpisodeItem, ArtTheme } from '../types/anime';
 import { parseAniListToTvdbCsv, type TvdbMappingEntry } from '../utils/catalog';
 
 const TVDB_API_BASE = 'https://api4.thetvdb.com/v4';

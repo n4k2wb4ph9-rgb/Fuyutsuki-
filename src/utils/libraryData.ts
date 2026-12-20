@@ -1,4 +1,4 @@
-import type { AnimeEntry, ArtTheme } from '../data/mockData';
+import type { AnimeEntry, ArtTheme } from '../types/anime';
 import type { AniListUserList } from '../api/authClient';
 import type { WatchHistoryRecord, WatchStatus } from './catalog';
 

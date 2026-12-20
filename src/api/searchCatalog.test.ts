@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFallbackAnimeEntry } from '../data/mockData';
+import { createFallbackAnimeEntry } from '../types/anime';
 import {
   mergeAnimeSearchResults,
   searchLocalAnime,

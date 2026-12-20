@@ -270,6 +270,11 @@ async function createServer() {
     )?.toLowerCase();
     const yearRaw = parseBoundedText(req.query.year, 4);
     const year = yearRaw && /^\d{4}$/.test(yearRaw) ? Number(yearRaw) : undefined;
+    const artworkTypeParam = parseBoundedText(req.query.artworkType, 12)?.toLowerCase();
+    const artworkType =
+      artworkTypeParam === 'logo' || artworkTypeParam === 'hero' || artworkTypeParam === 'poster'
+        ? artworkTypeParam
+        : undefined;
     const result = await resolveTmdbHero({
       kitsuId: parsePositiveInt(req.query.kitsuId),
       malId: parsePositiveInt(req.query.malId),
@@ -282,9 +287,10 @@ async function createServer() {
       year,
       seasonNumber: /^\d{1,2}$/.test(String(req.query.seasonNumber ?? '')) ? Number(req.query.seasonNumber) : undefined,
       format: parseBoundedText(req.query.format, 30),
+      artworkType,
     });
     res.setHeader('Cache-Control', result.ok ? 'public, max-age=86400, stale-while-revalidate=3600' : 'no-store');
-    res.status(result.ok ? 200 : result.reason === 'not_configured' ? 503 : 200).json(result);
+    res.status(200).json(result);
   });
 
   app.post('/api/auth/signup', (req: Request, res: Response) => {

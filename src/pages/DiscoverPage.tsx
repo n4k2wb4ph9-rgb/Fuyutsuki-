@@ -6,7 +6,7 @@ import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { AnimeTitleText } from '../components/AnimeTitleText';
 import { fetchSimulcasts } from '../api/anilist';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 
 export function DiscoverPage() {
   const { trendingAnime, registerEntries, isLoadingTrending, reloadTrending } =

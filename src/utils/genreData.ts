@@ -1,4 +1,4 @@
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 
 export interface GenreCategoryItem {
   id: string;
