@@ -106,7 +106,7 @@ export function RatingMetricsRow({ metrics, className = '' }: RatingMetricsRowPr
       <div className="flex shrink-0 items-center gap-1">
         <RottenTomatoesIcon />
         <span className="text-[14.5px] font-extrabold tracking-tight text-[#FA320A] tabular-nums sm:text-[15px]">
-          {metrics.rottenTomatoes}%
+          {metrics.rottenTomatoes === '—' ? '—' : `${metrics.rottenTomatoes.replace(/%$/, '')}%`}
         </span>
       </div>
 
@@ -114,7 +114,7 @@ export function RatingMetricsRow({ metrics, className = '' }: RatingMetricsRowPr
       <div className="flex shrink-0 items-center gap-1 pr-2 sm:pr-0">
         <PopcornmeterIcon />
         <span className="text-[14.5px] font-extrabold tracking-tight text-[#FA320A] tabular-nums sm:text-[15px]">
-          {metrics.popcornmeter}%
+          {metrics.popcornmeter === '—' ? '—' : `${metrics.popcornmeter.replace(/%$/, '')}%`}
         </span>
       </div>
     </div>

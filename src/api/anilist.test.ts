@@ -51,6 +51,7 @@ test('fetchSequelChain traverses every sequel branch and retains each entry IDs,
       { id: '81002', relationType: 'SEQUEL', title: 'Series Season 2', format: 'TV', anilistId: 81002, malId: 90002 },
       { id: '81003', relationType: 'SEQUEL', title: 'Series 3rd Season', format: 'TV_SHORT', anilistId: 81003, malId: 90003 },
       { id: '81004', relationType: 'SIDE_STORY', title: 'Series OVA', format: 'OVA', anilistId: 81004, malId: 90004 },
+      { id: '81005', relationType: 'SEQUEL', title: 'Series Movie', format: 'MOVIE', anilistId: 81005, malId: 90005 },
     ],
   };
 

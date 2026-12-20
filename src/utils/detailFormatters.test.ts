@@ -22,21 +22,17 @@ test('deriveCommonSenseCardData builds age rating and advisory summary for any a
   assert.ok(drama.summary.includes('13+'));
 
   const fallback = deriveCommonSenseCardData({});
-  assert.equal(fallback.ageLabel, '13+');
+  assert.equal(fallback.ageLabel, 'NR');
   assert.ok(fallback.advisories.length >= 2);
 });
 
-test('deriveTomatometerCardData returns deterministic review breakdown for any anime', () => {
-  const a = deriveTomatometerCardData({ averageScore: 95, id: '20954' });
-  const b = deriveTomatometerCardData({ averageScore: 95, id: '20954' });
-  assert.deepEqual(a, b);
-  assert.equal(a.scorePercent, 95);
-  assert.equal(a.fresh + a.rotten, a.reviews);
-  assert.ok(Number(a.average) >= 8.0);
-
-  const fallback = deriveTomatometerCardData({ averageScore: null, id: '1' });
-  assert.equal(fallback.scorePercent, 84);
-  assert.equal(fallback.fresh + fallback.rotten, fallback.reviews);
+test('deriveTomatometerCardData uses only an actual Rotten Tomatoes score and otherwise stays neutral', () => {
+  assert.deepEqual(deriveTomatometerCardData({ rottenTomatoes: '91%' }), {
+    scorePercent: '91%', reviews: '—', fresh: '—', rotten: '—', average: '—',
+  });
+  assert.deepEqual(deriveTomatometerCardData({}), {
+    scorePercent: '—', reviews: '—', fresh: '—', rotten: '—', average: '—',
+  });
 });
 
 test('deriveAgeRatingLabel and deriveRatingBoxLabel map anime content ratings cleanly', () => {
@@ -44,7 +40,7 @@ test('deriveAgeRatingLabel and deriveRatingBoxLabel map anime content ratings cl
   assert.equal(deriveAgeRatingLabel('TV-14'), '14+');
   assert.equal(deriveAgeRatingLabel('R - 17+'), '17+');
   assert.equal(deriveAgeRatingLabel('G'), 'All');
-  assert.equal(deriveAgeRatingLabel(undefined), '13+');
+  assert.equal(deriveAgeRatingLabel(undefined), 'NR');
 
   assert.equal(deriveRatingBoxLabel('PG-13'), 'PG-13');
   assert.equal(deriveRatingBoxLabel(''), 'UNRATED');
@@ -116,19 +112,15 @@ test('deriveProviderInfo identifies Crunchyroll, Netflix, and falls back gracefu
   assert.equal(fallback.name, 'Kyoto Animation');
 });
 
-test('deriveExternalRatingMetrics returns deterministic IMDb, TMDB, Rotten Tomatoes, MAL, and Popcornmeter scores', () => {
-  const first = deriveExternalRatingMetrics({ averageScore: 86, id: '154587' });
-  const second = deriveExternalRatingMetrics({ averageScore: 86, id: '154587' });
-  assert.deepEqual(first, second);
-  assert.match(first.imdb, /^\d\.\d$/);
-  assert.match(first.mal, /^\d\.\d$/);
-  assert.ok(first.tmdb >= 52 && first.tmdb <= 98);
-  assert.ok(first.rottenTomatoes >= 50 && first.rottenTomatoes <= 100);
-  assert.ok(first.popcornmeter >= 55 && first.popcornmeter <= 99);
-
-  const fallback = deriveExternalRatingMetrics({ averageScore: null, id: undefined });
-  assert.match(fallback.imdb, /^\d\.\d$/);
-  assert.ok(fallback.tmdb >= 52);
+test('deriveExternalRatingMetrics preserves actual source scores and uses neutral placeholders when absent', () => {
+  const metrics = deriveExternalRatingMetrics({
+    ratings: { imdb: '8.1', mal: '8.5', rottenTomatoes: '92%', popcornmeter: '88%' },
+    tmdbVoteAverage: 8.3,
+  });
+  assert.deepEqual(metrics, { imdb: '8.1', tmdb: '8.3/10', mal: '8.5', rottenTomatoes: '92%', popcornmeter: '88%' });
+  assert.deepEqual(deriveExternalRatingMetrics({}), {
+    imdb: '—', tmdb: '—', mal: '—', rottenTomatoes: '—', popcornmeter: '—',
+  });
 });
 
 test('buildAmbientBackdropGradient fades to solid black by default and keeps ambient tint when fullPage is enabled', async () => {

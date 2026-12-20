@@ -230,7 +230,7 @@ export function AboutSheetModal({
                 <div className="flex items-center gap-2.5">
                   <TomatoScoreIcon className="h-6 w-6" />
                   <span className="text-2xl font-extrabold tracking-tight text-white tabular-nums">
-                    {tomatometer.scorePercent}%
+                    {tomatometer.scorePercent}
                   </span>
                 </div>
                 <p className="mt-1 text-xs font-bold tracking-wider text-white/50 uppercase">

@@ -459,6 +459,9 @@ export async function fetchSequelChain(
   maxHops: number = 8
 ): Promise<AnimeEntry[]> {
   const chain: AnimeEntry[] = [startAnime];
+  if (startAnime.mediaFormat === 'MOVIE' || startAnime.rawFormat?.toUpperCase() === 'MOVIE') {
+    return chain;
+  }
   const visited = new Set<string>([startAnime.id]);
   const queue: Array<{ anime: AnimeEntry; depth: number }> = [{ anime: startAnime, depth: 0 }];
 
@@ -469,8 +472,11 @@ export async function fetchSequelChain(
 
     const sequelRelations = (current.relatedItems ?? [])
       .filter((rel) => {
-        const descriptor = parseSeasonDescriptor(rel.title, depth + 2, rel.format);
-        const isSpecialEntry = descriptor.isSpecials || ['SPECIAL', 'OVA', 'OAD'].includes((rel.format || '').toUpperCase());
+        const format = (rel.format || '').trim().toUpperCase();
+        // Franchise movies remain standalone titles; they are never TV season entries.
+        if (format === 'MOVIE') return false;
+        const descriptor = parseSeasonDescriptor(rel.title, depth + 2, format);
+        const isSpecialEntry = descriptor.isSpecials || ['SPECIAL', 'OVA', 'OAD', 'ONA'].includes(format);
         return !visited.has(rel.id) && (rel.relationType === 'SEQUEL' || isSpecialEntry);
       })
       .sort((a, b) => {

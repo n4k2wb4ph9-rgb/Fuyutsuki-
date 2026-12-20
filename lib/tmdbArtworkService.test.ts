@@ -118,7 +118,7 @@ test('mergeAndSortYoutubeVideos includes all YouTube video types, dedupes, and s
     result.map((v) => v.key),
     ['tr_new', 'tr_old', 'ts_1', 'clip1', 'recap1'],
   );
-  assert.equal(result[0].thumbnailUrl, 'https://img.youtube.com/vi/tr_new/hqdefault.jpg');
+  assert.equal(result[0].thumbnailUrl, 'https://img.youtube.com/vi/tr_new/maxresdefault.jpg');
 });
 
 test('matchTmdbSeasonNumber maps arc titles, Specials, and episode ranges', () => {
@@ -142,9 +142,9 @@ test('matchTmdbSeasonNumber maps arc titles, Specials, and episode ranges', () =
   );
 });
 
-test('cache keys follow v5 versioning with tmdbId and seasonNumber', () => {
-  assert.equal(buildSeasonCacheKey(37854, 3), 'tmdb_season_v5_37854_s3');
-  assert.equal(buildMovieCacheKey(372058), 'tmdb_movie_v5_372058');
+test('cache keys are v6 and isolate media type, TMDB/AniList/MAL IDs, and season', () => {
+  assert.equal(buildSeasonCacheKey(37854, 3, { anilistId: 123, malId: 456 }), 'tmdb_metadata_v6_tv_tmdb-37854_al-123_mal-456_s3');
+  assert.equal(buildMovieCacheKey(372058, { anilistId: 321, malId: 654 }), 'tmdb_metadata_v6_movie_tmdb-372058_al-321_mal-654');
 });
 
 test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape and cache results', async () => {
@@ -174,11 +174,17 @@ test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape an
       }), { status: 200 });
     }
     if (url.includes('/tv/37854/videos')) {
-      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      return new Response(JSON.stringify({
+        results: [{ id: 'v2', key: 'abc456', site: 'YouTube', type: 'Clip', name: 'Season 2 Part 2 Clip', official: true }],
+      }), { status: 200 });
     }
     if (url.includes('/tv/37854/season/3')) {
       return new Response(JSON.stringify({
         name: 'Drum Island',
+        overview: 'The crew reaches a winter island.',
+        air_date: '2001-09-02',
+        vote_average: 8.2,
+        episode_count: 1,
         poster_path: '/drum.jpg',
         episodes: [{
           episode_number: 79,
@@ -217,17 +223,27 @@ test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape an
   }) as typeof fetch;
 
   const season = await fetchSeasonArtwork(37854, 3);
+  const videoRequests = calls.filter((url) => url.includes('/videos'));
+  assert.equal(videoRequests.length, 2);
+  assert.ok(videoRequests.every((url) => new URL(url).searchParams.get('include_video_language') === 'en,ja,null'));
   assert.equal(season.ok, true);
   if (season.ok) {
     assert.equal(season.posterUrl, 'https://image.tmdb.org/t/p/original/drum.jpg');
     assert.equal(season.episodes[0].episode_number, 79);
     assert.equal(season.episodes[0].stillUrl, 'https://image.tmdb.org/t/p/w780/ep79.jpg');
-    assert.equal(season.videos.length, 1);
+    assert.equal(season.overview, 'The crew reaches a winter island.');
+    assert.equal(season.nativeTitle, 'Drum Island');
+    assert.equal(season.airDate, '2001-09-02');
+    assert.equal(season.voteAverage, 8.2);
+    assert.equal(season.videos.length, 2);
+    assert.deepEqual(season.videos.map((video) => video.key), ['abc123', 'abc456']);
+    assert.equal(season.episodeCount, 1);
+    assert.equal(season.runtime, 24);
     assert.equal(season.cached, false);
   }
   const seasonCached = await fetchSeasonArtwork(37854, 3);
   assert.equal(seasonCached.ok && seasonCached.cached, true);
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 6);
 
   const movie = await fetchMovieArtwork(372058);
   assert.equal(movie.ok, true);

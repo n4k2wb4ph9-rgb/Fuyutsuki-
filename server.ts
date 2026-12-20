@@ -353,7 +353,10 @@ async function createServer() {
       }
       tmdbId = target.tmdbId;
       if (target.mediaType === 'movie') {
-        const movieResult = await fetchMovieArtwork(tmdbId);
+        const movieResult = await fetchMovieArtwork(tmdbId, undefined, {
+          anilistId: parsePositiveInt(req.query.anilistId),
+          malId: parsePositiveInt(req.query.malId),
+        });
         res.setHeader('Cache-Control', movieResult.ok ? 'public, max-age=86400, stale-while-revalidate=3600' : 'no-store');
         res.status(200).json(movieResult);
         return;
@@ -361,7 +364,10 @@ async function createServer() {
       if (target.seasonNumber !== null) seasonNumber = target.seasonNumber;
     }
 
-    const result = await fetchSeasonArtwork(tmdbId, seasonNumber);
+    const result = await fetchSeasonArtwork(tmdbId, seasonNumber, undefined, {
+      anilistId: parsePositiveInt(req.query.anilistId),
+      malId: parsePositiveInt(req.query.malId),
+    });
     res.setHeader('Cache-Control', result.ok ? 'public, max-age=86400, stale-while-revalidate=3600' : 'no-store');
     res.status(200).json(result);
   });
@@ -387,7 +393,10 @@ async function createServer() {
       tmdbId = target.tmdbId;
     }
 
-    const result = await fetchMovieArtwork(tmdbId);
+    const result = await fetchMovieArtwork(tmdbId, undefined, {
+      anilistId: parsePositiveInt(req.query.anilistId),
+      malId: parsePositiveInt(req.query.malId),
+    });
     res.setHeader('Cache-Control', result.ok ? 'public, max-age=86400, stale-while-revalidate=3600' : 'no-store');
     res.status(200).json(result);
   });

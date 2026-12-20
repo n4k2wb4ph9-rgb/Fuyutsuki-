@@ -49,6 +49,7 @@ export interface ActiveSeasonMedia {
   writer?: string;
   director?: string;
   averageScore?: number;
+  externalRatings?: AnimeEntry['externalRatings'];
   cast: CastMember[];
   trailers?: TrailerItem[];
   hasAioVideos: boolean;
@@ -124,6 +125,50 @@ export function isDuplicateParentAioMeta(params: {
   return false;
 }
 
+function isMovieFormat(format?: string | null): boolean {
+  return (format ?? '').trim().toUpperCase() === 'MOVIE';
+}
+
+function isSpecialFormat(format?: string | null): boolean {
+  return ['SPECIAL', 'OVA', 'OAD', 'ONA'].includes((format ?? '').trim().toUpperCase());
+}
+
+function groupSpecialSeasonEntries(seasons: SeasonData[], baseTitle: string): SeasonData[] {
+  const regular: SeasonData[] = [];
+  const specials: SeasonData[] = [];
+  let nextRegularNumber = 1;
+
+  for (const season of seasons) {
+    if (isMovieFormat(season.format)) continue;
+    if (season.isSpecials || season.seasonNumber === 0 || isSpecialFormat(season.format)) {
+      specials.push({ ...season, seasonNumber: 0, label: 'Specials', isSpecials: true });
+      continue;
+    }
+    const number = Number.isInteger(season.seasonNumber) && season.seasonNumber > 0
+      ? season.seasonNumber
+      : nextRegularNumber;
+    nextRegularNumber = Math.max(nextRegularNumber, number + 1);
+    regular.push({ ...season, seasonNumber: number, isSpecials: false });
+  }
+
+  if (specials.length === 1) return [...regular, specials[0]];
+  if (specials.length > 1) {
+    const first = specials[0];
+    return [
+      ...regular,
+      {
+        ...first,
+        label: 'Specials',
+        title: `${baseTitle} Specials`,
+        seasonNumber: 0,
+        isSpecials: true,
+        episodes: specials.flatMap((season) => season.episodes),
+      },
+    ];
+  }
+  return regular;
+}
+
 export function mergeDetailSeasons(params: {
   baseAnime: AnimeEntry;
   baseAioMeta?: AioMetaData | null;
@@ -139,6 +184,26 @@ export function mergeDetailSeasons(params: {
     seasonAioMetaMap = {},
   } = params;
 
+  if (baseAnime.mediaFormat === 'MOVIE' || isMovieFormat(baseAnime.rawFormat)) {
+    const movieSeason = (baseAnime.seasons ?? []).find((season) => !isMovieFormat(season.format));
+    return [{
+      ...(movieSeason ?? { seasonNumber: 1, label: 'Feature Film', episodes: [] }),
+      id: baseAnime.id,
+      animeId: baseAnime.id,
+      seasonNumber: 1,
+      label: 'Feature Film',
+      title: baseAnime.title,
+      synopsis: baseAnime.synopsis,
+      format: 'MOVIE',
+    }];
+  }
+
+  const safeAioSeasons = aioSeasons.filter((season) => !isMovieFormat(season.format));
+  const safeSequelChain = sequelChain.filter((entry, index) =>
+    index === 0 || (!isMovieFormat(entry.rawFormat) && entry.mediaFormat !== 'MOVIE')
+  );
+  const cleanedBaseSeasons = (baseAnime.seasons ?? []).filter((season) => !isMovieFormat(season.format));
+
   const fallbackDuration = `${baseAnime.episodeDurationMinutes || 24}m`;
   const basePoster = baseAnime.anikuraPoster || baseAioMeta?.poster || baseAnime.posterUrl;
   const baseBackdrop = firstWideArtwork(
@@ -147,13 +212,13 @@ export function mergeDetailSeasons(params: {
   );
   const parentLogo = baseAioMeta?.logo || baseAnime.logoUrl || '';
 
-  const pregroupedSequelSeasons = (baseAnime.seasons ?? []).filter(
+  const pregroupedSequelSeasons = cleanedBaseSeasons.filter(
     (s) => Boolean((s.id || s.animeId) && (s.id || s.animeId) !== baseAnime.id)
   );
 
   // If fetchSequelChain found multiple sequel entries (e.g., Black Clover -> Season 2, Clannad -> After Story)
-  if (sequelChain.length > 1) {
-    const merged: SeasonData[] = sequelChain.map((entry, idx) => {
+  if (safeSequelChain.length > 1) {
+    const merged: SeasonData[] = safeSequelChain.map((entry, idx) => {
       const isPrimary = entry.id === baseAnime.id;
       const descriptor = parseSeasonDescriptor(entry.title, idx + 1, entry.rawFormat);
       const seasonNumber = isPrimary ? 1 : descriptor.seasonNumber;
@@ -252,7 +317,19 @@ export function mergeDetailSeasons(params: {
         format: entry.rawFormat,
         isSpecials: !isPrimary && descriptor.isSpecials,
         title: entryAioMeta?.name?.trim() || entry.title,
+        englishTitle: entry.englishTitle,
+        nativeTitle: entry.nativeTitle,
         synopsis: entryAioMeta?.description?.trim() || entry.synopsis,
+        releaseYear: entry.releaseYear,
+        runtimeMinutes: entry.episodeDurationMinutes,
+        rating: entry.rating,
+        averageScore: entry.averageScore,
+        externalRatings: entry.externalRatings,
+        genres: entry.genres,
+        studio: entry.studio,
+        writer: entry.writer,
+        director: entry.director,
+        trailers: entry.trailers,
         posterUrl,
         heroImageUrl,
         logoUrl,
@@ -260,7 +337,7 @@ export function mergeDetailSeasons(params: {
     });
 
     // Include any remaining AIO-only seasons (e.g. Specials or extra seasons)
-    for (const aioSeason of aioSeasons) {
+    for (const aioSeason of safeAioSeasons) {
       if (!merged.some((season) => season.seasonNumber === aioSeason.seasonNumber)) {
         merged.push({
           ...aioSeason,
@@ -277,14 +354,14 @@ export function mergeDetailSeasons(params: {
       }
     }
 
-    return merged;
+    return groupSpecialSeasonEntries(merged, baseAnime.title);
   }
 
   // Fallback before fetchSequelChain completes if Search already grouped sequels
   if (pregroupedSequelSeasons.length > 0) {
     const primarySeason =
-      (baseAnime.seasons ?? []).find((season) => season.seasonNumber === 1) ??
-      (baseAnime.seasons ?? []).find((season) => season.seasonNumber > 0);
+      cleanedBaseSeasons.find((season) => season.seasonNumber === 1) ??
+      cleanedBaseSeasons.find((season) => season.seasonNumber > 0);
     const firstAioSeason = aioSeasons.find((s) => s.seasonNumber === 1);
     const enrichedFirst: SeasonData = {
       ...(primarySeason ?? { seasonNumber: 1, label: 'Season 1', episodes: [] }),
@@ -305,7 +382,7 @@ export function mergeDetailSeasons(params: {
       logoUrl: parentLogo || primarySeason?.logoUrl || '',
     };
 
-    const rest = (baseAnime.seasons ?? []).slice(1).map((s, idx) => {
+    const rest = cleanedBaseSeasons.slice(1).map((s, idx) => {
       const sId = s.id || s.animeId || baseAnime.id;
       return {
         ...s,
@@ -320,18 +397,18 @@ export function mergeDetailSeasons(params: {
       };
     });
 
-    return [enrichedFirst, ...rest];
+    return groupSpecialSeasonEntries([enrichedFirst, ...rest], baseAnime.title);
   }
 
   // Multi-season AIO Meta under a single AniList series ID
-  if (aioSeasons.length > 0) {
-    return aioSeasons.map((season) => {
+  if (safeAioSeasons.length > 0) {
+    return groupSpecialSeasonEntries(safeAioSeasons.map((season) => {
       const isSeasonOne = season.seasonNumber === 1;
       return {
         ...season,
         episodes:
           season.seasonNumber === 1 && baseAnime.anikuraEpisodes
-            ? (baseAnime.seasons ?? []).find((item) => item.seasonNumber === 1)?.episodes ?? season.episodes
+            ? cleanedBaseSeasons.find((item) => item.seasonNumber === 1)?.episodes ?? season.episodes
             : season.episodes,
         id: season.id || baseAnime.id,
         animeId: season.animeId || baseAnime.id,
@@ -340,8 +417,7 @@ export function mergeDetailSeasons(params: {
           : season.seasonNumber > 1 ? `${baseAnime.title} Season ${season.seasonNumber}` : baseAioMeta?.name?.trim() || baseAnime.title),
         synopsis:
           season.synopsis ||
-          baseAioMeta?.description?.trim() ||
-          baseAnime.synopsis,
+          (isSeasonOne ? baseAioMeta?.description?.trim() || baseAnime.synopsis : undefined),
         posterUrl: season.posterUrl || (isSeasonOne ? basePoster : undefined),
         heroImageUrl: isSeasonOne
           ? (season.heroImageUrl || baseBackdrop)
@@ -349,12 +425,12 @@ export function mergeDetailSeasons(params: {
         logoUrl: season.logoUrl ?? (isSeasonOne ? parentLogo : ''),
         isSpecials: season.seasonNumber === 0 || season.isSpecials,
       };
-    });
+    }), baseAnime.title);
   }
 
   // Default fallback to baseAnime.seasons
-  if ((baseAnime.seasons ?? []).length > 0) {
-    return (baseAnime.seasons ?? []).map((season, idx) => {
+  if (cleanedBaseSeasons.length > 0) {
+    return groupSpecialSeasonEntries(cleanedBaseSeasons.map((season, idx) => {
       const sId = season.id || season.animeId || baseAnime.id;
       return {
         ...season,
@@ -363,20 +439,21 @@ export function mergeDetailSeasons(params: {
         title: season.title || (season.seasonNumber === 0
           ? `${baseAnime.title} Specials`
           : season.seasonNumber > 1 ? `${baseAnime.title} Season ${season.seasonNumber}` : baseAnime.title),
-        synopsis: season.synopsis || baseAnime.synopsis,
+        synopsis: season.synopsis ||
+          (season.seasonNumber === 1 ? baseAnime.synopsis : undefined),
         posterUrl: season.posterUrl || (season.seasonNumber === 1 ? basePoster : undefined),
         heroImageUrl: season.heroImageUrl || (season.seasonNumber === 1 ? baseBackdrop : undefined),
         logoUrl: season.logoUrl ?? (season.seasonNumber === 1 ? parentLogo : ''),
         isSpecials: season.seasonNumber === 0 || season.isSpecials,
       };
-    });
+    }), baseAnime.title);
   }
 
   return [
     {
       id: baseAnime.id,
       seasonNumber: 1,
-      label: baseAnime.mediaFormat === 'MOVIE' ? 'Feature Film' : 'Season 1',
+      label: 'Season 1',
       episodes: [
         {
           number: 1,
@@ -425,6 +502,12 @@ export function resolveActiveSeasonMedia(params: {
 
   const seasonAnime =
     sequelChain.find((entry) => entry.id === targetId) ?? baseAnime;
+  const hasOwnAnimeRecord = isBaseSeries || seasonAnime.id !== baseAnime.id;
+  const seasonTitle = currentSeason?.title ||
+    (hasOwnAnimeRecord ? seasonAnime.title : `${baseAnime.title} Season ${currentSeason?.seasonNumber ?? 1}`);
+  const seasonDescription = currentSeason?.synopsis ||
+    (hasOwnAnimeRecord ? seasonAnime.synopsis : '') ||
+    (isBaseSeries ? baseAnime.synopsis : '');
   // A sequel or Specials entry must never inherit the parent season's imagery.
   const allowParentArtworkFallback = isBaseSeries;
   const rawTargetAioMeta = isBaseSeries
@@ -485,7 +568,7 @@ export function resolveActiveSeasonMedia(params: {
     (!isSpecialsSeason && allowSeasonAnimeArtwork ? seasonAnime.posterUrl : undefined) ||
     (isBaseSeries ? parentPoster : undefined);
 
-  const resolvedTitleForFallback = currentSeason?.title || seasonAnime.title;
+  const resolvedTitleForFallback = seasonTitle;
   const targetLogoCandidate = targetAioMeta?.logo || currentSeason?.logoUrl ||
     (!isSpecialsSeason && allowSeasonAnimeArtwork ? seasonAnime.logoUrl : '') ||
     (isBaseSeries ? parentLogo : '');
@@ -501,12 +584,12 @@ export function resolveActiveSeasonMedia(params: {
     primaryBanner,
     primaryPoster: isSpecialsSeason || !allowSeasonAnimeArtwork ? undefined : seasonAnime.anikuraPoster,
     primaryTitle: resolvedTitleForFallback,
-    primaryDescription: currentSeason?.synopsis || seasonAnime.synopsis,
+    primaryDescription: seasonDescription,
     fallbackBackdrop,
     fallbackPoster,
     fallbackLogo,
     fallbackTitle: resolvedTitleForFallback,
-    fallbackDescription: currentSeason?.synopsis || seasonAnime.synopsis,
+    fallbackDescription: seasonDescription,
   });
 
   const finalLogoUrl = logoFailed
@@ -526,26 +609,30 @@ export function resolveActiveSeasonMedia(params: {
     currentSeason?.posterUrl || resolved.posterUrl || (isBaseSeries ? parentPoster : undefined);
 
   const genres =
-    targetAioMeta?.genres && targetAioMeta.genres.length > 0
-      ? targetAioMeta.genres
-      : seasonAnime.genres.length > 0
-        ? seasonAnime.genres
-        : baseAnime.genres;
+    currentSeason?.genres?.length
+      ? currentSeason.genres
+      : targetAioMeta?.genres?.length
+        ? targetAioMeta.genres
+        : hasOwnAnimeRecord && seasonAnime.genres.length > 0
+          ? seasonAnime.genres
+          : isBaseSeries ? baseAnime.genres : [];
 
   const cast =
-    seasonAnime.cast && seasonAnime.cast.length > 0
+    hasOwnAnimeRecord && seasonAnime.cast?.length
       ? seasonAnime.cast
-      : baseAnime.cast;
+      : isBaseSeries ? baseAnime.cast : [];
 
   const trailers =
-    seasonAnime.trailers && seasonAnime.trailers.length > 0
-      ? seasonAnime.trailers
-      : baseAnime.trailers;
+    currentSeason?.trailers?.length
+      ? currentSeason.trailers
+      : hasOwnAnimeRecord && seasonAnime.trailers?.length
+        ? seasonAnime.trailers
+        : isBaseSeries ? baseAnime.trailers : [];
 
   const externalLinks =
-    seasonAnime.externalLinks && seasonAnime.externalLinks.length > 0
+    hasOwnAnimeRecord && seasonAnime.externalLinks?.length
       ? seasonAnime.externalLinks
-      : baseAnime.externalLinks;
+      : isBaseSeries ? baseAnime.externalLinks : [];
 
   const hasAioVideos = isBaseSeries
     ? Boolean(baseAioMeta?.videos && baseAioMeta.videos.length > 0)
@@ -559,34 +646,52 @@ export function resolveActiveSeasonMedia(params: {
   return {
     effectiveAnimeId: seasonAnime.id,
     title: resolved.title,
-    subtitle: seasonAnime.subtitle || baseAnime.subtitle,
-    description: resolved.description,
+    subtitle: currentSeason?.nativeTitle ||
+      (hasOwnAnimeRecord ? seasonAnime.nativeTitle || seasonAnime.subtitle : undefined) ||
+      (isBaseSeries ? baseAnime.nativeTitle || baseAnime.subtitle : undefined),
+    description: seasonDescription || resolved.description,
     posterUrl,
     heroImageUrl,
     logoUrl: finalLogoUrl,
-    releaseYear: seasonAnime.releaseYear || baseAnime.releaseYear,
-    season: seasonAnime.season || baseAnime.season,
-    status: seasonAnime.status || baseAnime.status,
-    totalEpisodes:
-      currentSeason && currentSeason.episodes.length > 0
-        ? Math.max(
-            seasonAnime.totalEpisodes ?? 0,
-            currentSeason.episodes.length
-          )
-        : seasonAnime.totalEpisodes,
-    episodeDurationMinutes:
-      seasonAnime.episodeDurationMinutes || baseAnime.episodeDurationMinutes || 24,
+    releaseYear: currentSeason?.releaseYear ||
+      (hasOwnAnimeRecord ? seasonAnime.releaseYear : '') ||
+      (isBaseSeries ? baseAnime.releaseYear : ''),
+    season: hasOwnAnimeRecord ? seasonAnime.season : (isBaseSeries ? baseAnime.season : undefined),
+    status: hasOwnAnimeRecord ? seasonAnime.status : (isBaseSeries ? baseAnime.status : undefined),
+    totalEpisodes: currentSeason?.episodes.length
+      ? currentSeason.episodes.length
+      : currentSeason?.episodeCount ??
+        (hasOwnAnimeRecord ? seasonAnime.totalEpisodes : isBaseSeries ? baseAnime.totalEpisodes : undefined),
+    episodeDurationMinutes: currentSeason?.runtimeMinutes ||
+      (hasOwnAnimeRecord ? seasonAnime.episodeDurationMinutes : 0) ||
+      (isBaseSeries ? baseAnime.episodeDurationMinutes : 0) || 24,
     genres,
-    studio: seasonAnime.studio || baseAnime.studio,
-    source: seasonAnime.source || baseAnime.source,
-    rating: seasonAnime.rating || baseAnime.rating,
-    rawFormat: seasonAnime.rawFormat || baseAnime.rawFormat,
-    contentAdvisories:
-      seasonAnime.contentAdvisories ?? baseAnime.contentAdvisories,
+    studio: currentSeason?.studio ||
+      (hasOwnAnimeRecord ? seasonAnime.studio : '') ||
+      (isBaseSeries ? baseAnime.studio : ''),
+    source: hasOwnAnimeRecord ? seasonAnime.source : (isBaseSeries ? baseAnime.source : undefined),
+    rating: currentSeason?.rating ||
+      (hasOwnAnimeRecord ? seasonAnime.rating : '') ||
+      (isBaseSeries ? baseAnime.rating : ''),
+    rawFormat: currentSeason?.format ||
+      (hasOwnAnimeRecord ? seasonAnime.rawFormat : '') ||
+      (isBaseSeries ? baseAnime.rawFormat : ''),
+    contentAdvisories: hasOwnAnimeRecord
+      ? seasonAnime.contentAdvisories
+      : isBaseSeries ? baseAnime.contentAdvisories : [],
     externalLinks,
-    writer: seasonAnime.writer || baseAnime.writer,
-    director: seasonAnime.director || baseAnime.director,
-    averageScore: seasonAnime.averageScore ?? baseAnime.averageScore,
+    writer: currentSeason?.writer ||
+      (hasOwnAnimeRecord ? seasonAnime.writer : '') ||
+      (isBaseSeries ? baseAnime.writer : ''),
+    director: currentSeason?.director ||
+      (hasOwnAnimeRecord ? seasonAnime.director : '') ||
+      (isBaseSeries ? baseAnime.director : ''),
+    averageScore: currentSeason?.averageScore ??
+      (hasOwnAnimeRecord ? seasonAnime.averageScore : undefined) ??
+      (isBaseSeries ? baseAnime.averageScore : undefined),
+    externalRatings: currentSeason?.externalRatings ??
+      (hasOwnAnimeRecord ? seasonAnime.externalRatings : undefined) ??
+      (isBaseSeries ? baseAnime.externalRatings : undefined),
     cast: cast ?? [],
     trailers,
     hasAioVideos,
