@@ -280,6 +280,7 @@ async function createServer() {
       title: parseBoundedText(req.query.title, 200),
       nativeTitle: parseBoundedText(req.query.nativeTitle ?? req.query.title_native, 200),
       year,
+      seasonNumber: /^\d{1,2}$/.test(String(req.query.seasonNumber ?? '')) ? Number(req.query.seasonNumber) : undefined,
       format: parseBoundedText(req.query.format, 30),
     });
     res.setHeader('Cache-Control', result.ok ? 'public, max-age=86400, stale-while-revalidate=3600' : 'no-store');

@@ -1,68 +1,66 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchAiringSchedule } from './anilist';
+import { afterEach, test } from 'node:test';
+import { createFallbackAnimeEntry } from '../data/mockData';
+import { fetchSequelChain } from './anilist';
 
-const media = (id: number, title: string) => ({
-  id,
-  idMal: null,
-  format: 'TV',
-  averageScore: 80,
-  title: { romaji: title, english: title, native: null },
-  coverImage: { extraLarge: `https://img.example/${id}.jpg`, large: null, color: null },
-  bannerImage: null,
-  description: null,
-  genres: ['Action'],
-  episodes: 12,
-  duration: 24,
-  seasonYear: 2026,
-  studios: { nodes: [{ name: 'Studio' }] },
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
 });
 
-test('fetchAiringSchedule uses real AniList airing timestamps and maps/sorts entries', async () => {
-  const previousFetch = globalThis.fetch;
-  const now = Math.floor(Date.now() / 1000);
-  const calls: Array<{ query: string; variables: Record<string, number> }> = [];
-  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
-    const body = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, number> };
-    calls.push(body);
-    return new Response(JSON.stringify({
-      data: {
-        Page: {
-          airingSchedules: [
-            { id: 2, airingAt: now + 7200, episode: 3, media: media(20, 'Later Anime') },
-            { id: 1, airingAt: now + 3600, episode: 7, media: media(10, 'Soon Anime') },
-          ],
-        },
+function media(id: number, title: string, format: string, idMal: number) {
+  return {
+    data: {
+      Media: {
+        id,
+        idMal,
+        type: 'ANIME',
+        format,
+        title: { english: title, romaji: title, native: title },
+        coverImage: { extraLarge: `https://art.example/${id}-cover.jpg`, large: `https://art.example/${id}-cover-small.jpg` },
+        bannerImage: `https://art.example/${id}-banner.jpg`,
+        description: `${title} synopsis`,
+        genres: ['Action'],
+        episodes: 12,
+        duration: 24,
+        seasonYear: 2025,
+        relations: { edges: [] },
       },
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    },
+  };
+}
+
+test('fetchSequelChain traverses every sequel branch and retains each entry IDs, titles, MAL IDs, and formats', async () => {
+  const requested: number[] = [];
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as { variables: { id: number } };
+    requested.push(body.variables.id);
+    const records: Record<number, unknown> = {
+      81002: media(81002, 'Series Season 2', 'TV', 90002),
+      81003: media(81003, 'Series 3rd Season', 'TV_SHORT', 90003),
+      81004: media(81004, 'Series OVA', 'OVA', 90004),
+    };
+    return new Response(JSON.stringify(records[body.variables.id]), { status: 200 });
   }) as typeof fetch;
 
-  try {
-    const entries = await fetchAiringSchedule(2.8);
-    assert.deepEqual(entries.map((entry) => entry.airingAt), [now + 3600, now + 7200]);
-    assert.deepEqual(entries.map((entry) => [entry.episode, entry.media.id, entry.media.title]), [
-      [7, '10', 'Soon Anime'],
-      [3, '20', 'Later Anime'],
-    ]);
-    assert.equal(calls.length, 1);
-    assert.match(calls[0].query, /airingSchedules/);
-    assert.match(calls[0].query, /sort: TIME/);
-    assert.equal(calls[0].variables.airingAtLesser - calls[0].variables.airingAtGreater, 2 * 24 * 60 * 60 + 1);
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
-});
+  const start = {
+    ...createFallbackAnimeEntry('81001'),
+    title: 'Series',
+    relatedItems: [
+      { id: '81002', relationType: 'SEQUEL', title: 'Series Season 2', format: 'TV', anilistId: 81002, malId: 90002 },
+      { id: '81003', relationType: 'SEQUEL', title: 'Series 3rd Season', format: 'TV_SHORT', anilistId: 81003, malId: 90003 },
+      { id: '81004', relationType: 'SIDE_STORY', title: 'Series OVA', format: 'OVA', anilistId: 81004, malId: 90004 },
+    ],
+  };
 
-test('fetchAiringSchedule respects cancellation before requesting another page', async () => {
-  const previousFetch = globalThis.fetch;
-  const controller = new AbortController();
-  controller.abort();
-  globalThis.fetch = (async () => {
-    throw new Error('Should not fetch after cancellation');
-  }) as typeof fetch;
-  try {
-    assert.deepEqual(await fetchAiringSchedule(7, controller.signal), []);
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
+  const chain = await fetchSequelChain(start);
+  assert.deepEqual(chain.map((entry) => entry.id), ['81001', '81002', '81003', '81004']);
+  assert.deepEqual(requested.sort(), [81002, 81003, 81004]);
+  assert.deepEqual(chain.slice(1).map((entry) => [entry.anilistId, entry.malId, entry.title, entry.rawFormat]), [
+    [81002, 90002, 'Series Season 2', 'TV'],
+    [81003, 90003, 'Series 3rd Season', 'TV_SHORT'],
+    [81004, 90004, 'Series OVA', 'OVA'],
+  ]);
+  assert.equal(chain[3].isSpecials, true);
 });

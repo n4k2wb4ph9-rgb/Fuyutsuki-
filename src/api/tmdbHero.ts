@@ -3,6 +3,8 @@ export interface TmdbHeroResult {
   source?: 'tmdb';
   tmdbId?: number;
   mediaType?: 'tv' | 'movie';
+  seasonNumber?: number;
+  resolvedSeasonNumber?: number;
   heroUrl?: string;
   posterUrl?: string;
   /** TMDB wordmark/title artwork for the series or movie. */
@@ -29,6 +31,7 @@ export async function fetchTmdbHero(params: {
   title?: string;
   nativeTitle?: string;
   year?: string;
+  seasonNumber?: number;
   signal?: AbortSignal;
 }): Promise<TmdbHeroResult | null> {
   const query = new URLSearchParams();
@@ -50,6 +53,9 @@ export async function fetchTmdbHero(params: {
   if (params.nativeTitle?.trim()) query.set('nativeTitle', params.nativeTitle.trim().slice(0, 200));
   const yearMatch = params.year?.match(/\b(\d{4})\b/);
   if (yearMatch) query.set('year', yearMatch[1]);
+  if (Number.isInteger(params.seasonNumber) && params.seasonNumber! >= 0 && params.seasonNumber! <= 99) {
+    query.set('seasonNumber', String(params.seasonNumber));
+  }
   if (!query.size) return { ok: false, reason: 'no_tmdb_id' };
 
   try {
