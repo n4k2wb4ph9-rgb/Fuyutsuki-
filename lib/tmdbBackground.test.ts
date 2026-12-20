@@ -59,11 +59,10 @@ test('ERASED falls back to the most popular language-neutral poster and requests
   assert.equal(result.iso_639_1, null);
 });
 
-test('Japanese posters outrank more popular textless posters and are ranked by vote_count times vote_average', async () => {
+test('Japanese poster fallback is ranked by vote_count times vote_average', async () => {
   configureToken();
   globalThis.fetch = (async () => new Response(JSON.stringify({
     images: { posters: [
-      { file_path: '/neutral-popular.jpg', iso_639_1: null, width: 3000, height: 4500, vote_average: 10, vote_count: 1000 },
       { file_path: '/japanese-lower-score.jpg', iso_639_1: 'ja', width: 2000, height: 3000, vote_average: 10, vote_count: 20 },
       { file_path: '/japanese-popular.jpg', iso_639_1: 'ja', width: 1500, height: 2250, vote_average: 9, vote_count: 100 },
     ] },
@@ -77,7 +76,7 @@ test('Japanese posters outrank more popular textless posters and are ranked by v
   }
 });
 
-test('movie anime uses the top-level primary poster before scanning Japanese or textless images', async () => {
+test('language-neutral movie posters take priority over Japanese and top-level primary art', async () => {
   configureToken();
   globalThis.fetch = (async () => new Response(JSON.stringify({
     poster_path: '/primary-original.jpg',
@@ -88,6 +87,23 @@ test('movie anime uses the top-level primary poster before scanning Japanese or 
   }), { status: 200 })) as typeof fetch;
 
   const result = await resolveTmdbHero({ tmdbId: 20001, mediaType: 'movie' });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.posterPath, '/textless-alt.jpg');
+    assert.equal(result.iso_639_1, null);
+  }
+});
+
+test('movie uses top-level primary poster when there is no language-neutral option', async () => {
+  configureToken();
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    poster_path: '/primary-original.jpg',
+    images: { posters: [
+      { file_path: '/japanese-alt.jpg', iso_639_1: 'ja', width: 2000, height: 3000, vote_average: 9, vote_count: 100 },
+    ] },
+  }), { status: 200 })) as typeof fetch;
+
+  const result = await resolveTmdbHero({ tmdbId: 20002, mediaType: 'movie' });
   assert.equal(result.ok, true);
   if (result.ok) assert.equal(result.posterPath, '/primary-original.jpg');
 });
@@ -142,7 +158,7 @@ test('an empty TMDB search returns no_tmdb_id', async () => {
   assert.equal(requestCount, 2);
 });
 
-test('A Silent Voice search favors the matching Japanese movie and selects its Japanese key visual', async () => {
+test('A Silent Voice resolves the Japanese movie entry and selects its language-neutral poster', async () => {
   configureToken();
   const requested: URL[] = [];
   globalThis.fetch = (async (input: string | URL | Request) => {
@@ -178,8 +194,8 @@ test('A Silent Voice search favors the matching Japanese movie and selects its J
   if (result.ok) {
     assert.equal(result.tmdbId, 262195);
     assert.equal(result.mediaType, 'movie');
-    assert.equal(result.posterPath, '/japanese-theatrical-key-visual.jpg');
-    assert.equal(result.iso_639_1, 'ja');
+    assert.equal(result.posterPath, '/textless-gray-hands.jpg');
+    assert.equal(result.iso_639_1, null);
   }
   assert.deepEqual(requested.slice(0, 4).map((url) => [url.pathname, url.searchParams.get('query')]), [
     ['/3/search/movie', 'A Silent Voice'],
