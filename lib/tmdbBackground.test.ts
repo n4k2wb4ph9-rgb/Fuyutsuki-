@@ -59,8 +59,8 @@ test('ERASED selects the high-resolution language-neutral 2:3 poster and request
   const query = new URL(requestUrl).searchParams;
   assert.equal(query.get('append_to_response'), 'images');
   assert.equal(query.get('include_image_language'), 'ja,en,null');
-  assert.equal(result.posterPath, '/neutral-2000-lower.jpg');
-  assert.equal(result.heroUrl, 'https://image.tmdb.org/t/p/original/neutral-2000-lower.jpg');
+  assert.equal(result.posterPath, '/neutral-2000-winner.jpg');
+  assert.equal(result.heroUrl, 'https://image.tmdb.org/t/p/original/neutral-2000-winner.jpg');
   assert.equal(result.width, 2000);
   assert.equal(result.height, 3000);
   assert.equal(result.iso_639_1, null);
@@ -425,7 +425,7 @@ test('movie title logos prefer the 1270:269 wordmark ratio', async () => {
   }
 });
 
-test('selectBestPoster enforces null > ja > en > poster_path and prefers 2000x3000 2:3', () => {
+test('selectBestPoster enforces null > ja > en > poster_path and ranks resolution before aspect and votes', () => {
   const withNull = selectBestPoster([
     { file_path: '/en-big.jpg', iso_639_1: 'en', width: 2000, height: 3000, vote_average: 10, vote_count: 100 },
     { file_path: '/null-small.jpg', iso_639_1: null, width: 1000, height: 1500, vote_average: 9, vote_count: 50 },
@@ -433,6 +433,12 @@ test('selectBestPoster enforces null > ja > en > poster_path and prefers 2000x30
   ], '/top.jpg');
   assert.equal(withNull.source, 'null');
   assert.equal(withNull.poster?.file_path, '/null-2000.jpg');
+
+  const erasedPoster = selectBestPoster([
+    { file_path: '/erased-950.jpg', iso_639_1: null, width: 950, height: 1425, vote_average: 10, vote_count: 500 },
+    { file_path: '/erased-2000.jpg', iso_639_1: null, width: 2000, height: 3000, vote_average: 7, vote_count: 20 },
+  ]);
+  assert.equal(erasedPoster.poster?.file_path, '/erased-2000.jpg');
 
   const withJa = selectBestPoster([
     { file_path: '/en.jpg', iso_639_1: 'en', width: 2000, height: 3000 },
@@ -452,20 +458,38 @@ test('selectBestPoster enforces null > ja > en > poster_path and prefers 2000x30
   assert.equal(withFallback.poster?.file_path, '/top.jpg');
 });
 
-test('selectTitleLogo ranks aspect ratio first, then en > ja > null, then votes', () => {
+test('selectTitleLogo uses strict language tiers, valid dimensions, target size/aspect, then votes', () => {
   const tvLogo = selectTitleLogo([
     { file_path: '/null.png', iso_639_1: null, width: 716, height: 301, vote_average: 10, vote_count: 50 },
     { file_path: '/ja.png', iso_639_1: 'ja', width: 716, height: 301, vote_average: 10, vote_count: 50 },
+    { file_path: '/en-oversized.png', iso_639_1: 'en', width: 1432, height: 602, vote_average: 10, vote_count: 500 },
     { file_path: '/en-low.png', iso_639_1: 'en', width: 716, height: 301, vote_average: 5, vote_count: 5 },
     { file_path: '/en-high.png', iso_639_1: 'en', width: 716, height: 301, vote_average: 9, vote_count: 40 },
   ], 'tv');
   assert.equal(tvLogo?.file_path, '/en-high.png');
 
-  const movieLogo = selectTitleLogo([
-    { file_path: '/tv-ratio.png', iso_639_1: 'en', width: 716, height: 301 },
-    { file_path: '/movie-ratio.png', iso_639_1: 'ja', width: 1270, height: 269 },
+  // Your Name: English is a hard tier even when the Japanese logo matches the
+  // target movie aspect more closely.
+  const yourNameLogo = selectTitleLogo([
+    { file_path: '/your-name-ja.png', iso_639_1: 'ja', width: 1270, height: 269 },
+    { file_path: '/your-name-en.png', iso_639_1: 'en', width: 800, height: 310 },
+    { file_path: '/your-name-en-tiny.png', iso_639_1: 'en', width: 120, height: 40 },
   ], 'movie');
-  assert.equal(movieLogo?.file_path, '/movie-ratio.png');
+  assert.equal(yourNameLogo?.file_path, '/your-name-en.png');
+
+  // I Want to Eat Your Pancreas: select the usable English 800x310 PNG.
+  const pancreasLogo = selectTitleLogo([
+    { file_path: '/pancreas-ja.png', iso_639_1: 'ja', width: 1270, height: 269 },
+    { file_path: '/pancreas-en.png', iso_639_1: 'en', width: 800, height: 310 },
+    { file_path: '/pancreas-en-tiny.png', iso_639_1: 'en', width: 200, height: 60 },
+  ], 'movie');
+  assert.equal(pancreasLogo?.file_path, '/pancreas-en.png');
+
+  const noValidEnglishFallback = selectTitleLogo([
+    { file_path: '/tiny-en.png', iso_639_1: 'en', width: 120, height: 40 },
+    { file_path: '/large-ja.png', iso_639_1: 'ja', width: 1270, height: 269 },
+  ], 'movie');
+  assert.equal(noValidEnglishFallback, undefined);
 });
 
 test('buildTmdbArtworkCacheKey includes v2 prefix, mediaType, tmdbId, seasonNumber, and artworkType', () => {
