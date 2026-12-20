@@ -9,6 +9,7 @@ import {
 import { MotionConfig, AnimatePresence, motion } from 'framer-motion';
 import { AppStateProvider, useAppState } from './context/AppStateContext';
 import { AppleMusicTabBar, TabBarSpacer } from './components/AppleMusicTabBar';
+import { ContinuePlayingMiniPlayer } from './components/ContinuePlayingMiniPlayer';
 import { ProfileSheet } from './components/ProfileSheet';
 import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -484,6 +485,7 @@ function AppShell() {
   return (
     <div className="app-shell-root min-h-screen bg-black text-white">
       <AppleMusicTabBar />
+      <ContinuePlayingMiniPlayer />
       <div
         aria-hidden={Boolean(activePlayer)}
         className={activePlayer ? 'invisible pointer-events-none select-none' : undefined}
