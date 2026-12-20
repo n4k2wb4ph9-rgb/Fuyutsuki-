@@ -367,10 +367,6 @@ async function searchTmdb(input: ResolveInput, signal?: AbortSignal): Promise<Me
   return { tmdbId: match.id, mediaType: match.mediaType, title: match.title };
 }
 
-function posterPopularity(poster: TmdbPoster): number {
-  return (poster.vote_count ?? 0) * (poster.vote_average ?? 0);
-}
-
 function posterPath(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.startsWith('/')) return undefined;
   return value;
@@ -390,16 +386,7 @@ export function buildTmdbArtworkCacheKey(params: {
     typeof params.seasonNumber === 'number' && Number.isInteger(params.seasonNumber) && params.seasonNumber >= 0
       ? `s${params.seasonNumber}`
       : 'show';
-  return `v2_${params.mediaType}_${params.tmdbId}_${seasonSegment}_${params.artworkType}`;
-}
-
-function titleArtAspect(mediaType: TmdbMediaType): number {
-  return mediaType === 'movie' ? MOVIE_TITLE_ART_ASPECT : SHOW_TITLE_ART_ASPECT;
-}
-
-function posterAspectDistance(image: TmdbPoster): number {
-  const ratio = image.width && image.height ? image.width / image.height : 0;
-  return ratio > 0 ? Math.abs(Math.log(ratio / POSTER_ART_ASPECT)) : Number.POSITIVE_INFINITY;
+  return `v3_${params.mediaType}_${params.tmdbId}_${seasonSegment}_${params.artworkType}`;
 }
 
 function isTargetPosterResolution(image: TmdbPoster): boolean {
@@ -410,45 +397,27 @@ function posterPixelArea(image: TmdbPoster): number {
   return Math.max(0, image.width ?? 0) * Math.max(0, image.height ?? 0);
 }
 
-function posterScore(image: TmdbPoster) {
-  return {
-    targetResolution: isTargetPosterResolution(image),
-    pixelArea: posterPixelArea(image),
-    aspectDistance: posterAspectDistance(image),
-    voteAverage: image.vote_average ?? 0,
-    voteCount: image.vote_count ?? 0,
-  };
-}
-
-function comparePosterQuality(a: TmdbPoster, b: TmdbPoster): number {
+function comparePosterResolution(a: TmdbPoster, b: TmdbPoster): number {
   const aTarget = Number(isTargetPosterResolution(a));
   const bTarget = Number(isTargetPosterResolution(b));
   if (bTarget !== aTarget) return bTarget - aTarget;
-
-  const areaDiff = posterPixelArea(b) - posterPixelArea(a);
-  if (areaDiff !== 0) return areaDiff;
-
-  const aDist = posterAspectDistance(a);
-  const bDist = posterAspectDistance(b);
-  if (Math.abs(aDist - bDist) > 1e-8) return aDist - bDist;
-
-  const avgDiff = (b.vote_average ?? 0) - (a.vote_average ?? 0);
-  if (avgDiff !== 0) return avgDiff;
-  return (b.vote_count ?? 0) - (a.vote_count ?? 0);
+  return posterPixelArea(b) - posterPixelArea(a);
 }
 
 export function selectBestPoster(
   rawPosters: unknown,
   fallbackPosterPath?: string | null,
 ): { poster?: TmdbPoster; source: 'null' | 'ja' | 'en' | 'poster_path' | 'none'; postersCount: number; languageNeutralCount: number; japaneseCount: number } {
-  const posters = (Array.isArray(rawPosters) ? rawPosters : [])
-    .map((item) => asRecord(item) as TmdbPoster | undefined)
-    .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
-  const languageNeutral = posters.filter((poster) => poster.iso_639_1 === null);
-  const japanese = posters.filter((poster) => poster.iso_639_1 === 'ja');
-  const english = posters.filter((poster) => poster.iso_639_1 === 'en');
+  const candidates = (Array.isArray(rawPosters) ? rawPosters : [])
+    .map((item, originalOrder) => ({ image: asRecord(item) as TmdbPoster | undefined, originalOrder }))
+    .filter((item): item is { image: TmdbPoster; originalOrder: number } =>
+      Boolean(item.image && posterPath(item.image.file_path)));
+  const languageNeutral = candidates.filter(({ image }) => image.iso_639_1 === null);
+  const japanese = candidates.filter(({ image }) => image.iso_639_1 === 'ja');
+  const english = candidates.filter(({ image }) => image.iso_639_1 === 'en');
 
-  let tier: TmdbPoster[];
+  // Preserve the language tier priority; rank within a tier only by resolution.
+  let tier: typeof candidates;
   let source: 'null' | 'ja' | 'en' | 'poster_path' | 'none';
   if (languageNeutral.length > 0) {
     tier = languageNeutral;
@@ -464,8 +433,9 @@ export function selectBestPoster(
     source = 'none';
   }
 
-  const selected = [...tier].sort(comparePosterQuality)[0];
-  let poster = selected;
+  // sort() is stable, so equal resolution candidates retain TMDB's original order.
+  const selected = [...tier].sort((a, b) => comparePosterResolution(a.image, b.image))[0];
+  let poster = selected?.image;
   if (!poster) {
     const cleanFallback = posterPath(fallbackPosterPath);
     if (cleanFallback) {
@@ -474,116 +444,64 @@ export function selectBestPoster(
     }
   }
 
-  const candidateLog = (image: TmdbPoster) => ({
+  const candidateLog = ({ image, originalOrder }: { image: TmdbPoster; originalOrder: number }) => ({
+    originalOrder,
     file_path: image.file_path ?? null,
     iso_639_1: image.iso_639_1 ?? null,
     width: image.width ?? null,
     height: image.height ?? null,
-    aspect: image.width && image.height ? Number((image.width / image.height).toFixed(4)) : null,
-    score: posterScore(image),
-    selectedTier: tier.includes(image),
+    score: {
+      meets2000x3000: isTargetPosterResolution(image),
+      pixelArea: posterPixelArea(image),
+    },
+    selectedTier: tier.some((item) => item.image === image),
   });
-  const winnerReason = poster
+  const reason = poster
     ? source === 'poster_path'
       ? 'no null/ja/en images.posters candidate; used top-level poster_path'
-      : `${source} language tier; prioritize >=2000x3000, then pixel area, aspect closeness, vote average, vote count`
+      : `${source} language tier; target resolution first, then pixel area; original TMDB order breaks ties`
     : 'no eligible poster candidate';
   console.info(
-    `[TMDB POSTER] target=2000x3000 noLanguageCandidates=${JSON.stringify(languageNeutral.map(candidateLog))} candidates=${JSON.stringify(posters.map(candidateLog))} winner=${poster?.file_path ?? null} reason=${JSON.stringify(winnerReason)}`,
+    `[TMDB POSTER] target=2000x3000 noLanguageCandidates=${JSON.stringify(languageNeutral.map(candidateLog))} candidates=${JSON.stringify(candidates.map(candidateLog))} winner=${poster?.file_path ?? null} reason=${JSON.stringify(reason)}`,
   );
 
   return {
     poster,
     source,
-    postersCount: posters.length,
+    postersCount: candidates.length,
     languageNeutralCount: languageNeutral.length,
     japaneseCount: japanese.length,
   };
 }
 
-const MIN_TITLE_LOGO_WIDTH = 300;
-const MIN_TITLE_LOGO_HEIGHT = 80;
-
-function titleLogoScore(image: TmdbPoster, mediaType: TmdbMediaType) {
-  const targetWidth = mediaType === 'movie' ? 1270 : 716;
-  const targetHeight = mediaType === 'movie' ? 269 : 301;
-  const width = image.width ?? 0;
-  const height = image.height ?? 0;
-  const aspect = width > 0 && height > 0 ? width / height : 0;
-  const targetAspect = titleArtAspect(mediaType);
-  const dimensionDistance = width > 0 && height > 0
-    ? Math.abs(Math.log(width / targetWidth)) + Math.abs(Math.log(height / targetHeight))
-    : Number.POSITIVE_INFINITY;
-  const aspectDistance = aspect > 0
-    ? Math.abs(Math.log(aspect / targetAspect))
-    : Number.POSITIVE_INFINITY;
-  return {
-    targetWidth,
-    targetHeight,
-    dimensionDistance,
-    aspectDistance,
-    total: dimensionDistance + aspectDistance,
-  };
-}
-
-function hasUsableLogoDimensions(image: TmdbPoster): boolean {
-  return Number.isFinite(image.width) && Number.isFinite(image.height) &&
-    (image.width ?? 0) >= MIN_TITLE_LOGO_WIDTH &&
-    (image.height ?? 0) >= MIN_TITLE_LOGO_HEIGHT;
-}
-
 export function selectTitleLogo(rawLogos: unknown, mediaType: TmdbMediaType): TmdbPoster | undefined {
-  const allLogos = (Array.isArray(rawLogos) ? rawLogos : [])
-    .map((item) => asRecord(item) as TmdbPoster | undefined)
-    .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
-  const englishLogos = allLogos.filter((image) => image.iso_639_1 === 'en');
-  const japaneseLogos = allLogos.filter((image) => image.iso_639_1 === 'ja');
-  const neutralLogos = allLogos.filter((image) => image.iso_639_1 === null);
-  const otherLogos = allLogos.filter((image) => image.iso_639_1 !== 'en' && image.iso_639_1 !== 'ja' && image.iso_639_1 !== null);
+  const candidates = (Array.isArray(rawLogos) ? rawLogos : [])
+    .map((item, originalOrder) => ({ image: asRecord(item) as TmdbPoster | undefined, originalOrder }))
+    .filter((item): item is { image: TmdbPoster; originalOrder: number } =>
+      Boolean(item.image && posterPath(item.image.file_path)));
+  const english = candidates.filter(({ image }) => image.iso_639_1 === 'en');
+  const japanese = candidates.filter(({ image }) => image.iso_639_1 === 'ja');
+  const languageNeutral = candidates.filter(({ image }) => image.iso_639_1 === null);
 
-  // Language is a strict tier: never choose Japanese or null if any English artwork exists.
-  const tier = englishLogos.length > 0
-    ? englishLogos
-    : japaneseLogos.length > 0
-      ? japaneseLogos
-      : neutralLogos.length > 0
-        ? neutralLogos
-        : otherLogos;
-  const usable = tier.filter(hasUsableLogoDimensions);
-  const sorted = [...usable].sort((a, b) => {
-    const scoreDiff = titleLogoScore(a, mediaType).total - titleLogoScore(b, mediaType).total;
-    if (Math.abs(scoreDiff) > 1e-8) return scoreDiff;
-    const avgDiff = (b.vote_average ?? 0) - (a.vote_average ?? 0);
-    if (avgDiff !== 0) return avgDiff;
-    return (b.vote_count ?? 0) - (a.vote_count ?? 0);
+  // TMDB has already ranked each language pool. Filter by language, preserve its
+  // order, and take its first usable file path without aspect/dimension scoring.
+  const tier = english.length > 0 ? english : japanese.length > 0 ? japanese : languageNeutral;
+  const winner = tier[0]?.image;
+  const candidateLog = ({ image, originalOrder }: { image: TmdbPoster; originalOrder: number }) => ({
+    originalOrder,
+    file_path: image.file_path ?? null,
+    iso_639_1: image.iso_639_1 ?? null,
+    width: image.width ?? null,
+    height: image.height ?? null,
+    score: tier.findIndex((item) => item.image === image) + 1 || null,
+    selected: image === winner,
   });
-  const winner = sorted[0];
-  const candidates = allLogos.map((image) => {
-    const score = titleLogoScore(image, mediaType);
-    const eligible = tier.includes(image) && hasUsableLogoDimensions(image);
-    return {
-      file_path: image.file_path ?? null,
-      iso_639_1: image.iso_639_1 ?? null,
-      width: image.width ?? null,
-      height: image.height ?? null,
-      aspect: image.width && image.height ? Number((image.width / image.height).toFixed(4)) : null,
-      score: Number.isFinite(score.total) ? Number(score.total.toFixed(6)) : null,
-      vote_average: image.vote_average ?? null,
-      vote_count: image.vote_count ?? null,
-      eligible,
-      rejectedReason: !hasUsableLogoDimensions(image)
-        ? `dimensions below ${MIN_TITLE_LOGO_WIDTH}x${MIN_TITLE_LOGO_HEIGHT} or invalid`
-        : !tier.includes(image) ? 'outside selected language tier' : null,
-    };
-  });
-  const target = mediaType === 'movie' ? '1270x269' : '716x301';
-  const selectedLanguage = tier[0]?.iso_639_1 ?? null;
   const reason = winner
-    ? `selected best size/aspect score (${titleLogoScore(winner, mediaType).total.toFixed(6)}) in ${selectedLanguage} language tier; then vote_average and vote_count`
-    : englishLogos.length > 0
-      ? 'English logo exists but none passed minimum dimension validation; no lower-language fallback'
-      : 'no logo passed language-tier and dimension validation';
-  console.info(`[TMDB LOGO] type=${mediaType} target=${target} candidates=${JSON.stringify(candidates)} winner=${winner?.file_path ?? null} reason=${JSON.stringify(reason)}`);
+    ? `first candidate in ${winner.iso_639_1 ?? 'null'} language tier, retaining TMDB order`
+    : 'no en/ja/null logo candidate';
+  console.info(
+    `[TMDB LOGO] type=${mediaType} candidates=${JSON.stringify(candidates.map(candidateLog))} winner=${winner?.file_path ?? null} reason=${JSON.stringify(reason)}`,
+  );
   return winner;
 }
 
