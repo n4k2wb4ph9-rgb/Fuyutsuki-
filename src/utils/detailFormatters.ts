@@ -257,11 +257,29 @@ export function deriveTomatometerCardData(params: {
 }
 
 export interface ExternalRatingMetrics {
-  imdb: string;
-  tmdb: string;
-  rottenTomatoes: string;
-  mal: string;
-  popcornmeter: string;
+  imdb?: string;
+  tmdb?: string;
+  rottenTomatoes?: string;
+  popcornmeter?: string;
+  mal?: string;
+  anilist?: string;
+}
+
+function cleanMetricValue(value?: string | number | null): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  const trimmed = String(value).trim();
+  if (!trimmed || trimmed === '—' || trimmed === '-' || /^(n\/a|null|undefined)$/i.test(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+function normalizePercentOrDecimalMetric(value?: string | number | null): string | undefined {
+  const clean = cleanMetricValue(value);
+  if (!clean) return undefined;
+  if (clean.endsWith('%')) return clean;
+  if (/^\d{2,3}$/.test(clean)) return `${clean}%`;
+  return clean;
 }
 
 export function deriveExternalRatingMetrics(params: {
@@ -271,20 +289,96 @@ export function deriveExternalRatingMetrics(params: {
     mal?: string;
     rottenTomatoes?: string;
     popcornmeter?: string;
+    anilist?: string;
   } | null;
   tmdbVoteAverage?: number | null;
+  averageScore?: number | null;
 }): ExternalRatingMetrics {
-  const clean = (value?: string) => value?.trim() || '—';
-  const tmdb = typeof params.tmdbVoteAverage === 'number' && Number.isFinite(params.tmdbVoteAverage)
-    ? `${params.tmdbVoteAverage.toFixed(1)}/10`
-    : clean(params.ratings?.tmdb);
+  const rawTmdb = cleanMetricValue(params.ratings?.tmdb);
+  const tmdb =
+    typeof params.tmdbVoteAverage === 'number' &&
+    Number.isFinite(params.tmdbVoteAverage) &&
+    params.tmdbVoteAverage > 0
+      ? `${params.tmdbVoteAverage.toFixed(1)}/10`
+      : rawTmdb && !/^0+(?:\.0+)?(?:\/10|%)?$/.test(rawTmdb)
+        ? rawTmdb
+        : undefined;
+
+  const hasAverageScore =
+    typeof params.averageScore === 'number' &&
+    Number.isFinite(params.averageScore) &&
+    params.averageScore > 0;
+
+  const rtClean = cleanMetricValue(params.ratings?.rottenTomatoes);
+  const rottenTomatoes = rtClean
+    ? rtClean.endsWith('%')
+      ? rtClean
+      : `${rtClean.replace(/\/$/, '')}%`
+    : undefined;
+
+  const malFromRatings = cleanMetricValue(params.ratings?.mal);
+  const mal =
+    malFromRatings ??
+    (hasAverageScore ? (params.averageScore! / 10).toFixed(1) : undefined);
+
+  const anilistFromRatings = cleanMetricValue(params.ratings?.anilist);
+  const anilist =
+    anilistFromRatings ??
+    (hasAverageScore ? `${Math.round(params.averageScore!)}%` : undefined);
+
   return {
-    imdb: clean(params.ratings?.imdb),
+    imdb: cleanMetricValue(params.ratings?.imdb),
     tmdb,
-    rottenTomatoes: clean(params.ratings?.rottenTomatoes),
-    mal: clean(params.ratings?.mal),
-    popcornmeter: clean(params.ratings?.popcornmeter),
+    rottenTomatoes,
+    popcornmeter: normalizePercentOrDecimalMetric(params.ratings?.popcornmeter),
+    mal,
+    anilist,
   };
+}
+
+export function buildExternalAnimeUrls(params: {
+  malId?: number | null;
+  anilistId?: number | null;
+}): { malUrl?: string; anilistUrl?: string } {
+  const malId =
+    typeof params.malId === 'number' && Number.isSafeInteger(params.malId) && params.malId > 0
+      ? params.malId
+      : undefined;
+  const anilistId =
+    typeof params.anilistId === 'number' &&
+    Number.isSafeInteger(params.anilistId) &&
+    params.anilistId > 0
+      ? params.anilistId
+      : undefined;
+
+  return {
+    malUrl: malId ? `https://myanimelist.net/anime/${malId}` : undefined,
+    anilistUrl: anilistId ? `https://anilist.co/anime/${anilistId}` : undefined,
+  };
+}
+
+export function formatPlayButtonLabel(
+  mediaFormat?: string | null,
+  currentSeasonNumber: number = 1,
+  firstEpisodeNumber: number = 1
+): string {
+  if ((mediaFormat ?? '').trim().toUpperCase() === 'MOVIE') {
+    return 'Play';
+  }
+  const safeSeason = Number.isFinite(currentSeasonNumber) ? Math.max(0, Math.floor(currentSeasonNumber)) : 1;
+  const safeEpisode = Number.isFinite(firstEpisodeNumber) && firstEpisodeNumber > 0
+    ? Math.floor(firstEpisodeNumber)
+    : 1;
+  return `Play S${safeSeason} E${safeEpisode}`;
+}
+
+export function parseJikanScore(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const record = payload as { data?: { score?: unknown }; score?: unknown };
+  const rawScore = record.data?.score ?? record.score;
+  const numeric = typeof rawScore === 'number' ? rawScore : typeof rawScore === 'string' ? Number(rawScore) : NaN;
+  if (!Number.isFinite(numeric) || numeric <= 0 || numeric > 10) return null;
+  return numeric.toFixed(2).replace(/0$/, '');
 }
 
 export function buildAmbientBackdropGradient(fullPage: boolean): string {

@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { clearLazyReloadGuard } from '../utils/lazyRetry';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -32,6 +33,7 @@ async function repairApp(options: { clearSavedData: boolean }) {
   }
   try {
     sessionStorage.clear();
+    clearLazyReloadGuard();
     if (options.clearSavedData) localStorage.clear();
   } catch {
     // Ignore (Safari can throw when storage is blocked)
@@ -104,7 +106,14 @@ export default class ErrorBoundary extends Component<
           {componentStack ? `\n\nComponent stack:${componentStack}` : ''}
         </pre>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 }}>
-          <button type="button" style={buttonStyle} onClick={() => window.location.reload()}>
+          <button
+            type="button"
+            style={buttonStyle}
+            onClick={() => {
+              clearLazyReloadGuard();
+              window.location.reload();
+            }}
+          >
             Reload
           </button>
           <button

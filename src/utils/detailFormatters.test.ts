@@ -112,15 +112,61 @@ test('deriveProviderInfo identifies Crunchyroll, Netflix, and falls back gracefu
   assert.equal(fallback.name, 'Kyoto Animation');
 });
 
-test('deriveExternalRatingMetrics preserves actual source scores and uses neutral placeholders when absent', () => {
-  const metrics = deriveExternalRatingMetrics({
+test('deriveExternalRatingMetrics omits missing scores without dashes and computes MAL/AniList from averageScore', async () => {
+  const { buildExternalAnimeUrls, formatPlayButtonLabel, parseJikanScore } = await import('./detailFormatters');
+
+  const fullMetrics = deriveExternalRatingMetrics({
     ratings: { imdb: '8.1', mal: '8.5', rottenTomatoes: '92%', popcornmeter: '88%' },
     tmdbVoteAverage: 8.3,
+    averageScore: 86,
   });
-  assert.deepEqual(metrics, { imdb: '8.1', tmdb: '8.3/10', mal: '8.5', rottenTomatoes: '92%', popcornmeter: '88%' });
+  assert.deepEqual(fullMetrics, {
+    imdb: '8.1',
+    tmdb: '8.3/10',
+    rottenTomatoes: '92%',
+    popcornmeter: '88%',
+    mal: '8.5',
+    anilist: '86%',
+  });
+
+  const malFallback = deriveExternalRatingMetrics({
+    ratings: { imdb: '—', popcornmeter: '3.5' },
+    averageScore: 77,
+  });
+  assert.deepEqual(malFallback, {
+    imdb: undefined,
+    tmdb: undefined,
+    rottenTomatoes: undefined,
+    popcornmeter: '3.5',
+    mal: '7.7',
+    anilist: '77%',
+  });
+
   assert.deepEqual(deriveExternalRatingMetrics({}), {
-    imdb: '—', tmdb: '—', mal: '—', rottenTomatoes: '—', popcornmeter: '—',
+    imdb: undefined,
+    tmdb: undefined,
+    rottenTomatoes: undefined,
+    popcornmeter: undefined,
+    mal: undefined,
+    anilist: undefined,
   });
+
+  assert.deepEqual(buildExternalAnimeUrls({ malId: 17895, anilistId: 17895 }), {
+    malUrl: 'https://myanimelist.net/anime/17895',
+    anilistUrl: 'https://anilist.co/anime/17895',
+  });
+  assert.deepEqual(buildExternalAnimeUrls({ malId: 0, anilistId: null }), {
+    malUrl: undefined,
+    anilistUrl: undefined,
+  });
+
+  assert.equal(formatPlayButtonLabel('MOVIE', 1, 1), 'Play');
+  assert.equal(formatPlayButtonLabel('TV', 2, 1), 'Play S2 E1');
+  assert.equal(formatPlayButtonLabel('TV', 0, 1), 'Play S0 E1');
+
+  assert.equal(parseJikanScore({ data: { score: 7.74 } }), '7.74');
+  assert.equal(parseJikanScore({ data: { score: 7.7 } }), '7.7');
+  assert.equal(parseJikanScore({ data: { score: null } }), null);
 });
 
 test('buildAmbientBackdropGradient fades to solid black by default and keeps ambient tint when fullPage is enabled', async () => {
