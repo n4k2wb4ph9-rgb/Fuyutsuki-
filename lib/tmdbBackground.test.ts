@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import { resolveTmdbBackground } from './tmdbBackground.ts';
+
+const originalFetch = globalThis.fetch;
+const savedEnv = {
+  access: process.env.TMDB_ACCESS_TOKEN,
+  legacy: process.env.TMDB_READ_ACCESS_TOKEN,
+  apiKey: process.env.TMDB_API_KEY,
+};
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  if (savedEnv.access === undefined) delete process.env.TMDB_ACCESS_TOKEN;
+  else process.env.TMDB_ACCESS_TOKEN = savedEnv.access;
+  if (savedEnv.legacy === undefined) delete process.env.TMDB_READ_ACCESS_TOKEN;
+  else process.env.TMDB_READ_ACCESS_TOKEN = savedEnv.legacy;
+  if (savedEnv.apiKey === undefined) delete process.env.TMDB_API_KEY;
+  else process.env.TMDB_API_KEY = savedEnv.apiKey;
+});
+
+test('resolves an unknown TMDB media type by trying TV then movie and returns only backdrop artwork', async () => {
+  process.env.TMDB_ACCESS_TOKEN = 'unit-test-secret';
+  delete process.env.TMDB_READ_ACCESS_TOKEN;
+  delete process.env.TMDB_API_KEY;
+  const requested: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    requested.push(url);
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer unit-test-secret');
+    if (url.includes('/tv/65313?')) {
+      return new Response(JSON.stringify({ id: 65313, backdrop_path: null, images: { backdrops: [] } }), { status: 200 });
+    }
+    assert.match(url, /\/movie\/65313\?/);
+    return new Response(JSON.stringify({
+      id: 65313,
+      backdrop_path: '/movie-backdrop.jpg',
+      poster_path: '/poster.jpg',
+      images: { backdrops: [{ file_path: '/movie-backdrop.jpg', width: 1920, height: 1080 }] },
+    }), { status: 200 });
+  }) as typeof fetch;
+
+  const result = await resolveTmdbBackground({ tmdbId: 65313, title: 'Example Anime' });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.mediaType, 'movie');
+  assert.equal(result.backdropUrl, 'https://image.tmdb.org/t/p/original/movie-backdrop.jpg');
+  assert.equal(result.posterUrl, 'https://image.tmdb.org/t/p/original/poster.jpg');
+  assert.equal(result.width, 1920);
+  assert.equal(requested.length, 2);
+});
+
+test('returns a structured configuration failure without contacting upstream services', async () => {
+  delete process.env.TMDB_ACCESS_TOKEN;
+  delete process.env.TMDB_READ_ACCESS_TOKEN;
+  delete process.env.TMDB_API_KEY;
+  globalThis.fetch = (async () => {
+    throw new Error('Unexpected upstream request');
+  }) as typeof fetch;
+
+  assert.deepEqual(await resolveTmdbBackground({ tmdbId: 1 }), {
+    ok: false,
+    reason: 'not_configured',
+    error: 'TMDB is not configured on the server.',
+  });
+});

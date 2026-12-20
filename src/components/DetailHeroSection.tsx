@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import type { AnimeEntry } from '../data/mockData';
 import { useAppState } from '../context/AppStateContext';
-import { ArtworkDisplay } from './ArtworkDisplay';
 import { HeroTitle } from './HeroTitle';
 import { RatingMetricsRow } from './RatingMetricsRow';
 import { WATCH_STATUS_LABELS, type WatchStatus } from '../utils/catalog';
@@ -65,86 +64,30 @@ function AgeCheckIcon() {
 function CrossfadeHeroArt({
   imageUrl,
   alt,
-  artTheme,
-  anime,
   className,
-  strictWideArtwork,
   onError,
 }: {
   imageUrl?: string;
   alt: string;
-  artTheme: AnimeEntry['artTheme'];
-  anime: AnimeEntry;
   className: string;
-  strictWideArtwork?: boolean;
   onError: () => void;
 }) {
-  const [activeUrl, setActiveUrl] = useState<string | undefined>(imageUrl);
-  const [incomingUrl, setIncomingUrl] = useState<string | undefined>(undefined);
-  const [incomingVisible, setIncomingVisible] = useState(false);
-
-  useEffect(() => {
-    if (!imageUrl) {
-      setActiveUrl(undefined);
-      setIncomingUrl(undefined);
-      setIncomingVisible(false);
-      return;
-    }
-    if (imageUrl === activeUrl) {
-      setIncomingUrl(undefined);
-      setIncomingVisible(false);
-      return;
-    }
-    setIncomingUrl(imageUrl);
-    setIncomingVisible(false);
-  }, [imageUrl, activeUrl]);
-
-  useEffect(() => {
-    if (!incomingUrl || !incomingVisible) return;
-    const timer = window.setTimeout(() => {
-      setActiveUrl(incomingUrl);
-      setIncomingUrl(undefined);
-      setIncomingVisible(false);
-    }, 520);
-    return () => window.clearTimeout(timer);
-  }, [incomingUrl, incomingVisible]);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  useEffect(() => setFailedUrl(null), [imageUrl]);
 
   return (
-    <div className="relative h-full w-full">
-      <div className="absolute inset-0">
-        <ArtworkDisplay
-          imageUrl={activeUrl}
+    <div className={`relative h-full w-full bg-black ${className}`}>
+      {imageUrl && failedUrl !== imageUrl && (
+        <img
+          src={imageUrl}
           alt={alt}
-          anime={anime}
-          artTheme={artTheme}
-          variant="hero"
-          strictWideArtwork={strictWideArtwork}
-          onError={onError}
-          className={className}
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 h-full w-full object-cover"
+          onError={() => {
+            setFailedUrl(imageUrl);
+            onError();
+          }}
         />
-      </div>
-      {incomingUrl && (
-        <div
-          className={`absolute inset-0 transition-opacity duration-500 ease-out ${
-            incomingVisible ? 'opacity-100' : 'opacity-0'
-          }`}
-        >
-          <ArtworkDisplay
-            imageUrl={incomingUrl}
-            alt={alt}
-            anime={anime}
-            artTheme={artTheme}
-            variant="hero"
-            strictWideArtwork={strictWideArtwork}
-            onLoad={() => setIncomingVisible(true)}
-            onError={() => {
-              setIncomingUrl(undefined);
-              setIncomingVisible(false);
-              onError();
-            }}
-            className={className}
-          />
-        </div>
       )}
     </div>
   );
@@ -152,7 +95,6 @@ function CrossfadeHeroArt({
 
 interface DetailHeroSectionProps {
   anime: AnimeEntry;
-  artworkSource?: AnimeEntry;
   resolvedId?: string;
   resolvedTitle: string;
   resolvedSubtitle?: string;
@@ -181,7 +123,6 @@ interface DetailHeroSectionProps {
 
 export function DetailHeroSection({
   anime,
-  artworkSource = anime,
   resolvedId,
   resolvedTitle,
   resolvedSubtitle,
@@ -307,14 +248,6 @@ export function DetailHeroSection({
   };
   const mobileArtUrl = heroImageUrl;
   const desktopArtUrl = heroImageUrl;
-  const artworkAnime: AnimeEntry = {
-    ...artworkSource,
-    title: resolvedTitle,
-    posterUrl: posterUrl || artworkSource.posterUrl,
-    bannerImage: heroImageUrl || artworkSource.anikuraBanner || undefined,
-    heroUrl: heroImageUrl || artworkSource.anikuraBanner || undefined,
-    anikuraBanner: artworkSource.anikuraBanner || heroImageUrl,
-  };
   const titleArtKey = `s${currentSeasonNumber}:${logoUrl || ''}:${mainTitle}:${titleNameParts.subtitle || ''}`;
 
   return (
@@ -378,9 +311,6 @@ export function DetailHeroSection({
               key={`mobile-${anime.id}`}
               imageUrl={mobileArtUrl}
               alt={resolvedTitle}
-              anime={artworkAnime}
-              artTheme={artworkAnime.artTheme}
-              strictWideArtwork
               onError={onBackgroundError}
               className="h-full w-full object-cover object-top"
             />
@@ -392,9 +322,6 @@ export function DetailHeroSection({
               key={`desktop-${anime.id}`}
               imageUrl={desktopArtUrl}
               alt={resolvedTitle}
-              anime={artworkAnime}
-              artTheme={artworkAnime.artTheme}
-              strictWideArtwork
               onError={onBackgroundError}
               className="h-full w-full object-cover object-[50%_22%]"
             />
