@@ -4,10 +4,6 @@ import { Play, SkipForward } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { getAnimeArtworkUrl, getAnimeDisplayTitle } from '../utils/animePresentation';
 
-/**
- * Apple Music–style floating “Continue Playing” capsule above the bottom tab bar.
- * Shown for the most recent watch-history episode when the full-screen player is closed.
- */
 export function ContinuePlayingMiniPlayer() {
   const {
     activePlayer,
@@ -57,7 +53,6 @@ export function ContinuePlayingMiniPlayer() {
     anime?.totalEpisodes || anime?.episodes || 24
   );
   const hasNext = episodeNumber < totalEpisodes;
-
   const visible = Boolean(last && !activePlayer);
 
   const resumeSeconds =
@@ -70,7 +65,7 @@ export function ContinuePlayingMiniPlayer() {
     openPlayer(last.animeId, season, episodeNumber, resumeSeconds);
   };
 
-  const handlePlayPause = (e: ReactMouseEvent) => {
+  const handlePlay = (e: ReactMouseEvent) => {
     e.stopPropagation();
     handleOpen();
   };
@@ -87,9 +82,9 @@ export function ContinuePlayingMiniPlayer() {
         <motion.div
           key={`${last!.animeId}-s${season}-e${episodeNumber}`}
           layout
-          initial={{ y: 28, opacity: 0, scale: 0.96 }}
+          initial={{ y: 24, opacity: 0, scale: 0.97 }}
           animate={{ y: 0, opacity: 1, scale: 1 }}
-          exit={{ y: 20, opacity: 0, scale: 0.96 }}
+          exit={{ y: 16, opacity: 0, scale: 0.97 }}
           transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.85 }}
           className="fixed left-3 right-3 z-40"
           style={{
@@ -100,13 +95,13 @@ export function ContinuePlayingMiniPlayer() {
             type="button"
             onClick={handleOpen}
             aria-label={`Continue ${title}, ${subtitle}`}
-            className="mx-auto flex w-full max-w-lg items-center gap-3 rounded-full border border-white/20 bg-white/[0.1] px-2.5 py-2 shadow-xl backdrop-blur-2xl transition-transform active:scale-[0.98]"
+            className="mx-auto flex w-full max-w-[420px] items-center gap-3 rounded-full border border-white/10 bg-[#1c1c1e]/70 px-2.5 py-2 backdrop-blur-2xl transition-transform active:scale-[0.98]"
             style={{
               boxShadow:
-                'inset 0 1px 0 rgba(255,255,255,0.28), 0 12px 36px rgba(0,0,0,0.45)',
+                'inset 0 1px 0 rgba(255,255,255,0.12), 0 10px 28px rgba(0,0,0,0.5)',
             }}
           >
-            <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-full bg-white/10">
+            <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full bg-white/10">
               {thumb ? (
                 <img
                   src={thumb}
@@ -122,30 +117,29 @@ export function ContinuePlayingMiniPlayer() {
             </div>
 
             <div className="min-w-0 flex-1 text-left">
-              <p className="truncate text-[13px] font-semibold leading-tight text-white">
+              <p className="truncate text-[13px] font-bold leading-tight text-white">
                 {title}
               </p>
-              <p className="truncate text-[11px] font-medium text-white/55">
+              <p className="truncate text-[11px] font-medium text-white/50">
                 {subtitle}
-                {last?.episodeTitle ? ` · ${last.episodeTitle}` : ''}
               </p>
             </div>
 
-            <div className="flex shrink-0 items-center gap-0.5 pr-0.5">
+            <div className="flex shrink-0 items-center gap-0.5">
               <span
                 role="button"
                 tabIndex={0}
-                onClick={handlePlayPause}
+                onClick={handlePlay}
                 onKeyDown={(e: ReactKeyboardEvent) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    handlePlayPause(e as unknown as ReactMouseEvent);
+                    handlePlay(e as unknown as ReactMouseEvent);
                   }
                 }}
                 aria-label="Play"
                 className="flex h-10 w-10 items-center justify-center rounded-full text-white transition-colors hover:bg-white/10 active:scale-95"
               >
-                <Play className="h-5 w-5 fill-current" />
+                <Play className="h-5 w-5 fill-current" strokeWidth={2.5} />
               </span>
               <span
                 role="button"
@@ -165,7 +159,7 @@ export function ContinuePlayingMiniPlayer() {
                     : 'pointer-events-none text-white/25'
                 }`}
               >
-                <SkipForward className="h-5 w-5 fill-current" />
+                <SkipForward className="h-5 w-5 fill-current" strokeWidth={2.5} />
               </span>
             </div>
           </button>
