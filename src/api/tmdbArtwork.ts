@@ -15,6 +15,7 @@ export interface TmdbArtworkVideo {
   site: string;
   official: boolean;
   published_at: string | null;
+  duration?: string;
   thumbnailUrl: string;
 }
 
@@ -28,6 +29,12 @@ export interface TmdbArtworkSuccess {
   seasonName: string | null;
   episodes: TmdbArtworkEpisode[];
   videos: TmdbArtworkVideo[];
+  overview?: string;
+  nativeTitle?: string | null;
+  airDate?: string | null;
+  voteAverage?: number | null;
+  runtime?: number | null;
+  episodeCount?: number;
   cached: boolean;
 }
 
@@ -47,10 +54,12 @@ export function buildClientSeasonCacheKey(
   mediaType: 'tv' | 'movie',
   idKey: string,
   seasonNumber: number | null,
+  identity: { anilistId?: number; malId?: number } = {},
 ): string {
+  const identityKey = `al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}`;
   return mediaType === 'movie'
-    ? `tmdb_movie_v5_${idKey}`
-    : `tmdb_season_v5_${idKey}_s${seasonNumber ?? 1}`;
+    ? `tmdb_metadata_v6_movie_${idKey}_${identityKey}`
+    : `tmdb_metadata_v6_tv_${idKey}_${identityKey}_s${seasonNumber ?? 1}`;
 }
 
 export interface TmdbArtworkRequestParams {
@@ -80,6 +89,7 @@ export async function fetchTmdbDetailArtwork(
     params.mediaType,
     idPart,
     params.mediaType === 'movie' ? null : (params.seasonNumber ?? 1),
+    { anilistId: params.anilistId, malId: params.malId },
   );
   const cached = clientCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {

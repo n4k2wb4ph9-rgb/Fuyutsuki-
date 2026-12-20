@@ -19,6 +19,14 @@ export interface EpisodeItem {
   artTheme: ArtTheme;
 }
 
+export interface ExternalAnimeRatings {
+  imdb?: string;
+  tmdb?: string;
+  mal?: string;
+  rottenTomatoes?: string;
+  popcornmeter?: string;
+}
+
 export interface SeasonData {
   id?: string;
   seasonNumber: number;
@@ -35,6 +43,20 @@ export interface SeasonData {
   posterUrl?: string;
   heroImageUrl?: string;
   logoUrl?: string;
+  englishTitle?: string;
+  nativeTitle?: string;
+  releaseYear?: string;
+  runtimeMinutes?: number;
+  episodeCount?: number;
+  rating?: string;
+  averageScore?: number;
+  externalRatings?: ExternalAnimeRatings;
+  genres?: string[];
+  studio?: string;
+  writer?: string;
+  director?: string;
+  trailers?: TrailerItem[];
+  voteAverage?: number;
 }
 
 export interface CastMember {
@@ -124,6 +146,7 @@ export interface AnimeEntry {
   rawFormat?: string;
   isSpecials?: boolean;
   averageScore?: number;
+  externalRatings?: ExternalAnimeRatings;
   director?: string;
   writer?: string;
   genre: string;

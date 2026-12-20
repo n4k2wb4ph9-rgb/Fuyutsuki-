@@ -21,7 +21,7 @@ export interface TrailersCarouselProps {
 function formatVideoMeta(trailer: TrailerItem): string {
   const parts: string[] = [];
   if (trailer.type) parts.push(trailer.type);
-  parts.push(trailer.duration || '1m');
+  parts.push(trailer.duration || 'Duration unavailable');
   if (trailer.publishedAt) {
     const parsed = Date.parse(trailer.publishedAt);
     if (Number.isFinite(parsed)) {
@@ -51,19 +51,32 @@ function TrailerThumbnail({
 }: TrailerThumbnailProps) {
   const [primaryFailed, setPrimaryFailed] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
+  const [activeSrc, setActiveSrc] = useState(primarySrc);
 
-  const showPrimary = Boolean(primarySrc && !primaryFailed);
+  useEffect(() => {
+    setActiveSrc(primarySrc);
+    setPrimaryFailed(false);
+    setPosterFailed(false);
+  }, [primarySrc, fallbackPosterUrl]);
+
+  const showPrimary = Boolean(activeSrc && !primaryFailed);
   const showBlurredPoster = Boolean(!showPrimary && fallbackPosterUrl && !posterFailed);
-  const isHqDefault = Boolean(primarySrc?.includes('hqdefault.jpg'));
+  const isHqDefault = Boolean(activeSrc?.includes('hqdefault.jpg'));
 
   if (showPrimary) {
     return (
       <img
-        src={primarySrc}
+        src={activeSrc}
         alt={alt}
         loading="lazy"
         referrerPolicy="no-referrer"
-        onError={() => setPrimaryFailed(true)}
+        onError={() => {
+          if (activeSrc?.includes('maxresdefault.jpg')) {
+            setActiveSrc(activeSrc.replace('maxresdefault.jpg', 'hqdefault.jpg'));
+          } else {
+            setPrimaryFailed(true);
+          }
+        }}
         className={`absolute inset-0 h-full w-full object-cover object-center transition-transform duration-300 ease-out ${
           isHqDefault ? 'scale-[1.35] group-hover:scale-[1.4]' : 'group-hover:scale-[1.03]'
         }`}

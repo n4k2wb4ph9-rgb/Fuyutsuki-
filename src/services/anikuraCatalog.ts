@@ -327,6 +327,21 @@ function normalizeScore(value: unknown): number | undefined {
   return Math.round(parsed <= 10 ? parsed * 10 : Math.min(100, parsed));
 }
 
+function normalizeExternalRatings(ratings: AnikuraRating[]): AnimeEntry['externalRatings'] {
+  const result: NonNullable<AnimeEntry['externalRatings']> = {};
+  for (const rating of ratings) {
+    const source = rating.source.toLowerCase().replace(/[^a-z]/g, '');
+    const raw = String(rating.label || rating.score || '').trim();
+    if (!raw) continue;
+    if (/imdb/.test(source)) result.imdb ??= raw;
+    else if (/tmdb|themoviedatabase/.test(source)) result.tmdb ??= raw;
+    else if (/mal|myanimelist/.test(source)) result.mal ??= raw;
+    else if (/popcorn/.test(source)) result.popcornmeter ??= raw;
+    else if (source === 'rt' || /rottentomatoes|tomatometer/.test(source)) result.rottenTomatoes ??= raw;
+  }
+  return result;
+}
+
 /** Normalize the variable public API payload to the single shape used by the app. */
 export function normalizeAnikuraMetadata(value: unknown): AnikuraMetadata | null {
   const source = asRecord(value);
@@ -951,6 +966,7 @@ function mapToAnimeEntry(metadata: AnikuraMetadata, index: number, fallback?: An
   const entry = fallback || createFallbackAnimeEntry(stableId);
   const genres = metadata.genres.length > 0 ? metadata.genres : entry.genres?.length ? entry.genres : ['Anime'];
   const artTheme = entry.artTheme || DEFAULT_ART_THEME;
+  const externalRatings = normalizeExternalRatings(metadata.ratings);
   const episodeItems: EpisodeItem[] = metadata.episodes.map((episode) => ({
     number: episode.number,
     title: episode.title,
@@ -969,10 +985,21 @@ function mapToAnimeEntry(metadata: AnikuraMetadata, index: number, fallback?: An
       label: 'Season 1',
       animeId: stableId,
       title: metadata.title,
+      englishTitle: metadata.englishTitle,
+      nativeTitle: metadata.nativeTitle,
       synopsis: metadata.synopsis || entry.synopsis,
       posterUrl: anikuraPoster || entry.posterUrl,
       heroImageUrl: anikuraBanner,
       logoUrl: entry.logoUrl,
+      releaseYear: metadata.year,
+      runtimeMinutes: metadata.durationMinutes,
+      rating: metadata.rating,
+      averageScore: metadata.score,
+      externalRatings,
+      genres: metadata.genres,
+      studio: entry.studio,
+      writer: entry.writer,
+      director: entry.director,
       episodes: episodeItems,
     };
     if (firstSeasonIndex >= 0) seasons[firstSeasonIndex] = seasonOne;
@@ -1003,6 +1030,7 @@ function mapToAnimeEntry(metadata: AnikuraMetadata, index: number, fallback?: An
     releaseYear: metadata.year || entry.releaseYear,
     status: metadata.status || entry.status,
     averageScore: metadata.score ?? entry.averageScore,
+    externalRatings: Object.keys(externalRatings || {}).length > 0 ? externalRatings : entry.externalRatings,
     totalEpisodes: metadata.totalEpisodes ?? entry.totalEpisodes,
     episodeDurationMinutes: metadata.durationMinutes ?? entry.episodeDurationMinutes,
     mediaFormat: metadata.mediaFormat || entry.mediaFormat,

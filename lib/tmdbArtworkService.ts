@@ -17,6 +17,7 @@ export interface TmdbArtworkVideo {
   site: string;
   official: boolean;
   published_at: string | null;
+  duration?: string;
   thumbnailUrl: string;
 }
 
@@ -30,6 +31,13 @@ export interface TmdbArtworkResponseSuccess {
   seasonName: string | null;
   episodes: TmdbArtworkEpisode[];
   videos: TmdbArtworkVideo[];
+  overview?: string;
+  nativeTitle?: string | null;
+  airDate?: string | null;
+  voteAverage?: number | null;
+  runtime?: number | null;
+  episodeCount?: number;
+
   cached: boolean;
 }
 
@@ -84,6 +92,8 @@ export interface TmdbVideoCandidate {
   site?: string;
   official?: boolean;
   published_at?: string | null;
+  duration?: string | number;
+  runtime?: number;
 }
 
 export interface TmdbSeasonSummary {
@@ -183,12 +193,19 @@ export function clearTmdbArtworkCache(): void {
   artworkCache.clear();
 }
 
-export function buildSeasonCacheKey(tmdbId: number, seasonNumber: number): string {
-  return `tmdb_season_v5_${tmdbId}_s${seasonNumber}`;
+export function buildSeasonCacheKey(
+  tmdbId: number,
+  seasonNumber: number,
+  identity: { anilistId?: number; malId?: number } = {},
+): string {
+  return `tmdb_metadata_v6_tv_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}_s${seasonNumber}`;
 }
 
-export function buildMovieCacheKey(tmdbId: number): string {
-  return `tmdb_movie_v5_${tmdbId}`;
+export function buildMovieCacheKey(
+  tmdbId: number,
+  identity: { anilistId?: number; malId?: number } = {},
+): string {
+  return `tmdb_metadata_v6_movie_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}`;
 }
 
 function buildRequestUrl(path: string, params: Record<string, string> = {}): URL {
@@ -373,7 +390,14 @@ export function mergeAndSortYoutubeVideos(
       published_at: typeof raw?.published_at === 'string' && raw.published_at.trim()
         ? raw.published_at.trim()
         : null,
-      thumbnailUrl: `https://img.youtube.com/vi/${encodeURIComponent(key)}/hqdefault.jpg`,
+      duration: typeof raw?.duration === 'string' && raw.duration.trim()
+        ? raw.duration.trim()
+        : typeof raw?.duration === 'number' && raw.duration > 0
+          ? `${Math.round(raw.duration)}m`
+          : typeof raw?.runtime === 'number' && raw.runtime > 0
+            ? `${Math.round(raw.runtime)}m`
+            : undefined,
+      thumbnailUrl: `https://img.youtube.com/vi/${encodeURIComponent(key)}/maxresdefault.jpg`,
     });
   }
 
@@ -581,12 +605,13 @@ export async function fetchSeasonArtwork(
   tmdbId: number,
   seasonNumber: number,
   signal?: AbortSignal,
+  identity: { anilistId?: number; malId?: number } = {},
 ): Promise<TmdbArtworkResponse> {
   if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0 || !Number.isInteger(seasonNumber) || seasonNumber < 0) {
     return { ok: false, reason: 'invalid_params', error: 'Invalid tmdbId or seasonNumber.' };
   }
 
-  const cacheKey = buildSeasonCacheKey(tmdbId, seasonNumber);
+  const cacheKey = buildSeasonCacheKey(tmdbId, seasonNumber, identity);
   const cached = artworkCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return { ...cached.value, cached: true };
@@ -606,9 +631,10 @@ export async function fetchSeasonArtwork(
   console.info(`[TMDB] season request: /tv/${tmdbId}/season/${seasonNumber}`);
 
   try {
-    const [seasonDetailsRes, seasonImagesRes, seriesImagesRes, seasonVideosRes, seriesVideosRes] =
+    const [seasonDetailsRes, seasonNativeDetailsRes, seasonImagesRes, seriesImagesRes, seasonVideosRes, seriesVideosRes] =
       await Promise.all([
         tmdbFetchJson(`/tv/${tmdbId}/season/${seasonNumber}`, { language: 'en-US' }, signal),
+        tmdbFetchJson(`/tv/${tmdbId}/season/${seasonNumber}`, { language: 'ja-JP' }, signal),
         tmdbFetchJson(
           `/tv/${tmdbId}/season/${seasonNumber}/images`,
           { include_image_language: 'ja,en,null' },
@@ -617,8 +643,8 @@ export async function fetchSeasonArtwork(
         seasonNumber === 0
           ? Promise.resolve({ status: 200, json: { posters: [] } })
           : tmdbFetchJson(`/tv/${tmdbId}/images`, { include_image_language: 'ja,en,null' }, signal),
-        tmdbFetchJson(`/tv/${tmdbId}/season/${seasonNumber}/videos`, {}, signal),
-        tmdbFetchJson(`/tv/${tmdbId}/videos`, {}, signal),
+        tmdbFetchJson(`/tv/${tmdbId}/season/${seasonNumber}/videos`, { include_video_language: 'en,ja,null' }, signal),
+        tmdbFetchJson(`/tv/${tmdbId}/videos`, { include_video_language: 'en,ja,null' }, signal),
       ]);
 
     if (seasonDetailsRes.status === 404 && seasonImagesRes.status === 404) {
@@ -628,6 +654,7 @@ export async function fetchSeasonArtwork(
     }
 
     const details = asRecord(seasonDetailsRes.json);
+    const nativeDetails = asRecord(seasonNativeDetailsRes.json);
     const seasonPostersRaw = asRecord(seasonImagesRes.json)?.posters;
     const seriesPostersRaw = asRecord(seriesImagesRes.json)?.posters;
     const seasonLogosRaw = asRecord(seasonImagesRes.json)?.logos;
@@ -693,6 +720,8 @@ export async function fetchSeasonArtwork(
 
     const videos = mergeAndSortYoutubeVideos(seasonVideos, seriesVideos);
 
+    console.info(`[TMDB] season videos count: ${seasonVideos.length}`);
+    console.info(`[TMDB] series videos count: ${seriesVideos.length}`);
     console.info(`[TMDB] episodes count: ${episodes.length}, videos count: ${videos.length}`);
 
     const response: TmdbArtworkResponseSuccess = {
@@ -705,6 +734,20 @@ export async function fetchSeasonArtwork(
       seasonName: typeof details?.name === 'string' && details.name.trim() ? details.name.trim() : null,
       episodes,
       videos,
+      overview: typeof details?.overview === 'string' ? details.overview.trim() : '',
+      nativeTitle: typeof nativeDetails?.name === 'string' && nativeDetails.name.trim()
+        ? nativeDetails.name.trim()
+        : null,
+      airDate: typeof details?.air_date === 'string' && details.air_date.trim() ? details.air_date.trim() : null,
+      voteAverage: typeof details?.vote_average === 'number' && Number.isFinite(details.vote_average)
+        ? details.vote_average
+        : null,
+      runtime: episodes.length > 0
+        ? Math.round(episodes.reduce((sum, ep) => sum + (ep.runtime ?? 0), 0) / episodes.filter((ep) => ep.runtime).length) || null
+        : null,
+      episodeCount: typeof details?.episode_count === 'number' && Number.isFinite(details.episode_count)
+        ? details.episode_count
+        : episodes.length,
       cached: false,
     };
 
@@ -724,12 +767,13 @@ export async function fetchSeasonArtwork(
 export async function fetchMovieArtwork(
   tmdbId: number,
   signal?: AbortSignal,
+  identity: { anilistId?: number; malId?: number } = {},
 ): Promise<TmdbArtworkResponse> {
   if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) {
     return { ok: false, reason: 'invalid_params', error: 'Invalid tmdbId.' };
   }
 
-  const cacheKey = buildMovieCacheKey(tmdbId);
+  const cacheKey = buildMovieCacheKey(tmdbId, identity);
   const cached = artworkCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return { ...cached.value, cached: true };
@@ -749,10 +793,11 @@ export async function fetchMovieArtwork(
   console.info(`[TMDB] movie request: /movie/${tmdbId}`);
 
   try {
-    const [movieRes, imagesRes, videosRes] = await Promise.all([
+    const [movieRes, movieNativeRes, imagesRes, videosRes] = await Promise.all([
       tmdbFetchJson(`/movie/${tmdbId}`, { language: 'en-US' }, signal),
+      tmdbFetchJson(`/movie/${tmdbId}`, { language: 'ja-JP' }, signal),
       tmdbFetchJson(`/movie/${tmdbId}/images`, { include_image_language: 'ja,en,null' }, signal),
-      tmdbFetchJson(`/movie/${tmdbId}/videos`, {}, signal),
+      tmdbFetchJson(`/movie/${tmdbId}/videos`, { include_video_language: 'en,ja,null' }, signal),
     ]);
 
     if (movieRes.status === 404) {
@@ -762,6 +807,7 @@ export async function fetchMovieArtwork(
     }
 
     const details = asRecord(movieRes.json);
+    const nativeDetails = asRecord(movieNativeRes.json);
     const images = asRecord(imagesRes.json);
     const posters = (Array.isArray(images?.posters) ? images!.posters : [])
       .map((item) => asRecord(item) as TmdbPosterCandidate | undefined)
@@ -838,6 +884,14 @@ export async function fetchMovieArtwork(
       seasonName: null,
       episodes,
       videos,
+      overview: typeof details?.overview === 'string' ? details.overview.trim() : '',
+      nativeTitle: typeof nativeDetails?.title === 'string' && nativeDetails.title.trim()
+        ? nativeDetails.title.trim()
+        : null,
+      airDate: episodes[0]?.air_date ?? null,
+      voteAverage: episodes[0]?.vote_average ?? null,
+      runtime,
+      episodeCount: 1,
       cached: false,
     };
 

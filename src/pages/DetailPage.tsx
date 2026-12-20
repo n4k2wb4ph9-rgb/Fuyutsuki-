@@ -5,6 +5,7 @@ import {
   type AnimeEntry,
   type CastMember,
   type EpisodeItem,
+  type SeasonData,
 } from '../types/anime';
 import { fetchAnimeById, fetchSequelChain } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
@@ -66,6 +67,31 @@ import {
   TomatoScoreIcon,
   type AboutSheetKind,
 } from '../components/AboutSheetModal';
+
+function logSeasonSwitch(
+  season: SeasonData | undefined,
+  anime: AnimeEntry,
+  artwork?: TmdbArtworkSuccess | null,
+) {
+  const externalRatings = season?.externalRatings ?? (season?.seasonNumber === 1 ? anime.externalRatings : undefined);
+  console.info('[SeasonSwitch]', {
+    anilistId: season?.anilistId ?? anime.anilistId ?? (Number(anime.id) || null),
+    malId: season?.malId ?? (season?.seasonNumber === 1 ? anime.malId : undefined) ?? null,
+    tmdbId: season?.tmdbId ?? (season?.seasonNumber === 1 ? anime.tmdbId : undefined) ?? null,
+    seasonNumber: season?.seasonNumber ?? 1,
+    title: season?.title ?? anime.title,
+    year: season?.releaseYear ?? (season?.seasonNumber === 1 ? anime.releaseYear : undefined) ?? null,
+    ratings: {
+      imdb: externalRatings?.imdb ?? null,
+      tmdb: artwork?.voteAverage != null ? artwork.voteAverage : externalRatings?.tmdb ?? null,
+      mal: externalRatings?.mal ?? null,
+      rt: externalRatings?.rottenTomatoes ?? null,
+      popcorn: externalRatings?.popcornmeter ?? null,
+    },
+    episodesCount: artwork?.episodeCount ?? season?.episodes.length ?? 0,
+    trailersCount: artwork?.videos.length ?? season?.trailers?.length ?? 0,
+  });
+}
 
 export function DetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -516,15 +542,43 @@ export function DetailPage() {
   const activeSeasonNumber = currentSeason?.seasonNumber ?? 1;
   const activeSeasonAnime =
     sequelChain.find((entry) => entry.id === activeSeasonMedia.effectiveAnimeId) || anime;
+  const isMovie = anime.mediaFormat === 'MOVIE';
+  const isNonBaseSeason = activeSeasonNumber !== 1 || Boolean(currentSeason?.isSpecials);
+  const activeThumbsKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
+  const isTmdbArtworkForCurrent = tmdbArtworkState.key === activeThumbsKey;
+  const activeTmdbArtwork =
+    isTmdbArtworkForCurrent && tmdbArtworkState.data?.ok
+      ? tmdbArtworkState.data
+      : null;
+  const isSeasonSwitchingLoading =
+    isTmdbArtworkForCurrent && tmdbArtworkState.loading && isNonBaseSeason;
+  const activeSeasonTitle = currentSeason?.title || activeTmdbArtwork?.seasonName || activeSeasonMedia.title;
+  const activeNativeTitle = activeTmdbArtwork?.nativeTitle || currentSeason?.nativeTitle ||
+    (activeSeasonAnime.id !== anime.id || activeSeasonNumber === 1 ? activeSeasonAnime.nativeTitle : undefined);
+  const activeDescription = activeTmdbArtwork?.overview || activeSeasonMedia.description;
+  const activeReleaseYear = activeTmdbArtwork?.airDate?.slice(0, 4) || activeSeasonMedia.releaseYear;
+  const activeEpisodeDuration = activeTmdbArtwork?.runtime || currentSeason?.runtimeMinutes ||
+    activeSeasonMedia.episodeDurationMinutes;
+  const rawDuration = activeEpisodeDuration || currentSeason?.episodes[0]?.duration || '';
+  const runtimeLabel = rawDuration
+    ? formatRuntimeLabel(rawDuration)
+    : 'Runtime unavailable';
+  const episodeLengthLabel = rawDuration
+    ? formatAppleInformationRuntime(rawDuration)
+    : 'Unavailable';
+  const activeExternalRatings = {
+    ...(activeSeasonMedia.externalRatings || {}),
+    ...(activeTmdbArtwork?.voteAverage != null
+      ? { tmdb: `${activeTmdbArtwork.voteAverage.toFixed(1)}/10` }
+      : {}),
+  };
   const displayTitle = getAnimeDisplayTitle(
     {
       ...activeSeasonAnime,
-      title: activeSeasonMedia.title,
-      ...(currentSeason?.isSpecials ? {
-        englishTitle: activeSeasonMedia.title,
-        romajiTitle: activeSeasonMedia.title,
-        nativeTitle: activeSeasonMedia.title,
-      } : {}),
+      title: activeSeasonTitle,
+      englishTitle: currentSeason?.englishTitle || activeSeasonAnime.englishTitle || activeSeasonTitle,
+      romajiTitle: activeSeasonAnime.romajiTitle || activeSeasonTitle,
+      nativeTitle: activeNativeTitle || activeSeasonTitle,
     },
     settings.titleLanguage
   );
@@ -554,24 +608,6 @@ export function DetailPage() {
     tvdbEpisodes.length > 0
       ? tvdbEpisodes
       : currentSeason?.episodes ?? [];
-
-  const rawDuration =
-    activeSeasonMedia.episodeDurationMinutes ||
-    currentSeason?.episodes[0]?.duration ||
-    '24m';
-  const runtimeLabel = formatRuntimeLabel(rawDuration);
-  const episodeLengthLabel = formatAppleInformationRuntime(rawDuration);
-
-  const isMovie = anime.mediaFormat === 'MOVIE';
-  const isNonBaseSeason = activeSeasonNumber !== 1 || Boolean(currentSeason?.isSpecials);
-  const activeThumbsKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
-  const isTmdbArtworkForCurrent = tmdbArtworkState.key === activeThumbsKey;
-  const activeTmdbArtwork =
-    isTmdbArtworkForCurrent && tmdbArtworkState.data?.ok
-      ? tmdbArtworkState.data
-      : null;
-  const isSeasonSwitchingLoading =
-    isTmdbArtworkForCurrent && tmdbArtworkState.loading && isNonBaseSeason;
 
   const tmdbEpisodeMap = useMemo(() => {
     const map = new Map<number, TmdbArtworkSuccess['episodes'][number]>();
@@ -642,30 +678,21 @@ export function DetailPage() {
 
   const finalDisplayedEpisodes: EpisodeItem[] = (() => {
     if (isMovie) return displayedEpisodes;
-    if (hasAioSeasonVideos && baseEpisodes.length > 0) return displayedEpisodes;
-    // If TMDB returned the authoritative season episode list (e.g. One Piece Drum Island EP 79–91),
-    // merge unmatched TMDB episodes cleanly while preserving AniList fallback for any missing slots.
+    // A TMDB season endpoint is authoritative and already season-scoped; never merge another
+    // season's fallback entries into its episode list.
     if (activeTmdbArtwork && activeTmdbArtwork.episodes.length > 0) {
-      const mergedByNum = new Map<number, EpisodeItem>();
-      for (const ep of displayedEpisodes) mergedByNum.set(ep.number, ep);
-      for (const tmdbEp of activeTmdbArtwork.episodes) {
-        const existing = mergedByNum.get(tmdbEp.episode_number);
-        mergedByNum.set(tmdbEp.episode_number, {
-          number: tmdbEp.episode_number,
-          title: tmdbEp.name || existing?.title || `Episode ${tmdbEp.episode_number}`,
-          duration:
-            tmdbEp.runtime && tmdbEp.runtime > 0
-              ? `${tmdbEp.runtime}m`
-              : existing?.duration || '24m',
-          description: tmdbEp.overview || existing?.description || '',
-          imageUrl: tmdbEp.stillUrl || existing?.imageUrl || activeSeasonMedia.posterUrl,
-          airDate: tmdbEp.air_date ?? existing?.airDate,
-          voteAverage: tmdbEp.vote_average ?? existing?.voteAverage,
-          artTheme: existing?.artTheme || anime.artTheme,
-        });
-      }
-      return [...mergedByNum.values()].sort((a, b) => a.number - b.number);
+      return activeTmdbArtwork.episodes.map((tmdbEp) => ({
+        number: tmdbEp.episode_number,
+        title: tmdbEp.name || `Episode ${tmdbEp.episode_number}`,
+        duration: tmdbEp.runtime && tmdbEp.runtime > 0 ? `${tmdbEp.runtime}m` : 'Runtime unavailable',
+        description: tmdbEp.overview,
+        imageUrl: tmdbEp.stillUrl || activeSeasonMedia.posterUrl,
+        airDate: tmdbEp.air_date ?? undefined,
+        voteAverage: tmdbEp.vote_average ?? undefined,
+        artTheme: anime.artTheme,
+      }));
     }
+    if (hasAioSeasonVideos && baseEpisodes.length > 0) return displayedEpisodes;
     if (displayedEpisodes.length >= 12) return displayedEpisodes;
     return Array.from({ length: 12 }, (_, idx) => {
       if (displayedEpisodes[idx]) return displayedEpisodes[idx];
@@ -685,6 +712,8 @@ export function DetailPage() {
     });
   })();
 
+  const activeEpisodeCount = activeTmdbArtwork?.episodeCount ??
+    activeSeasonMedia.totalEpisodes ?? finalDisplayedEpisodes.length;
   const showEpisodesSection = isSeasonSwitchingLoading || finalDisplayedEpisodes.length > 0;
 
   const activeMalTrailersKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
@@ -697,6 +726,7 @@ export function DetailPage() {
         site: v.site,
         title: v.name,
         type: v.type,
+        duration: v.duration,
         official: v.official,
         publishedAt: v.published_at ?? undefined,
         thumbnailUrl: v.thumbnailUrl,
@@ -706,9 +736,11 @@ export function DetailPage() {
   const trailers = mergeUniqueTrailers(
     tmdbTrailers,
     activeMalTrailers,
+    currentSeason?.trailers,
     activeSeasonMedia.trailers,
-    activeSeasonAnime.trailers,
-    anime.trailers
+    activeSeasonAnime.id !== anime.id || activeSeasonNumber === 1
+      ? activeSeasonAnime.trailers
+      : undefined,
   );
 
   const primaryRelated = anime.relatedItems ?? [];
@@ -728,7 +760,6 @@ export function DetailPage() {
 
   const effectiveGenres = activeSeasonMedia.genres;
   const aboutGenres = effectiveGenres.map((g) => g.toUpperCase()).join(', ');
-  const activeDescription = activeSeasonMedia.description;
   const externalSiteLinks = extractExternalSiteLinks(activeSeasonMedia.externalLinks);
 
   const commonSenseData = deriveCommonSenseCardData({
@@ -737,11 +768,13 @@ export function DetailPage() {
     contentAdvisories: activeSeasonMedia.contentAdvisories,
   });
   const tomatometerData = deriveTomatometerCardData({
-    averageScore: activeSeasonMedia.averageScore,
-    id: activeSeasonMedia.effectiveAnimeId,
+    rottenTomatoes: activeExternalRatings.rottenTomatoes,
   });
 
   const handleSelectSeason = (season: (typeof availableSeasons)[number]) => {
+    const targetAnimeId = season.id || season.animeId || anime.id;
+    const targetSeasonAnime = sequelChain.find((entry) => entry.id === targetAnimeId) || anime;
+    logSeasonSwitch(season, targetSeasonAnime);
     setSelectedSeasonNum(season.seasonNumber);
     const nextParams = new URLSearchParams(searchParams);
     if (season.seasonNumber === 1) nextParams.delete('season');
@@ -971,6 +1004,7 @@ export function DetailPage() {
       signal: controller.signal,
     }).then((result) => {
       if (controller.signal.aborted || tmdbRequestIdRef.current !== requestId) return;
+      logSeasonSwitch(currentSeason, activeSeasonAnime, result?.ok ? result : null);
       if (!result || !result.ok) {
         setTmdbArtworkState({ key: requestKey, loading: false, data: null });
         return;
@@ -983,7 +1017,11 @@ export function DetailPage() {
   useEffect(() => {
     const malIds = Array.from(
       new Set(
-        [activeSeasonAnime.malId, anime.malId].filter(
+        [
+          (activeSeasonNumber === 1 || activeSeasonAnime.id !== anime.id)
+            ? activeSeasonAnime.malId
+            : undefined,
+        ].filter(
           (value): value is number =>
             typeof value === 'number' && Number.isSafeInteger(value) && value > 0
         )
@@ -1053,13 +1091,15 @@ export function DetailPage() {
           anime={anime}
           resolvedId={activeSeasonMedia.effectiveAnimeId}
           resolvedTitle={displayTitle}
-          resolvedSubtitle={activeSeasonMedia.subtitle}
+          resolvedSubtitle={activeNativeTitle || ''}
           resolvedDescription={activeDescription}
-          resolvedReleaseYear={activeSeasonMedia.releaseYear}
+          resolvedReleaseYear={activeReleaseYear}
           resolvedGenres={activeSeasonMedia.genres}
-          resolvedStatus={activeSeasonMedia.status}
-          resolvedRating={activeSeasonMedia.rating}
+          resolvedStatus={activeSeasonMedia.status ?? ''}
+          resolvedRating={activeSeasonMedia.rating ?? ''}
           resolvedAverageScore={activeSeasonMedia.averageScore}
+          resolvedExternalRatings={activeExternalRatings}
+          resolvedTmdbVoteAverage={activeTmdbArtwork?.voteAverage}
           resolvedWriterCredit={activeSeasonMedia.writer || activeSeasonMedia.director}
           heroImageUrl={detailHeroUrl}
           logoUrl={detailTitleLogoUrl}
@@ -1242,7 +1282,9 @@ export function DetailPage() {
 
         {/* 6. RATINGS & REVIEWS SECTION (Anikura match) */}
         <RatingsReviews
-          animeId={activeSeasonMedia.effectiveAnimeId}
+          animeId={activeSeasonAnime.id === anime.id && activeSeasonNumber !== 1
+            ? `${anime.id}-season-${activeSeasonNumber}`
+            : activeSeasonMedia.effectiveAnimeId}
           animeTitle={displayTitle}
           username={
             isAuthenticated
@@ -1332,7 +1374,7 @@ export function DetailPage() {
             <button
               type="button"
               onClick={() => setActiveAboutSheet('tomatometer')}
-              aria-label={`Open Tomatometer ${tomatometerData.scorePercent}% review breakdown`}
+              aria-label={`Open Tomatometer ${tomatometerData.scorePercent} review breakdown`}
               className={`flex min-h-[172px] w-[176px] shrink-0 flex-col justify-between rounded-2xl p-4 text-left transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[200px] ${
                 fullPageAmbient
                   ? 'border border-white/10 bg-[#1C1C1E]/75 backdrop-blur-md hover:bg-[#242428]/85'
@@ -1343,7 +1385,7 @@ export function DetailPage() {
                 <div className="flex items-center gap-1.5">
                   <TomatoScoreIcon className="h-[18px] w-[18px]" />
                   <span className="text-[19px] leading-none font-extrabold tracking-tight text-white tabular-nums">
-                    {tomatometerData.scorePercent}%
+                    {tomatometerData.scorePercent}
                   </span>
                 </div>
                 <p className="mt-1 truncate text-[11px] font-bold tracking-wider text-white/50 uppercase">
@@ -1388,7 +1430,7 @@ export function DetailPage() {
                 Released
               </dt>
               <dd className="text-sm text-white/60">
-                {formatSeasonYear(activeSeasonMedia.season, activeSeasonMedia.releaseYear)}
+                {formatSeasonYear(activeSeasonMedia.season, activeReleaseYear)}
               </dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
@@ -1475,7 +1517,8 @@ export function DetailPage() {
                 Format
               </dt>
               <dd className="text-sm text-white/60">
-                {formatAniListFormat(activeSeasonMedia.rawFormat || anime.mediaFormat)}
+                {formatAniListFormat(activeSeasonMedia.rawFormat ??
+                  (activeSeasonNumber === 1 ? anime.mediaFormat : undefined))}
               </dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
@@ -1483,7 +1526,7 @@ export function DetailPage() {
                 Episodes
               </dt>
               <dd className="text-sm tabular-nums text-white/60">
-                {activeSeasonMedia.totalEpisodes ?? displayedEpisodes.length}
+                {activeEpisodeCount}
               </dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">

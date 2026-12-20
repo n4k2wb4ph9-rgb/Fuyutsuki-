@@ -16,7 +16,7 @@ import {
   Bell,
   CheckCircle2,
 } from 'lucide-react';
-import type { AnimeEntry } from '../types/anime';
+import type { AnimeEntry, ExternalAnimeRatings } from '../types/anime';
 import { useAppState } from '../context/AppStateContext';
 import { HeroTitle } from './HeroTitle';
 import { RatingMetricsRow } from './RatingMetricsRow';
@@ -146,6 +146,8 @@ interface DetailHeroSectionProps {
   resolvedStatus?: string;
   resolvedRating?: string;
   resolvedAverageScore?: number;
+  resolvedExternalRatings?: ExternalAnimeRatings;
+  resolvedTmdbVoteAverage?: number | null;
   resolvedWriterCredit?: string;
   heroImageUrl?: string;
   logoUrl?: string;
@@ -175,6 +177,8 @@ export function DetailHeroSection({
   resolvedStatus,
   resolvedRating,
   resolvedAverageScore,
+  resolvedExternalRatings,
+  resolvedTmdbVoteAverage,
   resolvedWriterCredit,
   heroImageUrl,
   logoUrl,
@@ -256,20 +260,19 @@ export function DetailHeroSection({
     undefined,
     anime.mediaFormat
   );
-  const effectiveGenres =
-    resolvedGenres && resolvedGenres.length > 0 ? resolvedGenres : anime.genres;
+  const effectiveGenres = resolvedGenres ?? anime.genres;
   const genreLine = formatDetailGenreRow(anime.mediaFormat, effectiveGenres);
   const condensed = formatCondensedSynopsis(resolvedDescription, 74);
-  const effectiveRating = resolvedRating || anime.rating;
+  const effectiveRating = resolvedRating ?? anime.rating;
   const ageRating = deriveAgeRatingLabel(effectiveRating);
   const ratingBox = deriveRatingBoxLabel(effectiveRating);
   const externalMetrics = deriveExternalRatingMetrics({
-    averageScore: resolvedAverageScore ?? anime.averageScore,
-    id: resolvedId || anime.id,
+    ratings: resolvedExternalRatings ?? anime.externalRatings,
+    tmdbVoteAverage: resolvedTmdbVoteAverage,
   });
   const writerCredit = resolvedWriterCredit ?? anime.writer ?? anime.director;
-  const displayYear = resolvedReleaseYear || anime.releaseYear;
-  const displayStatus = resolvedStatus || anime.status;
+  const displayYear = resolvedReleaseYear ?? anime.releaseYear;
+  const displayStatus = resolvedStatus ?? anime.status;
   const playLabel =
     anime.mediaFormat === 'MOVIE'
       ? 'Play Movie'

@@ -8,7 +8,7 @@ export interface ProviderBadgeInfo {
 
 export function deriveAgeRatingLabel(rating?: string | null): string {
   const normalized = (rating ?? '').trim().toUpperCase();
-  if (!normalized) return '13+';
+  if (!normalized) return 'NR';
   if (normalized.includes('17') || normalized === 'R' || normalized === 'TV-MA' || normalized === 'NC-17') {
     return '17+';
   }
@@ -239,88 +239,51 @@ export function deriveCommonSenseCardData(params: {
 }
 
 export interface TomatometerCardData {
-  scorePercent: number;
-  reviews: number;
-  fresh: number;
-  rotten: number;
+  scorePercent: string;
+  reviews: string;
+  fresh: string;
+  rotten: string;
   average: string;
 }
 
 export function deriveTomatometerCardData(params: {
-  averageScore?: number | null;
-  id?: string;
+  rottenTomatoes?: string | number | null;
 }): TomatometerCardData {
-  const scorePercent =
-    typeof params.averageScore === 'number' && Number.isFinite(params.averageScore)
-      ? Math.min(100, Math.max(10, Math.round(params.averageScore)))
-      : 84;
-
-  const idStr = String(params.id ?? 'anime');
-  let hash = 0;
-  for (let i = 0; i < idStr.length; i += 1) {
-    hash = (hash * 31 + idStr.charCodeAt(i)) % 10000;
-  }
-
-  const reviews = 26 + (hash % 39);
-  const fresh = Math.min(reviews, Math.max(1, Math.round((scorePercent / 100) * reviews)));
-  const rotten = Math.max(0, reviews - fresh);
-  const average = (5.0 + (scorePercent / 100) * 3.6).toFixed(1);
-
-  return {
-    scorePercent,
-    reviews,
-    fresh,
-    rotten,
-    average,
-  };
+  const score = String(params.rottenTomatoes ?? '').trim();
+  const scorePercent = score
+    ? (score.endsWith('%') ? score : `${score.replace(/\/$/, '')}%`)
+    : '—';
+  return { scorePercent, reviews: '—', fresh: '—', rotten: '—', average: '—' };
 }
 
 export interface ExternalRatingMetrics {
   imdb: string;
-  tmdb: number;
-  rottenTomatoes: number;
+  tmdb: string;
+  rottenTomatoes: string;
   mal: string;
-  popcornmeter: number;
+  popcornmeter: string;
 }
 
 export function deriveExternalRatingMetrics(params: {
-  averageScore?: number | null;
-  id?: string | number | null;
+  ratings?: {
+    imdb?: string;
+    tmdb?: string;
+    mal?: string;
+    rottenTomatoes?: string;
+    popcornmeter?: string;
+  } | null;
+  tmdbVoteAverage?: number | null;
 }): ExternalRatingMetrics {
-  const basePercent =
-    typeof params.averageScore === 'number' && Number.isFinite(params.averageScore)
-      ? Math.min(99, Math.max(45, Math.round(params.averageScore)))
-      : 84;
-
-  const idStr = String(params.id ?? 'anime');
-  let hash = 0;
-  for (let i = 0; i < idStr.length; i += 1) {
-    hash = (hash * 31 + idStr.charCodeAt(i)) % 10000;
-  }
-
-  const imdbOffset = ((hash % 7) - 3) * 0.1;
-  const imdbVal = Math.min(9.6, Math.max(5.5, basePercent / 10 + imdbOffset));
-  const imdb = imdbVal.toFixed(1);
-
-  const tmdbOffset = (hash % 7) - 3;
-  const tmdb = Math.min(98, Math.max(52, basePercent + tmdbOffset));
-
-  const rtOffset = ((Math.floor(hash / 7) % 11) - 3);
-  const rottenTomatoes = Math.min(100, Math.max(50, basePercent + rtOffset));
-
-  const malOffset = ((Math.floor(hash / 13) % 5) - 2) * 0.1;
-  const malVal = Math.min(9.5, Math.max(5.5, basePercent / 10 + malOffset));
-  const mal = malVal.toFixed(1);
-
-  const popcornOffset = ((Math.floor(hash / 19) % 9) - 2);
-  const popcornmeter = Math.min(99, Math.max(55, basePercent + popcornOffset));
-
+  const clean = (value?: string) => value?.trim() || '—';
+  const tmdb = typeof params.tmdbVoteAverage === 'number' && Number.isFinite(params.tmdbVoteAverage)
+    ? `${params.tmdbVoteAverage.toFixed(1)}/10`
+    : clean(params.ratings?.tmdb);
   return {
-    imdb,
+    imdb: clean(params.ratings?.imdb),
     tmdb,
-    rottenTomatoes,
-    mal,
-    popcornmeter,
+    rottenTomatoes: clean(params.ratings?.rottenTomatoes),
+    mal: clean(params.ratings?.mal),
+    popcornmeter: clean(params.ratings?.popcornmeter),
   };
 }
 

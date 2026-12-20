@@ -87,6 +87,40 @@ test('mergeDetailSeasons combines Season 1 and Season 2 sequel entries with dist
   assert.equal(seasons[1].logoUrl, 'https://aio.example/after-story-logo.png');
 });
 
+test('mergeDetailSeasons excludes franchise movies and groups OVA/ONA entries as Specials', () => {
+  const base = makeAnime({ id: 'mha', title: 'My Hero Academia', rawFormat: 'TV' });
+  const season2 = makeAnime({
+    id: 'mha-s2', title: 'My Hero Academia Season 2', rawFormat: 'TV',
+    seasons: [{ seasonNumber: 1, label: 'Season 1', episodes: [{ number: 1, title: 'S2E1', duration: '24m', description: '', artTheme: base.artTheme }] }],
+  });
+  const movie = makeAnime({ id: 'mha-movie', title: 'My Hero Academia: Two Heroes', rawFormat: 'MOVIE', mediaFormat: 'MOVIE' });
+  const ova = makeAnime({ id: 'mha-ova', title: 'My Hero Academia OVA', rawFormat: 'OVA' });
+  const ona = makeAnime({ id: 'mha-ona', title: 'My Hero Academia ONA', rawFormat: 'ONA' });
+
+  const seasons = mergeDetailSeasons({
+    baseAnime: base,
+    aioSeasons: [],
+    sequelChain: [base, movie, season2, ova, ona],
+  });
+  assert.deepEqual(seasons.map((season) => season.seasonNumber), [1, 2, 0]);
+  assert.equal(seasons.some((season) => season.id === movie.id), false);
+  assert.equal(seasons[1].title, season2.title);
+  assert.equal(seasons[2].isSpecials, true);
+  assert.equal(seasons[2].label, 'Specials');
+});
+
+test('standalone movies are represented as one feature film, never a season selector list', () => {
+  const movie = makeAnime({ id: 'movie', title: 'Your Name', rawFormat: 'MOVIE', mediaFormat: 'MOVIE' });
+  const seasons = mergeDetailSeasons({
+    baseAnime: movie,
+    aioSeasons: [{ seasonNumber: 2, label: 'Season 2', episodes: [] }],
+    sequelChain: [movie],
+  });
+  assert.equal(seasons.length, 1);
+  assert.equal(seasons[0].label, 'Feature Film');
+  assert.equal(seasons[0].format, 'MOVIE');
+});
+
 test('resolveActiveSeasonMedia refuses to reuse the parent logo for a sequel without its own logo', () => {
   const clannad = makeAnime({
     id: '2167',
