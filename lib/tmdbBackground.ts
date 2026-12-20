@@ -177,12 +177,23 @@ function titleSimilarity(a: string, b: string): number {
 }
 
 function yearOf(value: unknown): number | undefined {
-  if (typeof value !== 'string') return undefined;
-  const match = value.match(/\b(\d{4})\b/);
+  const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value : '';
+  const match = text.match(/\b(\d{4})\b/);
   return match ? Number(match[1]) : undefined;
 }
 
-async function resolveFromAnikura(input: ResolveInput, signal?: AbortSignal): Promise<{ tmdbId?: number; mediaType?: TmdbMediaType }> {
+function titleFrom(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.trim() || undefined;
+  const titles = record(value);
+  if (!titles) return undefined;
+  for (const key of ['english', 'en', 'romaji', 'romanized', 'canonical', 'native', 'ja']) {
+    const title = titles[key];
+    if (typeof title === 'string' && title.trim()) return title.trim();
+  }
+  return undefined;
+}
+
+async function resolveFromAnikura(input: ResolveInput, signal?: AbortSignal): Promise<{ tmdbId?: number; mediaType?: TmdbMediaType; title?: string; year?: number; format?: string }> {
   const params = new URLSearchParams();
   if (input.malId) params.set('mal', String(input.malId));
   else if (input.anilistId) params.set('anilist', String(input.anilistId));
@@ -200,8 +211,10 @@ async function resolveFromAnikura(input: ResolveInput, signal?: AbortSignal): Pr
     const tmdbId = positiveInt(ids?.tmdb ?? data?.tmdbId ?? data?.tmdb_id);
     const format = String(data?.format ?? data?.mediaFormat ?? data?.subtype ?? '');
     const type = format.toLowerCase().includes('movie') ? 'movie' : hasFormatType(format);
+    const title = titleFrom(data?.title ?? data?.titles ?? data?.name);
+    const year = yearOf(data?.year ?? data?.seasonYear ?? data?.startDate);
     if (tmdbId) console.info('[TMDB] Anikura catalog supplied a TMDB ID.', { tmdbId, mediaType: type || null });
-    return { tmdbId, mediaType: type };
+    return { tmdbId, mediaType: type, title, year, format: format || undefined };
   } catch (error) {
     console.warn('[TMDB] Anikura catalog lookup failed:', safeError(error));
     return {};
@@ -232,10 +245,33 @@ async function resolveFromKitsu(kitsuId: number, signal?: AbortSignal): Promise<
   return {};
 }
 
-async function resolveFromAniList(input: ResolveInput, signal?: AbortSignal): Promise<{ tmdbId?: number; mediaType?: TmdbMediaType }> {
+async function fetchKitsuMetadata(kitsuId: number, signal?: AbortSignal): Promise<{ title?: string; year?: number; format?: string; mediaType?: TmdbMediaType }> {
+  try {
+    const response = await fetch(`https://kitsu.io/api/edge/anime/${kitsuId}`, {
+      headers: { accept: 'application/vnd.api+json' },
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]) : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) return {};
+    const json = record(await response.json());
+    const attributes = record(record(json?.data)?.attributes);
+    const titles = record(attributes?.titles);
+    const format = String(attributes?.subtype || '');
+    return {
+      title: titleFrom(titles) || titleFrom(attributes?.canonicalTitle),
+      year: yearOf(attributes?.startDate),
+      format: format || undefined,
+      mediaType: format.toLowerCase() === 'movie' ? 'movie' : 'tv',
+    };
+  } catch (error) {
+    console.warn('[TMDB] Kitsu metadata lookup failed:', safeError(error));
+    return {};
+  }
+}
+
+async function resolveFromAniList(input: ResolveInput, signal?: AbortSignal): Promise<{ tmdbId?: number; mediaType?: TmdbMediaType; title?: string; year?: number; format?: string }> {
   if (!input.malId && !input.anilistId) return {};
   try {
-    const query = `query ($id: Int, $idMal: Int) { Media(id: $id, idMal: $idMal, type: ANIME) { externalLinks { site url } format } }`;
+    const query = `query ($id: Int, $idMal: Int) { Media(id: $id, idMal: $idMal, type: ANIME) { externalLinks { site url } format seasonYear title { english romaji native } } }`;
     const response = await fetch('https://graphql.anilist.co', {
       method: 'POST',
       headers: { accept: 'application/json', 'content-type': 'application/json' },
@@ -246,16 +282,19 @@ async function resolveFromAniList(input: ResolveInput, signal?: AbortSignal): Pr
     const json = record(await response.json());
     const media = record(record(json?.data)?.Media);
     const links = Array.isArray(media?.externalLinks) ? media.externalLinks : [];
+    const title = titleFrom(media?.title);
+    const year = yearOf(media?.seasonYear);
+    const format = typeof media?.format === 'string' ? media.format : undefined;
+    const mediaType = hasFormatType(format);
     for (const item of links) {
       const link = record(item);
       const urlText = String(link?.url || '');
       if (!/themoviedb\.org\/(tv|movie)\/\d+/i.test(urlText)) continue;
       const match = urlText.match(/themoviedb\.org\/(tv|movie)\/(\d+)/i);
       const tmdbId = positiveInt(match?.[2]);
-      if (tmdbId) return { tmdbId, mediaType: match?.[1].toLowerCase() as TmdbMediaType };
+      if (tmdbId) return { tmdbId, mediaType: match?.[1].toLowerCase() as TmdbMediaType, title, year, format };
     }
-    const type = hasFormatType(String(media?.format || ''));
-    return { mediaType: type };
+    return { mediaType, title, year, format };
   } catch (error) {
     console.warn('[TMDB] AniList external link lookup failed:', safeError(error));
     return {};
@@ -272,6 +311,7 @@ async function searchTmdb(input: ResolveInput, signal?: AbortSignal): Promise<{ 
   });
   try {
     const result = await apiRequest(url, signal);
+    console.info('[TMDB] status:', result.status);
     if (result.status < 200 || result.status >= 300) {
       console.warn('[TMDB] Search status:', result.status);
       console.error('[TMDB] error:', redactText(result.body || `TMDB search returned HTTP ${result.status}.`));
@@ -369,23 +409,54 @@ export async function resolveTmdbBackground(input: ResolveInput, signal?: AbortS
   try {
     let targetId = input.tmdbId;
     let mediaType = input.mediaType || hasFormatType(format);
+    let resolvedTitle = title;
+    let resolvedYear = input.year;
+    let resolvedFormat = format;
     if (!targetId) {
       const catalog = await resolveFromAnikura(safeInput, signal);
       targetId = catalog.tmdbId;
       mediaType = mediaType || catalog.mediaType;
+      resolvedTitle ||= catalog.title;
+      resolvedYear ||= catalog.year;
+      resolvedFormat ||= catalog.format;
     }
     if (!targetId && input.kitsuId) {
-      const mapping = await resolveFromKitsu(input.kitsuId, signal);
-      targetId = mapping.tmdbId;
-      mediaType = mediaType || mapping.mediaType;
+      if (!targetId) {
+        const mapping = await resolveFromKitsu(input.kitsuId, signal);
+        targetId = mapping.tmdbId;
+        mediaType = mediaType || mapping.mediaType;
+      }
+      if (!resolvedTitle) {
+        const kitsu = await fetchKitsuMetadata(input.kitsuId, signal);
+        resolvedTitle ||= kitsu.title;
+        resolvedYear ||= kitsu.year;
+        resolvedFormat ||= kitsu.format;
+        mediaType = mediaType || kitsu.mediaType;
+      }
     }
     if (!targetId) {
       const links = await resolveFromAniList(safeInput, signal);
-      targetId = links.tmdbId;
+      targetId = targetId || links.tmdbId;
       mediaType = mediaType || links.mediaType;
+      resolvedTitle ||= links.title;
+      resolvedYear ||= links.year;
+      resolvedFormat ||= links.format;
     }
     if (!targetId) {
-      const searched = await searchTmdb(safeInput, signal);
+      const searchInput = {
+        ...safeInput,
+        title: resolvedTitle,
+        year: resolvedYear,
+        format: resolvedFormat,
+      };
+      if (resolvedTitle && resolvedTitle !== title) {
+        console.info('[TMDB] inferred search metadata:', {
+          title: resolvedTitle,
+          year: resolvedYear ?? null,
+          format: resolvedFormat ?? null,
+        });
+      }
+      const searched = await searchTmdb(searchInput, signal);
       targetId = searched.tmdbId;
       mediaType = mediaType || searched.mediaType;
     }

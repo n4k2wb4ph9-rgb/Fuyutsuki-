@@ -264,6 +264,7 @@ async function createServer() {
   });
 
   app.get('/api/tmdb/background', async (req: Request, res: Response) => {
+    console.info('[TMDB] route:', req.path);
     const mediaTypeParam = parseBoundedText(req.query.type, 10)?.toLowerCase();
     const yearRaw = parseBoundedText(req.query.year, 4);
     const year = yearRaw && /^\d{4}$/.test(yearRaw) ? Number(yearRaw) : undefined;
@@ -284,22 +285,37 @@ async function createServer() {
     res.status(result.ok ? 200 : result.reason === 'not_configured' ? 503 : 200).json(result);
   });
 
-  // Compatibility route for older clients. MAL IDs resolve through catalog/search,
-  // never through TMDB /find (which does not support MAL external sources).
+  // Compatibility route for older clients. Forward the same resolver inputs as the
+  // canonical endpoint whenever available; never use TMDB /find for MAL IDs.
   app.get('/api/tmdb/images', async (req: Request, res: Response) => {
+    console.info('[TMDB] route:', req.path);
     const movieId = parsePositiveInt(req.query.movieId);
     const tvId = parsePositiveInt(req.query.tvId);
+    const mediaTypeParam = (
+      parseBoundedText(req.query.type, 10) || parseBoundedText(req.query.mediaType, 10)
+    )?.toLowerCase();
+    const format = parseBoundedText(req.query.format, 30) || parseBoundedText(req.query.mediaFormat, 30);
+    const yearRaw = parseBoundedText(req.query.year, 4);
     const result = await resolveTmdbBackground({
-      tmdbId: movieId || tvId,
-      mediaType: movieId ? 'movie' : tvId ? 'tv' : undefined,
+      kitsuId: parsePositiveInt(req.query.kitsuId),
       malId: parsePositiveInt(req.query.malId),
+      anilistId: parsePositiveInt(req.query.anilistId),
+      anikuraId: parsePositiveInt(req.query.anikuraId),
+      tmdbId: parsePositiveInt(req.query.tmdbId) || movieId || tvId,
+      mediaType: mediaTypeParam === 'tv' || mediaTypeParam === 'movie'
+        ? mediaTypeParam
+        : movieId ? 'movie' : tvId ? 'tv' : undefined,
+      title: parseBoundedText(req.query.title, 200),
+      year: yearRaw && /^\d{4}$/.test(yearRaw) ? Number(yearRaw) : undefined,
+      format,
     });
+    res.setHeader('Cache-Control', result.ok ? 'public, max-age=1800, stale-while-revalidate=3600' : 'no-store');
     if (!result.ok) {
       res.status(result.reason === 'not_configured' ? 503 : 200).json(result);
       return;
     }
     res.json({
-      ok: true,
+      ...result,
       tmdbId: result.tmdbId,
       tvId: result.mediaType === 'tv' ? result.tmdbId : null,
       movieId: result.mediaType === 'movie' ? result.tmdbId : null,

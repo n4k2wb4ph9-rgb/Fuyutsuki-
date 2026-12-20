@@ -50,6 +50,52 @@ test('resolves an unknown TMDB media type by trying TV then movie and returns on
   assert.equal(requested.length, 2);
 });
 
+test('uses AniList title metadata to search TMDB when a legacy request only has a MAL ID', async () => {
+  process.env.TMDB_ACCESS_TOKEN = 'unit-test-secret';
+  delete process.env.TMDB_READ_ACCESS_TOKEN;
+  delete process.env.TMDB_API_KEY;
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.startsWith('https://anikura.club/')) return new Response('{}', { status: 404 });
+    if (url === 'https://graphql.anilist.co') {
+      return new Response(JSON.stringify({ data: { Media: {
+        format: 'TV',
+        seasonYear: 2021,
+        title: { english: 'MAL Example Series', romaji: 'MAL Example Series', native: null },
+        externalLinks: [],
+      } } }), { status: 200 });
+    }
+    if (url.includes('/search/multi?')) {
+      const search = new URL(url);
+      assert.equal(search.searchParams.get('query'), 'MAL Example Series');
+      return new Response(JSON.stringify({ results: [{
+        id: 456,
+        media_type: 'tv',
+        name: 'MAL Example Series',
+        first_air_date: '2021-01-01',
+        genre_ids: [16],
+      }] }), { status: 200 });
+    }
+    assert.match(url, /\/tv\/456\?/);
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer unit-test-secret');
+    return new Response(JSON.stringify({
+      id: 456,
+      backdrop_path: '/mal-example-backdrop.jpg',
+      images: { backdrops: [] },
+    }), { status: 200 });
+  }) as typeof fetch;
+
+  const result = await resolveTmdbBackground({ malId: 999 });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.tmdbId, 456);
+  assert.equal(result.mediaType, 'tv');
+  assert.equal(result.backdropUrl, 'https://image.tmdb.org/t/p/original/mal-example-backdrop.jpg');
+  assert.ok(urls.some((url) => url.includes('/search/multi?')));
+});
+
 test('returns a structured configuration failure without contacting upstream services', async () => {
   delete process.env.TMDB_ACCESS_TOKEN;
   delete process.env.TMDB_READ_ACCESS_TOKEN;
