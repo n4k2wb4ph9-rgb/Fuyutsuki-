@@ -404,6 +404,7 @@ export function mapAniListMediaToAnimeEntry(
     badges: ['HD', 'SUB', 'DUB', 'CC'],
     synopsis: cleanDescription,
     posterUrl: media.coverImage?.extraLarge || media.coverImage?.large || undefined,
+    anilistPoster: media.coverImage?.extraLarge || media.coverImage?.large || undefined,
     bannerImage: media.bannerImage || undefined,
     heroUrl: backdropUrl,
     coverColor:

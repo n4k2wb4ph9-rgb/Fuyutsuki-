@@ -341,7 +341,7 @@ test('Black Clover Season 2 updates artwork, synopsis, ratings, and cast while f
   });
 
   assert.equal(s2Active.effectiveAnimeId, '195604');
-  assert.ok(s2Active.heroImageUrl === undefined || typeof s2Active.heroImageUrl === 'string');
+  assert.equal(s2Active.heroImageUrl, 'https://anilist.example/bc2-spade-banner.jpg');
   assert.equal(s2Active.posterUrl, 'https://anilist.example/bc2-poster.jpg');
   assert.equal(s2Active.logoUrl, '');
   assert.equal(s2Active.description, 'As tyranny engulfs the Clover Kingdom, the battle shifts to the Spade Kingdom.');

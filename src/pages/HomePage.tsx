@@ -17,6 +17,7 @@ import {
 } from '../api/anilist';
 import type { AioMetaData } from '../api/aioMeta';
 import type { AnimeEntry } from '../data/mockData';
+import { fetchTmdbHero } from '../api/tmdbHero';
 import { ALL_ANIME_LIST } from '../data/mockData';
 import {
   fetchAnikuraTop,
@@ -24,6 +25,8 @@ import {
   fetchMergedAnimeMetadata,
   type AnikuraMetadata,
 } from '../services/anikuraCatalog';
+
+const homeTmdbHeroCache = new Map<string, string | null>();
 
 const HOME_GENRES = ['Comedy', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
@@ -39,6 +42,7 @@ export function HomePage() {
   const [anikuraHeroMeta, setAnikuraHeroMeta] = useState<AnikuraMetadata | null>(null);
   const [aioHeroResolved, setAioHeroResolved] = useState(false);
   const [aioHeroLogoFailed, setAioHeroLogoFailed] = useState(false);
+  const [tmdbHomeHero, setTmdbHomeHero] = useState<string | null>(null);
 
   const {
     trendingAnime,
@@ -167,6 +171,36 @@ export function HomePage() {
     );
   };
 
+  // Resolve and retain TMDB key art per anime so returning to a slide is instant.
+  useEffect(() => {
+    if (!activeAnime?.id) { setTmdbHomeHero(null); return; }
+    if (homeTmdbHeroCache.has(activeAnime.id)) {
+      setTmdbHomeHero(homeTmdbHeroCache.get(activeAnime.id) || null);
+      return;
+    }
+    const controller = new AbortController();
+    setTmdbHomeHero(null);
+    const numericId = Number(activeAnime.id);
+    fetchTmdbHero({
+      tmdbId: activeAnime.tmdbId,
+      kitsuId: activeAnime.kitsuId,
+      malId: activeAnime.malId,
+      anilistId: activeAnime.anilistId || (Number.isSafeInteger(numericId) && numericId > 0 ? numericId : undefined),
+      anikuraId: activeAnime.anikuraId,
+      mediaFormat: activeAnime.mediaFormat || activeAnime.rawFormat,
+      title: activeAnime.title,
+      nativeTitle: activeAnime.nativeTitle,
+      year: activeAnime.releaseYear,
+      signal: controller.signal,
+    }).then((result) => {
+      if (controller.signal.aborted) return;
+      const art = result?.ok ? result.posterUrl || result.heroUrl || null : null;
+      homeTmdbHeroCache.set(activeAnime.id, art);
+      setTmdbHomeHero(art);
+    });
+    return () => controller.abort();
+  }, [activeAnime?.id]);
+
   // Fetch clear transparent logo & backdrop for active hero item
   useEffect(() => {
     if (!activeAnime?.id) {
@@ -220,6 +254,7 @@ export function HomePage() {
     aioLogo && aioLogo !== posterUrl ? aioLogo : '';
 
   const effectiveHeroBackdropUrl =
+    tmdbHomeHero ||
     anikuraHeroMeta?.banner ||
     activeAnime?.anikuraBanner ||
     aioHeroMeta?.background ||

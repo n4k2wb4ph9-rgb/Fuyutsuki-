@@ -152,14 +152,19 @@ export function ArtworkDisplay({
   const imageIsLandscapeFallback = Boolean(
     imageUrl && (imageUrl === anime?.bannerImage || imageUrl === anime?.heroUrl)
   );
+  const isTmdbPoster = (url?: string) => Boolean(url && /image\.tmdb\.org\/t\/p\//i.test(url));
+  const cardAnime = anime && isTmdbPoster(anime.posterUrl)
+    ? { ...anime, posterUrl: undefined }
+    : anime;
   const selectedImageUrl =
     variant === 'poster'
-      ? anikuraPoster ||
+      ? anime?.anilistPoster ||
+        anikuraPoster ||
         getAnimeArtworkUrl(
-          anime,
+          cardAnime,
           settings.artworkStyle,
           'poster',
-          imageIsLandscapeFallback ? undefined : imageUrl
+          imageIsLandscapeFallback || isTmdbPoster(imageUrl) ? undefined : imageUrl
         )
       : strictWideArtwork && variant === 'hero'
         ? (() => {

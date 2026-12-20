@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ChevronDown,
@@ -64,6 +64,7 @@ export function DetailPage() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     trendingAnime,
     getAnimeById,
@@ -97,9 +98,10 @@ export function DetailPage() {
   const aioMetaRef = useRef<AioMetaData | null>(null);
   const anikuraMetaRef = useRef<AnikuraMetadata | null>(null);
 
-  const [selectedSeasonNum, setSelectedSeasonNum] = useState<number>(
-    (fallbackAnime.seasons ?? [])[0]?.seasonNumber ?? 1
-  );
+  const [selectedSeasonNum, setSelectedSeasonNum] = useState<number>(() => {
+    const fromUrl = Number(searchParams.get('season'));
+    return Number.isInteger(fromUrl) && fromUrl > 0 ? fromUrl : (fallbackAnime.seasons ?? [])[0]?.seasonNumber ?? 1;
+  });
   const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
   const [openEpisodeMenu, setOpenEpisodeMenu] = useState<number | null>(null);
   const [openTrailerMenu, setOpenTrailerMenu] = useState<string | null>(null);
@@ -163,7 +165,8 @@ export function DetailPage() {
     setAioLogoFailed(false);
     setTvdbEpisodes(null);
     setStickyHeaderVisible(false);
-    setSelectedSeasonNum((base.seasons ?? [])[0]?.seasonNumber ?? 1);
+    const urlSeason = Number(new URLSearchParams(window.location.search).get('season'));
+    setSelectedSeasonNum(Number.isInteger(urlSeason) && urlSeason > 0 ? urlSeason : (base.seasons ?? [])[0]?.seasonNumber ?? 1);
     setSeasonMenuOpen(false);
     setOpenEpisodeMenu(null);
     setOpenTrailerMenu(null);
@@ -206,7 +209,8 @@ export function DetailPage() {
             : season
         );
         if (mappedSeasons.length > 0) {
-          setSelectedSeasonNum(mappedSeasons[0].seasonNumber);
+          const requestedSeason = Number(new URLSearchParams(window.location.search).get('season'));
+          setSelectedSeasonNum(mappedSeasons.some((season) => season.seasonNumber === requestedSeason) ? requestedSeason : mappedSeasons[0].seasonNumber);
         }
         const aioEnriched: AnimeEntry = {
           ...current,
@@ -354,6 +358,24 @@ export function DetailPage() {
                     ...prev,
                     [sequelEntry.id]: prev[sequelEntry.id] ?? null,
                   }));
+                });
+
+              fetchAnikuraCatalog({
+                anilistId: Number(sequelEntry.id),
+                kitsuId: sequelEntry.kitsuId,
+                malId: sequelEntry.malId,
+                tmdbId: sequelEntry.tmdbId,
+                anikuraId: sequelEntry.anikuraId,
+                title: sequelEntry.title,
+              }, { signal: controller.signal })
+                .then((metadata) => {
+                  if (!mounted || !metadata) return;
+                  const seasonWithMetadata = mergeAnikuraMetadataIntoAnimeEntry(sequelEntry, metadata, null);
+                  setSequelChain((prev) => prev.map((item) => item.id === sequelEntry.id ? seasonWithMetadata : item));
+                  registerEntries([seasonWithMetadata]);
+                })
+                .catch(() => {
+                  // AniList sequel details remain the season-specific fallback.
                 });
             }
           })
@@ -548,6 +570,10 @@ export function DetailPage() {
 
   const handleSelectSeason = (season: (typeof availableSeasons)[number]) => {
     setSelectedSeasonNum(season.seasonNumber);
+    const nextParams = new URLSearchParams(searchParams);
+    if (season.seasonNumber === 1) nextParams.delete('season');
+    else nextParams.set('season', String(season.seasonNumber));
+    setSearchParams(nextParams, { replace: true });
     setSeasonMenuOpen(false);
     setOpenEpisodeMenu(null);
     setAioLogoFailed(false);
@@ -561,7 +587,6 @@ export function DetailPage() {
     fetchAioMeta(targetId, {
       title: season.title || anime.title,
       type: anime.mediaFormat === 'MOVIE' ? 'movie' : 'series',
-      bypassCache: true,
       signal: controller.signal,
     })
       .then((meta) => {
@@ -588,29 +613,46 @@ export function DetailPage() {
     // Also refresh AniList season entry so cast, ratings, synopsis, and artwork stay fresh
     const numericTargetId = Number(targetId);
     if (Number.isInteger(numericTargetId) && numericTargetId > 0) {
-      fetchAnimeById(numericTargetId, controller.signal, { bypassCache: true })
-        .then((seasonDetail) => {
+      fetchAnimeById(numericTargetId, controller.signal)
+        .then(async (seasonDetail) => {
           if (controller.signal.aborted) return;
-          registerEntries([seasonDetail]);
+          let seasonEntry = seasonDetail;
+          try {
+            const metadata = await fetchAnikuraCatalog({
+              anikuraId: targetId === anime.id ? anime.anikuraId : undefined,
+              kitsuId: targetId === anime.id ? anime.kitsuId : undefined,
+              malId: targetId === anime.id ? anime.malId : undefined,
+              anilistId: numericTargetId,
+              tmdbId: targetId === anime.id ? anime.tmdbId : undefined,
+              title: season.title || seasonDetail.title,
+            }, { signal: controller.signal });
+            if (metadata && !controller.signal.aborted) {
+              seasonEntry = mergeAnikuraMetadataIntoAnimeEntry(seasonDetail, metadata, null);
+            }
+          } catch {
+            // AniList detail remains a complete season-specific fallback.
+          }
+          if (controller.signal.aborted) return;
+          registerEntries([seasonEntry]);
           if (targetId === anime.id) {
             setAnime((prev) => ({
-              ...seasonDetail,
+              ...seasonEntry,
               seasons: prev.seasons,
               relatedIds:
-                (seasonDetail.relatedIds ?? []).length > 0
-                  ? seasonDetail.relatedIds
+                (seasonEntry.relatedIds ?? []).length > 0
+                  ? seasonEntry.relatedIds
                   : prev.relatedIds,
             }));
           } else {
             setSequelChain((prev) => {
               const baseList = prev.length > 0 ? prev : [anime];
-              const idx = baseList.findIndex((item) => item.id === seasonDetail.id);
+              const idx = baseList.findIndex((item) => item.id === seasonEntry.id);
               if (idx >= 0) {
                 const next = [...baseList];
-                next[idx] = seasonDetail;
+                next[idx] = seasonEntry;
                 return next;
               }
-              return [...baseList, seasonDetail];
+              return [...baseList, seasonEntry];
             });
           }
         })
@@ -653,23 +695,24 @@ export function DetailPage() {
   };
 
 
-  // Detail hero art is TMDB-poster-only. Failure leaves the hero solid black.
+  // Resolve TMDB hero art first; the selected season's own AniList artwork remains the fallback.
   useEffect(() => {
     if (!anime?.id) return;
     const controller = new AbortController();
     setTmdbHeroUrl(null);
     const activeAniListId = Number(activeSeasonAnime.id);
+    const activeIsBase = activeSeasonAnime.id === anime.id;
     fetchTmdbHero({
-      tmdbId: activeSeasonAnime.tmdbId || anime.tmdbId,
-      kitsuId: activeSeasonAnime.kitsuId || anime.kitsuId,
-      malId: activeSeasonAnime.malId || anime.malId,
-      anilistId: activeSeasonAnime.anilistId || anime.anilistId ||
+      tmdbId: activeSeasonAnime.tmdbId || (activeIsBase ? anime.tmdbId : undefined),
+      kitsuId: activeSeasonAnime.kitsuId || (activeIsBase ? anime.kitsuId : undefined),
+      malId: activeSeasonAnime.malId || (activeIsBase ? anime.malId : undefined),
+      anilistId: activeSeasonAnime.anilistId || (activeIsBase ? anime.anilistId : undefined) ||
         (Number.isSafeInteger(activeAniListId) && activeAniListId > 0 ? activeAniListId : undefined),
-      anikuraId: activeSeasonAnime.anikuraId || anime.anikuraId,
-      mediaFormat: activeSeasonAnime.mediaFormat || activeSeasonAnime.rawFormat || anime.mediaFormat || anime.rawFormat,
-      title: activeSeasonAnime.title || anime.title,
-      nativeTitle: activeSeasonAnime.nativeTitle || anime.nativeTitle,
-      year: activeSeasonAnime.releaseYear || anime.releaseYear,
+      anikuraId: activeSeasonAnime.anikuraId || (activeIsBase ? anime.anikuraId : undefined),
+      mediaFormat: activeSeasonAnime.mediaFormat || activeSeasonAnime.rawFormat || (activeIsBase ? anime.mediaFormat || anime.rawFormat : undefined),
+      title: activeSeasonAnime.title || (activeIsBase ? anime.title : currentSeason?.title),
+      nativeTitle: activeSeasonAnime.nativeTitle || (activeIsBase ? anime.nativeTitle : undefined),
+      year: activeSeasonAnime.releaseYear || (activeIsBase ? anime.releaseYear : undefined),
       signal: controller.signal,
     }).then((result) => {
       if (controller.signal.aborted) return;
@@ -687,7 +730,8 @@ export function DetailPage() {
     activeSeasonAnime.releaseYear, anime?.nativeTitle,
   ]);
 
-  const detailHeroUrl = tmdbHeroUrl || undefined;
+  const detailHeroUrl =
+    tmdbHeroUrl || activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl || undefined;
   const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;

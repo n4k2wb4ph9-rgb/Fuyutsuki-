@@ -168,7 +168,7 @@ export function HomeHeroSection({
         </motion.button>
       </div>
 
-      <div className="relative min-h-[590px] w-full overflow-hidden sm:min-h-[640px] lg:min-h-[680px]">
+      <div className="relative min-h-[590px] w-full overflow-hidden bg-black sm:min-h-[640px] lg:min-h-[680px]">
         {activeAnime ? (
           <>
             {/* Scroll-Parallax Edge-to-Edge Hero Key Artwork */}
@@ -211,6 +211,7 @@ export function HomeHeroSection({
                         anime={activeAnime}
                         artTheme={activeAnime.artTheme}
                         variant="hero"
+                        strictWideArtwork
                         className="h-full w-full object-cover object-top"
                       />
                     </div>
@@ -223,6 +224,7 @@ export function HomeHeroSection({
                         anime={activeAnime}
                         artTheme={activeAnime.artTheme}
                         variant="hero"
+                        strictWideArtwork
                         className="h-full w-full object-cover object-[50%_22%]"
                       />
                     </div>
@@ -233,6 +235,7 @@ export function HomeHeroSection({
               {/* Top safe-area scrim + progressive in-depth optical blur & fade to black */}
               <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/45 via-black/10 to-transparent" />
               <div className="apple-tv-in-depth-blur absolute inset-x-0 bottom-0 h-[50%]" />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] bg-gradient-to-t from-black via-black/55 to-transparent" />
               <div className="apple-tv-in-depth-scrim absolute inset-0" />
             </div>
 
