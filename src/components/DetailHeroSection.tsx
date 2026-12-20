@@ -272,7 +272,7 @@ export function DetailHeroSection({
   const displayStatus = resolvedStatus || anime.status;
   const playLabel =
     anime.mediaFormat === 'MOVIE'
-      ? 'Play'
+      ? 'Play Movie'
       : `Play S${currentSeasonNumber} E${firstEpisodeNumber}`;
   const hasSavedState = inLibrary || Boolean(watchStatus);
 

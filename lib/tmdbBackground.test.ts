@@ -5,6 +5,7 @@ import {
   getTmdbHealth,
   resolveTmdbHero,
   selectBestPoster,
+  selectMovieBackdrop,
   selectTitleLogo,
 } from './tmdbBackground.ts';
 
@@ -594,4 +595,19 @@ test('buildTmdbArtworkCacheKey includes v4 prefix, mediaType, tmdbId, seasonNumb
     buildTmdbArtworkCacheKey({ mediaType: 'movie', tmdbId: 378064, seasonNumber: null, artworkType: 'poster' }),
     'v4_movie_378064_show_poster'
   );
+});
+
+test('selectMovieBackdrop prefers clean 16:9 language-neutral backdrops and falls back to backdrop_path', () => {
+  const picked = selectMovieBackdrop(
+    [
+      { file_path: '/en-wide.jpg', iso_639_1: 'en', width: 1920, height: 1080, vote_average: 9.5, vote_count: 50 },
+      { file_path: '/null-square.jpg', iso_639_1: null, width: 1000, height: 1000, vote_average: 9.9, vote_count: 90 },
+      { file_path: '/null-16x9.jpg', iso_639_1: null, width: 1920, height: 1080, vote_average: 8.2, vote_count: 30 },
+    ],
+    '/fallback.jpg',
+  );
+  assert.equal(picked?.file_path, '/null-16x9.jpg');
+
+  const fallback = selectMovieBackdrop([], '/fallback-backdrop.jpg');
+  assert.equal(fallback?.file_path, '/fallback-backdrop.jpg');
 });

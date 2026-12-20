@@ -8,6 +8,7 @@ import {
   type SubtitleStyleSettings,
 } from '../utils/settingsData';
 export type { AppSettingsState, SettingsTab, SubtitleStyleSettings } from '../utils/settingsData';
+import { clearAllUserRatingHighlights } from '../utils/reviewsStorage';
 import React, {
   createContext,
   useContext,
@@ -485,9 +486,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   }, [navigate]);
 
-  const clearAllUserSessionData = useCallback(() => {
+  const clearAllUserSessionData = useCallback((options?: { clearUserRatings?: boolean }) => {
     setStoredAuthToken(null);
     clearCachedUserStorage();
+    if (options?.clearUserRatings !== false) {
+      clearAllUserRatingHighlights();
+    }
     clearAniListListsCache();
     setCurrentUser(null);
     setUserProfile({ ...DEFAULT_PROFILE });
@@ -957,7 +961,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         const token = getStoredAuthToken();
         if (!token) {
           if (!cancelled) {
-            clearAllUserSessionData();
+            clearAllUserSessionData({ clearUserRatings: false });
             setIsAuthChecking(false);
           }
           return;

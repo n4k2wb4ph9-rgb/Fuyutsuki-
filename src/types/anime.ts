@@ -14,6 +14,8 @@ export interface EpisodeItem {
   duration: string;
   description: string;
   imageUrl?: string;
+  airDate?: string;
+  voteAverage?: number;
   artTheme: ArtTheme;
 }
 
@@ -52,6 +54,11 @@ export interface TrailerItem {
   duration?: string;
   thumbnailUrl?: string;
   url?: string;
+  type?: string;
+  publishedAt?: string;
+  official?: boolean;
+  key?: string;
+  site?: string;
 }
 
 export interface RelatedAnimePreview {

@@ -12,7 +12,12 @@ import {
   buildOAuthSuccessRedirectUrl,
 } from './lib/oauthRedirect.ts';
 import { fetchAioMeta } from './lib/aioMetadata.ts';
-import { getTmdbHealth, resolveTmdbHero } from './lib/tmdbBackground.ts';
+import { getTmdbHealth, resolveTmdbHero, resolveTmdbThumbnails } from './lib/tmdbBackground.ts';
+import {
+  fetchMovieArtwork,
+  fetchSeasonArtwork,
+  resolveTmdbTarget,
+} from './lib/tmdbArtworkService.ts';
 import {
   getProviderStatuses,
   isWebtorConfigured,
@@ -289,6 +294,100 @@ async function createServer() {
       format: parseBoundedText(req.query.format, 30),
       artworkType,
     });
+    res.setHeader('Cache-Control', result.ok ? 'public, max-age=86400, stale-while-revalidate=3600' : 'no-store');
+    res.status(200).json(result);
+  });
+
+  app.get('/api/tmdb/thumbnails', async (req: Request, res: Response) => {
+    const typeParam = (
+      parseBoundedText(req.query.type, 10) || parseBoundedText(req.query.mediaType, 10)
+    )?.toLowerCase();
+    const yearRaw = parseBoundedText(req.query.year, 4);
+    const year = yearRaw && /^\d{4}$/.test(yearRaw) ? Number(yearRaw) : undefined;
+    const result = await resolveTmdbThumbnails({
+      kitsuId: parsePositiveInt(req.query.kitsuId),
+      malId: parsePositiveInt(req.query.malId),
+      anilistId: parsePositiveInt(req.query.anilistId),
+      anikuraId: parsePositiveInt(req.query.anikuraId),
+      tmdbId: parsePositiveInt(req.query.tmdbId),
+      mediaType: typeParam === 'tv' || typeParam === 'movie' ? typeParam : undefined,
+      title: parseBoundedText(req.query.title, 200),
+      nativeTitle: parseBoundedText(req.query.nativeTitle ?? req.query.title_native, 200),
+      year,
+      seasonNumber: /^\d{1,2}$/.test(String(req.query.seasonNumber ?? '')) ? Number(req.query.seasonNumber) : undefined,
+      format: parseBoundedText(req.query.format, 30),
+    });
+    res.setHeader('Cache-Control', result.ok ? 'public, max-age=86400, stale-while-revalidate=3600' : 'no-store');
+    res.status(200).json(result);
+  });
+
+  app.get('/api/tmdb/season-artwork', async (req: Request, res: Response) => {
+    const directTmdbId = parsePositiveInt(req.query.tmdbId);
+    const rawSeason = String(req.query.seasonNumber ?? '').trim();
+    const parsedSeason = /^\d{1,2}$/.test(rawSeason) ? Number(rawSeason) : undefined;
+    const seasonTitle = parseBoundedText(req.query.seasonTitle, 200);
+    const episodeRangeStart = parsePositiveInt(req.query.episodeRangeStart);
+
+    let tmdbId = directTmdbId;
+    let seasonNumber = parsedSeason ?? 1;
+
+    if (!tmdbId || seasonTitle || episodeRangeStart) {
+      const target = await resolveTmdbTarget({
+        tmdbId: directTmdbId,
+        kitsuId: parsePositiveInt(req.query.kitsuId),
+        malId: parsePositiveInt(req.query.malId),
+        anilistId: parsePositiveInt(req.query.anilistId),
+        anikuraId: parsePositiveInt(req.query.anikuraId),
+        title: parseBoundedText(req.query.title, 200),
+        nativeTitle: parseBoundedText(req.query.nativeTitle, 200),
+        seasonTitle,
+        year: parsePositiveInt(req.query.year),
+        format: parseBoundedText(req.query.format, 30) || 'TV',
+        seasonNumber: parsedSeason,
+        episodeRangeStart,
+      });
+      if (!target) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(200).json({ ok: false, reason: 'no_tmdb_id' });
+        return;
+      }
+      tmdbId = target.tmdbId;
+      if (target.mediaType === 'movie') {
+        const movieResult = await fetchMovieArtwork(tmdbId);
+        res.setHeader('Cache-Control', movieResult.ok ? 'public, max-age=86400, stale-while-revalidate=3600' : 'no-store');
+        res.status(200).json(movieResult);
+        return;
+      }
+      if (target.seasonNumber !== null) seasonNumber = target.seasonNumber;
+    }
+
+    const result = await fetchSeasonArtwork(tmdbId, seasonNumber);
+    res.setHeader('Cache-Control', result.ok ? 'public, max-age=86400, stale-while-revalidate=3600' : 'no-store');
+    res.status(200).json(result);
+  });
+
+  app.get('/api/tmdb/movie-artwork', async (req: Request, res: Response) => {
+    let tmdbId = parsePositiveInt(req.query.tmdbId);
+    if (!tmdbId) {
+      const target = await resolveTmdbTarget({
+        kitsuId: parsePositiveInt(req.query.kitsuId),
+        malId: parsePositiveInt(req.query.malId),
+        anilistId: parsePositiveInt(req.query.anilistId),
+        anikuraId: parsePositiveInt(req.query.anikuraId),
+        title: parseBoundedText(req.query.title, 200),
+        nativeTitle: parseBoundedText(req.query.nativeTitle, 200),
+        year: parsePositiveInt(req.query.year),
+        format: 'MOVIE',
+      });
+      if (!target) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(200).json({ ok: false, reason: 'no_tmdb_id' });
+        return;
+      }
+      tmdbId = target.tmdbId;
+    }
+
+    const result = await fetchMovieArtwork(tmdbId);
     res.setHeader('Cache-Control', result.ok ? 'public, max-age=86400, stale-while-revalidate=3600' : 'no-store');
     res.status(200).json(result);
   });

@@ -1,14 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
-import {
-  ChevronDown,
-  ChevronRight,
-  Play,
-  Check,
-  MoreHorizontal,
-  CheckCircle2,
-} from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import {
   type AnimeEntry,
   type CastMember,
@@ -18,7 +10,6 @@ import { fetchAnimeById, fetchSequelChain } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import {
   normalizeMediaType,
-  resolveCardThumbnailUrl,
   useResolvedArtwork,
   type ArtworkResolveRequest,
 } from '../services/artworkResolver';
@@ -30,6 +21,12 @@ import {
   type AnikuraMetadata,
 } from '../services/anikuraCatalog';
 import { fetchTvdbSeriesEpisodes, loadAniListToTvdbMap } from '../api/tvdb';
+import {
+  fetchTmdbDetailArtwork,
+  type TmdbArtworkSuccess,
+} from '../api/tmdbArtwork';
+import { fetchMalAnimeTrailers } from '../api/animeTrailers';
+import { mergeUniqueTrailers } from '../utils/trailers';
 import { useAppState } from '../context/AppStateContext';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
 import { getDefaultSeasonNumber } from '../utils/seasonNumber';
@@ -57,6 +54,10 @@ import { AnimeTitleText } from '../components/AnimeTitleText';
 import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { DetailHeroSection } from '../components/DetailHeroSection';
 import { DetailStickyHeader } from '../components/DetailStickyHeader';
+import { motion } from 'framer-motion';
+import { EpisodeCarousel } from '../components/EpisodeCarousel';
+import { TrailersCarousel } from '../components/TrailersCarousel';
+import { RatingsReviews } from '../components/RatingsReviews';
 import { PersonAvatar } from '../components/PersonAvatar';
 import { buildPersonProfilePath } from '../utils/castFilmography';
 import {
@@ -80,6 +81,9 @@ export function DetailPage() {
     toggleLibrary,
     isEpisodeWatched,
     toggleEpisodeWatched,
+    isAuthenticated,
+    currentUser,
+    userProfile,
     settings,
     showToast,
   } = useAppState();
@@ -97,6 +101,18 @@ export function DetailPage() {
   const [aioLogoFailed, setAioLogoFailed] = useState(false);
   const [backgroundFailed, setBackgroundFailed] = useState(false);
   const [tvdbEpisodes, setTvdbEpisodes] = useState<EpisodeItem[] | null>(null);
+  const [tmdbArtworkState, setTmdbArtworkState] = useState<{
+    key: string;
+    loading: boolean;
+    data: TmdbArtworkSuccess | null;
+  }>({ key: '', loading: false, data: null });
+  const [malTrailersState, setMalTrailersState] = useState<{
+    key: string;
+    trailers: NonNullable<AnimeEntry['trailers']>;
+  }>({ key: '', trailers: [] });
+  const [failedTmdbPosterUrl, setFailedTmdbPosterUrl] = useState<string | null>(null);
+  const [failedTmdbLogoUrl, setFailedTmdbLogoUrl] = useState<string | null>(null);
+  const tmdbRequestIdRef = useRef(0);
   const [stickyHeaderVisible, setStickyHeaderVisible] = useState(false);
   const heroContainerRef = useRef<HTMLDivElement>(null);
   const seasonFetchAbortRef = useRef<AbortController | null>(null);
@@ -113,8 +129,6 @@ export function DetailPage() {
       : getDefaultSeasonNumber(fallbackAnime.seasons ?? []);
   });
   const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
-  const [openEpisodeMenu, setOpenEpisodeMenu] = useState<number | null>(null);
-  const [openTrailerMenu, setOpenTrailerMenu] = useState<string | null>(null);
   const [activeAboutSheet, setActiveAboutSheet] = useState<AboutSheetKind | null>(null);
 
   useEffect(() => {
@@ -137,8 +151,6 @@ export function DetailPage() {
   useEffect(() => {
     const closeAllMenus = () => {
       setSeasonMenuOpen(false);
-      setOpenEpisodeMenu(null);
-      setOpenTrailerMenu(null);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeAllMenus();
@@ -182,8 +194,6 @@ export function DetailPage() {
       ? urlSeason
       : getDefaultSeasonNumber(base.seasons ?? []));
     setSeasonMenuOpen(false);
-    setOpenEpisodeMenu(null);
-    setOpenTrailerMenu(null);
     setActiveAboutSheet(null);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
 
@@ -545,30 +555,6 @@ export function DetailPage() {
       ? tvdbEpisodes
       : currentSeason?.episodes ?? [];
 
-  const displayedEpisodes: EpisodeItem[] =
-    hasAioSeasonVideos || anime.mediaFormat === 'MOVIE'
-      ? baseEpisodes
-      : baseEpisodes.length >= 12
-        ? baseEpisodes
-        : Array.from({ length: 12 }, (_, idx) => {
-            if (baseEpisodes[idx]) return baseEpisodes[idx];
-            const template = baseEpisodes[0];
-            return {
-              number: idx + 1,
-              title: `Episode ${idx + 1}`,
-              duration: template?.duration || '24m',
-              description: template?.description || activeSeasonMedia.description || '',
-              imageUrl:
-                template?.imageUrl ||
-                activeSeasonMedia.heroImageUrl ||
-                activeSeasonMedia.posterUrl,
-              artTheme: anime.artTheme,
-            };
-          });
-
-  const showEpisodesSection =
-    anime.mediaFormat !== 'MOVIE' && displayedEpisodes.length > 0;
-
   const rawDuration =
     activeSeasonMedia.episodeDurationMinutes ||
     currentSeason?.episodes[0]?.duration ||
@@ -576,7 +562,154 @@ export function DetailPage() {
   const runtimeLabel = formatRuntimeLabel(rawDuration);
   const episodeLengthLabel = formatAppleInformationRuntime(rawDuration);
 
-  const trailers = (activeSeasonMedia.trailers ?? []).filter((t) => Boolean(t.url));
+  const isMovie = anime.mediaFormat === 'MOVIE';
+  const isNonBaseSeason = activeSeasonNumber !== 1 || Boolean(currentSeason?.isSpecials);
+  const activeThumbsKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
+  const isTmdbArtworkForCurrent = tmdbArtworkState.key === activeThumbsKey;
+  const activeTmdbArtwork =
+    isTmdbArtworkForCurrent && tmdbArtworkState.data?.ok
+      ? tmdbArtworkState.data
+      : null;
+  const isSeasonSwitchingLoading =
+    isTmdbArtworkForCurrent && tmdbArtworkState.loading && isNonBaseSeason;
+
+  const tmdbEpisodeMap = useMemo(() => {
+    const map = new Map<number, TmdbArtworkSuccess['episodes'][number]>();
+    if (!activeTmdbArtwork) return map;
+    for (const ep of activeTmdbArtwork.episodes) {
+      map.set(ep.episode_number, ep);
+    }
+    return map;
+  }, [activeTmdbArtwork]);
+
+  const movieMinuteLabel = (() => {
+    const minutes =
+      activeTmdbArtwork?.episodes[0]?.runtime ??
+      (typeof rawDuration === 'number' && Number.isFinite(rawDuration) && rawDuration > 0
+        ? Math.round(rawDuration)
+        : undefined);
+    if (minutes && minutes > 0) return `${minutes}m`;
+    if (typeof rawDuration === 'string' && /^\d+m$/i.test(rawDuration.trim())) {
+      return rawDuration.trim().toLowerCase();
+    }
+    return runtimeLabel;
+  })();
+
+  const movieHeroBackdrop =
+    activeSeasonMedia.heroImageUrl &&
+    activeSeasonMedia.heroImageUrl !== activeSeasonMedia.posterUrl
+      ? activeSeasonMedia.heroImageUrl
+      : undefined;
+
+  const displayedEpisodes: EpisodeItem[] = isMovie
+    ? [
+        {
+          number: 1,
+          title: activeTmdbArtwork?.episodes[0]?.name || displayTitle,
+          duration: movieMinuteLabel,
+          description:
+            activeTmdbArtwork?.episodes[0]?.overview ||
+            activeSeasonMedia.description ||
+            anime.synopsis ||
+            '',
+          imageUrl:
+            activeTmdbArtwork?.episodes[0]?.stillUrl ||
+            movieHeroBackdrop ||
+            activeTmdbArtwork?.posterUrl ||
+            activeSeasonMedia.posterUrl,
+          airDate: activeTmdbArtwork?.episodes[0]?.air_date ?? undefined,
+          voteAverage: activeTmdbArtwork?.episodes[0]?.vote_average ?? undefined,
+          artTheme: anime.artTheme,
+        },
+      ]
+    : baseEpisodes.map((ep) => {
+        const tmdbEp = tmdbEpisodeMap.get(ep.number);
+        return tmdbEp
+          ? {
+              ...ep,
+              title: tmdbEp.name || ep.title,
+              description: tmdbEp.overview || ep.description,
+              imageUrl: tmdbEp.stillUrl || ep.imageUrl,
+              duration:
+                tmdbEp.runtime && tmdbEp.runtime > 0
+                  ? `${tmdbEp.runtime}m`
+                  : ep.duration,
+              airDate: tmdbEp.air_date ?? undefined,
+              voteAverage: tmdbEp.vote_average ?? undefined,
+            }
+          : ep;
+      });
+
+  const finalDisplayedEpisodes: EpisodeItem[] = (() => {
+    if (isMovie) return displayedEpisodes;
+    if (hasAioSeasonVideos && baseEpisodes.length > 0) return displayedEpisodes;
+    // If TMDB returned the authoritative season episode list (e.g. One Piece Drum Island EP 79–91),
+    // merge unmatched TMDB episodes cleanly while preserving AniList fallback for any missing slots.
+    if (activeTmdbArtwork && activeTmdbArtwork.episodes.length > 0) {
+      const mergedByNum = new Map<number, EpisodeItem>();
+      for (const ep of displayedEpisodes) mergedByNum.set(ep.number, ep);
+      for (const tmdbEp of activeTmdbArtwork.episodes) {
+        const existing = mergedByNum.get(tmdbEp.episode_number);
+        mergedByNum.set(tmdbEp.episode_number, {
+          number: tmdbEp.episode_number,
+          title: tmdbEp.name || existing?.title || `Episode ${tmdbEp.episode_number}`,
+          duration:
+            tmdbEp.runtime && tmdbEp.runtime > 0
+              ? `${tmdbEp.runtime}m`
+              : existing?.duration || '24m',
+          description: tmdbEp.overview || existing?.description || '',
+          imageUrl: tmdbEp.stillUrl || existing?.imageUrl || activeSeasonMedia.posterUrl,
+          airDate: tmdbEp.air_date ?? existing?.airDate,
+          voteAverage: tmdbEp.vote_average ?? existing?.voteAverage,
+          artTheme: existing?.artTheme || anime.artTheme,
+        });
+      }
+      return [...mergedByNum.values()].sort((a, b) => a.number - b.number);
+    }
+    if (displayedEpisodes.length >= 12) return displayedEpisodes;
+    return Array.from({ length: 12 }, (_, idx) => {
+      if (displayedEpisodes[idx]) return displayedEpisodes[idx];
+      const epNum = idx + 1;
+      const template = displayedEpisodes[0];
+      return {
+        number: epNum,
+        title: `Episode ${epNum}`,
+        duration: template?.duration || '24m',
+        description: template?.description || activeSeasonMedia.description || '',
+        imageUrl:
+          template?.imageUrl ||
+          activeSeasonMedia.heroImageUrl ||
+          activeSeasonMedia.posterUrl,
+        artTheme: anime.artTheme,
+      };
+    });
+  })();
+
+  const showEpisodesSection = isSeasonSwitchingLoading || finalDisplayedEpisodes.length > 0;
+
+  const activeMalTrailersKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
+  const activeMalTrailers =
+    malTrailersState.key === activeMalTrailersKey ? malTrailersState.trailers : [];
+  const tmdbTrailers = activeTmdbArtwork
+    ? activeTmdbArtwork.videos.map((v) => ({
+        id: `tmdb-${v.key}`,
+        key: v.key,
+        site: v.site,
+        title: v.name,
+        type: v.type,
+        official: v.official,
+        publishedAt: v.published_at ?? undefined,
+        thumbnailUrl: v.thumbnailUrl,
+        url: `https://www.youtube.com/watch?v=${encodeURIComponent(v.key)}`,
+      }))
+    : [];
+  const trailers = mergeUniqueTrailers(
+    tmdbTrailers,
+    activeMalTrailers,
+    activeSeasonMedia.trailers,
+    activeSeasonAnime.trailers,
+    anime.trailers
+  );
 
   const primaryRelated = anime.relatedItems ?? [];
   const seenRelatedIds = new Set<string>([anime.id, ...primaryRelated.map((r) => r.id)]);
@@ -615,7 +748,6 @@ export function DetailPage() {
     else nextParams.set('season', String(season.seasonNumber));
     setSearchParams(nextParams, { replace: true });
     setSeasonMenuOpen(false);
-    setOpenEpisodeMenu(null);
     setAioLogoFailed(false);
 
     const targetId = season.id || season.animeId || anime.id;
@@ -800,17 +932,102 @@ export function DetailPage() {
 
   const resolvedDetailArtwork = useResolvedArtwork(detailArtworkRequest);
 
-  const isNonBaseSeason = selectedSeasonNumber !== 1 || Boolean(currentSeason?.isSpecials);
+  useEffect(() => {
+    if (!detailArtworkRequest) {
+      setTmdbArtworkState({ key: '', loading: false, data: null });
+      return;
+    }
+    const controller = new AbortController();
+    const requestId = ++tmdbRequestIdRef.current;
+    const isReqMovie = detailArtworkRequest.selectedMediaType === 'movie';
+    const requestKey = `${detailArtworkRequest.selectedAnimeId}:${
+      isReqMovie ? 'movie' : detailArtworkRequest.selectedSeasonNumber
+    }`;
+
+    // Immediately clear previous season poster, episodes, and trailers into dark skeleton state.
+    setFailedTmdbPosterUrl(null);
+    setFailedTmdbLogoUrl(null);
+    setTmdbArtworkState({ key: requestKey, loading: true, data: null });
+
+    const firstEpNumber =
+      currentSeason?.episodes?.[0]?.number && currentSeason.episodes[0].number > 1
+        ? currentSeason.episodes[0].number
+        : undefined;
+
+    void fetchTmdbDetailArtwork({
+      mediaType: isReqMovie ? 'movie' : 'tv',
+      tmdbId: detailArtworkRequest.tmdbId,
+      kitsuId: detailArtworkRequest.kitsuId,
+      malId: detailArtworkRequest.malId,
+      anilistId: detailArtworkRequest.anilistId,
+      anikuraId: detailArtworkRequest.anikuraId,
+      format: detailArtworkRequest.format,
+      title: detailArtworkRequest.title,
+      nativeTitle: detailArtworkRequest.nativeTitle,
+      seasonTitle: currentSeason?.title || currentSeason?.label,
+      year: detailArtworkRequest.year,
+      seasonNumber: isReqMovie ? undefined : detailArtworkRequest.selectedSeasonNumber,
+      episodeRangeStart: isReqMovie ? undefined : firstEpNumber,
+      signal: controller.signal,
+    }).then((result) => {
+      if (controller.signal.aborted || tmdbRequestIdRef.current !== requestId) return;
+      if (!result || !result.ok) {
+        setTmdbArtworkState({ key: requestKey, loading: false, data: null });
+        return;
+      }
+      setTmdbArtworkState({ key: requestKey, loading: false, data: result });
+    });
+    return () => controller.abort();
+  }, [detailArtworkRequest, currentSeason?.title, currentSeason?.label]);
+
+  useEffect(() => {
+    const malIds = Array.from(
+      new Set(
+        [activeSeasonAnime.malId, anime.malId].filter(
+          (value): value is number =>
+            typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+        )
+      )
+    );
+    if (malIds.length === 0) {
+      setMalTrailersState({ key: activeMalTrailersKey, trailers: [] });
+      return;
+    }
+
+    const controller = new AbortController();
+    Promise.all(
+      malIds.map((malId) => fetchMalAnimeTrailers(malId, { signal: controller.signal }))
+    ).then((lists) => {
+      if (controller.signal.aborted) return;
+      setMalTrailersState({
+        key: activeMalTrailersKey,
+        trailers: mergeUniqueTrailers(...lists),
+      });
+    });
+
+    return () => controller.abort();
+  }, [activeMalTrailersKey, activeSeasonAnime.malId, anime.malId]);
+
   const seasonFallbackHero =
     !backgroundFailed
       ? activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl || undefined
       : undefined;
-  const detailHeroUrl = resolvedDetailArtwork.isLoading && isNonBaseSeason
-    ? undefined
-    : resolvedDetailArtwork.heroUrl || seasonFallbackHero;
-  const detailTitleLogoUrl = resolvedDetailArtwork.isLoading && isNonBaseSeason
-    ? ''
-    : resolvedDetailArtwork.logoUrl || activeSeasonMedia.logoUrl;
+  const activeTmdbPosterUrl =
+    activeTmdbArtwork?.posterUrl && activeTmdbArtwork.posterUrl !== failedTmdbPosterUrl
+      ? activeTmdbArtwork.posterUrl
+      : undefined;
+  const activeTmdbLogoUrl =
+    activeTmdbArtwork?.logoUrl && activeTmdbArtwork.logoUrl !== failedTmdbLogoUrl
+      ? activeTmdbArtwork.logoUrl
+      : undefined;
+  const detailHeroUrl =
+    (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
+      ? undefined
+      : activeTmdbPosterUrl || resolvedDetailArtwork.heroUrl || seasonFallbackHero;
+  const detailTitleLogoUrl =
+    (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
+      ? ''
+      : activeTmdbLogoUrl || resolvedDetailArtwork.logoUrl || activeSeasonMedia.logoUrl;
   const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
@@ -849,18 +1066,28 @@ export function DetailPage() {
           logoAspectRatio={resolvedDetailArtwork.logoAspectRatio}
           usingParentLogoFallback={activeSeasonMedia.usingParentLogoFallback}
           aioMetaResolved={aioMetaResolved}
-          isHeroLoading={resolvedDetailArtwork.isLoading && isNonBaseSeason}
+          isHeroLoading={(resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason}
           runtimeLabel={runtimeLabel}
           currentSeasonNumber={activeSeasonNumber}
-          firstEpisodeNumber={displayedEpisodes[0]?.number ?? 1}
+          firstEpisodeNumber={finalDisplayedEpisodes[0]?.number ?? 1}
           hideTopNav={stickyHeaderVisible}
           onBackgroundError={() => {
-            if (resolvedDetailArtwork.heroUrl) resolvedDetailArtwork.reportHeroError();
-            else setBackgroundFailed(true);
+            if (activeTmdbPosterUrl) {
+              setFailedTmdbPosterUrl(activeTmdbPosterUrl);
+            } else if (resolvedDetailArtwork.heroUrl) {
+              resolvedDetailArtwork.reportHeroError();
+            } else {
+              setBackgroundFailed(true);
+            }
           }}
           onLogoError={() => {
-            if (resolvedDetailArtwork.logoUrl) resolvedDetailArtwork.reportLogoError();
-            else setAioLogoFailed(true);
+            if (activeTmdbLogoUrl) {
+              setFailedTmdbLogoUrl(activeTmdbLogoUrl);
+            } else if (resolvedDetailArtwork.logoUrl) {
+              resolvedDetailArtwork.reportLogoError();
+            } else {
+              setAioLogoFailed(true);
+            }
           }}
           onBack={handleBack}
           onShare={handleShare}
@@ -868,353 +1095,69 @@ export function DetailPage() {
             openPlayer(
               playerTargetAnimeId,
               playerTargetSeasonNum,
-              displayedEpisodes[0]?.number ?? 1
+              finalDisplayedEpisodes[0]?.number ?? 1
             )
           }
         />
       </div>
 
       {/* Lower Content Stack fading into Solid Black */}
-      <div className="relative z-10 mx-auto max-w-5xl px-5 pt-4 sm:px-8">
-        {/* 2. EPISODE CAROUSEL (Series only, clean Apple TV cards) */}
+      <div className="relative z-10 mx-auto max-w-5xl px-4 pt-4 sm:px-8">
+        {/* 2. EPISODE CAROUSEL (16:9 Anikura match) */}
         {showEpisodesSection && (
-          <section aria-label="Episodes" className="mt-2 text-left">
-            <div data-detail-menu className="relative inline-block">
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.96 }}
-                onClick={() => setSeasonMenuOpen((o) => !o)}
-                aria-expanded={seasonMenuOpen}
-                className="mb-3.5 flex items-center gap-1.5 text-xl font-bold tracking-tight text-white transition-colors hover:text-[#0A84FF] sm:text-2xl"
-              >
-                <span>{currentSeason?.label || 'Season 1'}</span>
-                <ChevronDown className="h-5 w-5 text-white/60" aria-hidden="true" />
-              </motion.button>
-
-              <AnimatePresence>
-                {seasonMenuOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 6, scale: 0.97 }}
-                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                    role="menu"
-                    aria-label="Select season"
-                    className="liquid-glass-surface absolute top-10 left-0 z-20 w-64 max-w-[calc(100vw-2.5rem)] overflow-hidden rounded-2xl py-1.5 shadow-2xl"
-                  >
-                    {availableSeasons.map((season) => {
-                      const isSelected =
-                        season.seasonNumber === currentSeason?.seasonNumber;
-                      const seasonAnime =
-                        sequelChain.find((entry) => entry.id === (season.animeId || season.id)) || anime;
-                      const seasonDisplayTitle = getSeasonDisplayTitle(season);
-                      const showSubtitle = Boolean(
-                        season.title &&
-                          seasonDisplayTitle !== getAnimeDisplayTitle(seasonAnime, settings.titleLanguage)
-                      );
-
-                      return (
-                        <button
-                          key={`${season.seasonNumber}-${season.id || season.animeId || season.label}`}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={isSelected}
-                          onClick={() => handleSelectSeason(season)}
-                          className={`flex w-full items-center gap-3 px-3.5 py-2 text-left transition-colors hover:bg-white/10 ${
-                            isSelected ? 'text-[#0A84FF]' : 'text-white'
-                          }`}
-                        >
-                        {(() => {
-                          const isSeasonOwnEntry =
-                            season.seasonNumber === 1 ||
-                            Boolean(seasonAnime.id && seasonAnime.id !== anime.id);
-                          const thumbUrl = isSeasonOwnEntry
-                            ? resolveCardThumbnailUrl({
-                                anilistPoster: seasonAnime.anilistPoster,
-                                posterUrl: season.posterUrl || seasonAnime.posterUrl,
-                                anikuraPoster: seasonAnime.anikuraPoster,
-                              })
-                            : resolveCardThumbnailUrl({
-                                posterUrl: season.posterUrl,
-                              });
-                          if (!thumbUrl) return null;
-                          return (
-                            <div className="aspect-[2/3] w-8 shrink-0 overflow-hidden rounded-md bg-white/10">
-                              <img
-                                src={thumbUrl}
-                                alt=""
-                                referrerPolicy="no-referrer"
-                                className="h-full w-full object-cover"
-                              />
-                            </div>
-                          );
-                        })()}
-                          <div className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-semibold">
-                              {season.label}
-                            </span>
-                            {showSubtitle && (
-                              <span className="block truncate text-[11px] font-medium text-white/60">
-                                {seasonDisplayTitle}
-                              </span>
-                            )}
-                          </div>
-                          {isSelected && <Check className="h-4 w-4 shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            <div className="scrollbar-hide -mx-5 flex gap-3 overflow-x-auto px-5 pb-3 sm:-mx-8 sm:px-8">
-              {displayedEpisodes.map((ep) => {
-                const watched = isEpisodeWatched(
-                  anime.id,
-                  activeSeasonNumber,
-                  ep.number
-                );
-                const menuOpen = openEpisodeMenu === ep.number;
-
-                return (
-                  <div
-                    key={`${activeSeasonNumber}-${ep.number}`}
-                    className="relative w-[150px] shrink-0 sm:w-[178px]"
-                  >
-                    <motion.div
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.97 }}
-                      className="group relative aspect-[2/3] w-full overflow-hidden rounded-[18px] bg-[#1C1C1E]"
-                    >
-                      <ArtworkDisplay
-                        imageUrl={activeSeasonMedia.posterUrl || ep.imageUrl}
-                        alt={`Episode ${ep.number}: ${ep.title}`}
-                        anime={activeSeasonAnime}
-                        artTheme={ep.artTheme}
-                        variant="poster"
-                      />
-                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/20" />
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openPlayer(
-                            playerTargetAnimeId,
-                            playerTargetSeasonNum,
-                            ep.number
-                          )
-                        }
-                        aria-label={`Play Episode ${ep.number}: ${ep.title}`}
-                        className="absolute inset-0 z-10 flex flex-col justify-between p-3.5 text-left"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold tracking-wider text-white/75 uppercase">
-                            Episode {ep.number}
-                          </span>
-                          {watched && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#0A84FF]/25 px-2 py-0.5 text-[10px] font-semibold text-[#0A84FF]">
-                              <CheckCircle2 className="h-3 w-3" />
-                              Watched
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="pr-8">
-                          <h3 className="truncate text-sm font-bold tracking-tight text-white">
-                            {ep.title}
-                          </h3>
-                          <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-white/75">
-                            {ep.description}
-                          </p>
-
-                          <div className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-white">
-                            <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-                            <span className="tabular-nums">{ep.duration}</span>
-                          </div>
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        data-detail-menu
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenEpisodeMenu(menuOpen ? null : ep.number);
-                        }}
-                        aria-label={`Episode ${ep.number} options`}
-                        className="absolute right-2.5 bottom-2.5 z-20 flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/15"
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </button>
-                    </motion.div>
-
-                    {menuOpen && (
-                      <div
-                        data-detail-menu
-                        className="liquid-glass-surface absolute right-2 bottom-12 z-30 w-44 overflow-hidden rounded-xl py-1 shadow-xl"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            toggleEpisodeWatched(
-                              anime.id,
-                              activeSeasonNumber,
-                              ep.number
-                            );
-                            setOpenEpisodeMenu(null);
-                          }}
-                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-white hover:bg-white/10"
-                        >
-                          {watched ? 'Mark as Unwatched' : 'Mark as Watched'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenEpisodeMenu(null);
-                            openPlayer(
-                              playerTargetAnimeId,
-                              playerTargetSeasonNum,
-                              ep.number
-                            );
-                          }}
-                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[#0A84FF] hover:bg-white/10"
-                        >
-                          Play Episode {ep.number}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          <EpisodeCarousel
+            anime={anime}
+            sequelChain={sequelChain}
+            availableSeasons={availableSeasons}
+            currentSeason={currentSeason}
+            activeSeasonNumber={activeSeasonNumber}
+            episodes={finalDisplayedEpisodes}
+            activeEpisodeNumber={
+              finalDisplayedEpisodes.find(
+                (ep) => !isEpisodeWatched(anime.id, activeSeasonNumber, ep.number)
+              )?.number ?? finalDisplayedEpisodes[0]?.number
+            }
+            seasonMenuOpen={seasonMenuOpen}
+            onToggleSeasonMenu={() => setSeasonMenuOpen((o) => !o)}
+            onSelectSeason={handleSelectSeason}
+            getSeasonDisplayTitle={getSeasonDisplayTitle}
+            titleLanguage={settings.titleLanguage}
+            fallbackPosterUrl={activeSeasonMedia.posterUrl}
+            isEpisodeWatched={(episodeNumber) =>
+              isEpisodeWatched(anime.id, activeSeasonNumber, episodeNumber)
+            }
+            onToggleEpisodeWatched={(episodeNumber) =>
+              toggleEpisodeWatched(anime.id, activeSeasonNumber, episodeNumber)
+            }
+            onPlayEpisode={(episodeNumber) =>
+              openPlayer(playerTargetAnimeId, playerTargetSeasonNum, episodeNumber)
+            }
+            isMovie={isMovie}
+            loading={isSeasonSwitchingLoading}
+          />
         )}
 
-        {/* 3. TRAILERS CAROUSEL (1-to-1 with Apple TV screenshot) */}
-        {trailers.length > 0 && (
-          <section
-            aria-labelledby="heading-trailers"
-            className={`${showEpisodesSection ? 'mt-9' : 'mt-2'} text-left`}
-          >
-            <h2
-              id="heading-trailers"
-              className="mb-3.5 flex items-center gap-1 text-xl font-bold tracking-tight text-white sm:text-2xl"
-            >
-              <span>Trailers</span>
-              <ChevronRight className="h-5 w-5 text-white/55" aria-hidden="true" />
-            </h2>
-
-            <div className="scrollbar-hide -mx-5 flex gap-3.5 overflow-x-auto px-5 pb-2 sm:-mx-8 sm:px-8">
-              {trailers.map((trailer) => {
-                const menuOpen = openTrailerMenu === trailer.id;
-                return (
-                  <div
-                    key={trailer.id}
-                    className="relative w-[150px] shrink-0 text-left sm:w-[178px]"
-                  >
-                    <motion.div
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.97 }}
-                      className="group relative aspect-[2/3] w-full overflow-hidden rounded-[18px] bg-[#1C1C1E]"
-                    >
-                      <a
-                        href={trailer.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Watch ${trailer.title}`}
-                        className="block h-full w-full"
-                      >
-                        <ArtworkDisplay
-                          imageUrl={activeSeasonMedia.posterUrl}
-                          alt={trailer.title}
-                          anime={activeSeasonAnime}
-                          artTheme={activeSeasonAnime.artTheme}
-                          variant="poster"
-                          className={
-                            trailer.thumbnailUrl?.includes('hqdefault.jpg')
-                              ? 'scale-[1.35]'
-                              : ''
-                          }
-                        />
-                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
-
-                        <div className="absolute right-10 bottom-3 left-3.5">
-                          <p className="truncate text-sm font-bold tracking-tight text-white">
-                            {trailer.title}
-                          </p>
-                          <div className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-white/85">
-                            <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
-                            <span>Anime</span>
-                            {trailer.duration && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="tabular-nums">{trailer.duration}</span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </a>
-
-                      <button
-                        type="button"
-                        data-detail-menu
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setOpenTrailerMenu(menuOpen ? null : trailer.id);
-                        }}
-                        aria-label={`${trailer.title} options`}
-                        className="absolute right-2.5 bottom-2.5 z-20 flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/15"
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </button>
-                    </motion.div>
-
-                    {menuOpen && (
-                      <div
-                        data-detail-menu
-                        className="liquid-glass-surface absolute right-2 bottom-12 z-30 w-44 overflow-hidden rounded-xl py-1 shadow-xl"
-                      >
-                        <a
-                          href={trailer.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => setOpenTrailerMenu(null)}
-                          className="block w-full px-3.5 py-2 text-left text-xs font-semibold text-white hover:bg-white/10"
-                        >
-                          Watch Trailer
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenTrailerMenu(null);
-                            void handleCopyTrailerUrl(trailer.url, trailer.title);
-                          }}
-                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[#0A84FF] hover:bg-white/10"
-                        >
-                          Copy Trailer Link
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
+        {/* 3. TRAILERS CAROUSEL (16:9 Anikura match) */}
+        <TrailersCarousel
+          trailers={trailers}
+          fallbackPosterUrl={activeSeasonMedia.posterUrl}
+          loading={isSeasonSwitchingLoading}
+          onCopyUrl={(url, title) => {
+            void handleCopyTrailerUrl(url, title);
+          }}
+        />
 
         {/* 4. RELATED CAROUSEL */}
         {relatedCards.length > 0 && (
-          <section aria-labelledby="heading-related" className="mt-9 text-left">
+          <section aria-labelledby="heading-related" className="mt-8 text-left">
             <h2
               id="heading-related"
-              className="mb-3.5 flex items-center gap-1 text-xl font-bold tracking-tight text-white sm:text-2xl"
+              className="mb-3.5 flex items-center gap-1 text-xl font-bold tracking-tight text-white"
             >
               <span>Related</span>
-              <ChevronRight className="h-5 w-5 text-white/55" aria-hidden="true" />
+              <ChevronRight className="h-5 w-5 text-gray-400" aria-hidden="true" />
             </h2>
-            <div className="scrollbar-hide -mx-5 flex gap-3 overflow-x-auto px-5 pb-2 sm:-mx-8 sm:px-8">
+            <div className="scrollbar-hidden -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
               {relatedCards.map((rel) => (
                 <motion.div
                   key={rel.id}
@@ -1246,9 +1189,9 @@ export function DetailPage() {
           </section>
         )}
 
-        {/* 5. CAST & CREW CAROUSEL (Image 4 1-to-1) */}
+        {/* 5. CAST & CREW CAROUSEL */}
         {activeSeasonMedia.cast.length > 0 && (
-          <section aria-labelledby="heading-cast" className="mt-9 text-left">
+          <section aria-labelledby="heading-cast" className="mt-8 text-left">
             <Link
               to={`/anime/${activeSeasonMedia.effectiveAnimeId}/cast`}
               state={{
@@ -1260,17 +1203,17 @@ export function DetailPage() {
             >
               <h2
                 id="heading-cast"
-                className="text-xl font-bold tracking-tight text-white transition-colors group-hover:text-[#0A84FF] sm:text-2xl"
+                className="text-xl font-bold tracking-tight text-white transition-colors group-hover:text-[#0A84FF]"
               >
                 Cast &amp; Crew
               </h2>
               <ChevronRight
-                className="h-5 w-5 stroke-[2.6] text-white/55 transition-transform group-hover:translate-x-0.5 group-hover:text-[#0A84FF]"
+                className="h-5 w-5 stroke-[2.6] text-gray-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#0A84FF]"
                 aria-hidden="true"
               />
             </Link>
 
-            <div className="scrollbar-hide -mx-5 flex gap-3.5 overflow-x-auto px-5 pb-2 sm:-mx-8 sm:px-8">
+            <div className="scrollbar-hidden -mx-4 flex gap-3.5 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
               {activeSeasonMedia.cast.map((member) => (
                 <Link
                   key={`${activeSeasonMedia.effectiveAnimeId}-${member.id}`}
@@ -1297,8 +1240,21 @@ export function DetailPage() {
           </section>
         )}
 
-        {/* 6. ABOUT SECTION (Apple TV Synopsis + Common Sense + Tomatometer Cards) */}
-        <section aria-labelledby="heading-about" className="mt-10 text-left">
+        {/* 6. RATINGS & REVIEWS SECTION (Anikura match) */}
+        <RatingsReviews
+          animeId={activeSeasonMedia.effectiveAnimeId}
+          animeTitle={displayTitle}
+          username={
+            isAuthenticated
+              ? currentUser?.name || userProfile.name || currentUser?.email?.split('@')[0]
+              : undefined
+          }
+          isAuthenticated={isAuthenticated}
+          onNotify={showToast}
+        />
+
+        {/* 7. ABOUT SECTION (Apple TV Synopsis + Common Sense + Tomatometer Cards) */}
+        <section aria-labelledby="heading-about" className="mt-8 text-left">
           <h2
             id="heading-about"
             className="mb-3.5 text-xl font-bold tracking-tight text-white sm:text-2xl"
@@ -1306,7 +1262,7 @@ export function DetailPage() {
             About
           </h2>
 
-          <div className="scrollbar-hide -mx-5 flex gap-3 overflow-x-auto px-5 pb-2 sm:-mx-8 sm:px-8">
+          <div className="scrollbar-hide -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
             {/* Box 1: Synopsis Card */}
             <button
               type="button"
