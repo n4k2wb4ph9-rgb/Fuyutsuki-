@@ -170,6 +170,13 @@ function normalizeText(value?: string | null): string {
     .trim();
 }
 
+function stripSeasonSuffix(title: string): string {
+  return title.replace(
+    /\s*(?:[:：–—-]\s*)?(?:season\s*(?:\d+|one|two|three|four|five|six|seven|eight|nine|final)|(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|final)\s+season|part\s*\d+|cour\s*\d+)\s*$/i,
+    '',
+  ).trim();
+}
+
 function mediaTypeFromFormat(format?: string): TmdbMediaType | undefined {
   const upper = format?.trim().toUpperCase();
   if (upper === 'MOVIE' || upper === 'FILM') return 'movie';
@@ -543,28 +550,37 @@ export async function resolveTmdbTarget(
   }
 
   if (!tmdbId && resolvedTitle) {
+    const baseTitle = stripSeasonSuffix(resolvedTitle);
+    const searchTitles = [
+      ...(baseTitle && normalizeText(baseTitle) !== normalizeText(resolvedTitle) ? [baseTitle] : []),
+      resolvedTitle,
+      input.nativeTitle?.trim(),
+    ].filter((title, index, all): title is string => Boolean(title?.trim()) &&
+      all.findIndex((candidate) => normalizeText(candidate) === normalizeText(title)) === index);
     const types: TmdbMediaType[] = mediaType === 'movie'
       ? ['movie', 'tv']
       : mediaType === 'tv'
         ? ['tv', 'movie']
         : ['tv', 'movie'];
-    for (const candidateType of types) {
-      const searchRes = await tmdbFetchJson(
-        `/search/${candidateType}`,
-        { query: resolvedTitle, language: 'en-US', page: '1', include_adult: 'false' },
-        signal,
-      );
-      if (searchRes.status < 200 || searchRes.status >= 300) continue;
-      const rows = Array.isArray(asRecord(searchRes.json)?.results)
-        ? (asRecord(searchRes.json)!.results as unknown[])
-        : [];
-      const first = asRecord(rows[0]);
-      const id = positiveInt(first?.id);
-      if (id) {
-        tmdbId = id;
-        mediaType = candidateType;
-        resolvedTitle = String(first?.title || first?.name || resolvedTitle);
-        break;
+    search: for (const searchTitle of searchTitles) {
+      for (const candidateType of types) {
+        const searchRes = await tmdbFetchJson(
+          `/search/${candidateType}`,
+          { query: searchTitle, language: 'en-US', page: '1', include_adult: 'false' },
+          signal,
+        );
+        if (searchRes.status < 200 || searchRes.status >= 300) continue;
+        const rows = Array.isArray(asRecord(searchRes.json)?.results)
+          ? (asRecord(searchRes.json)!.results as unknown[])
+          : [];
+        const first = asRecord(rows[0]);
+        const id = positiveInt(first?.id);
+        if (id) {
+          tmdbId = id;
+          mediaType = candidateType;
+          resolvedTitle = String(first?.title || first?.name || resolvedTitle);
+          break search;
+        }
       }
     }
   }

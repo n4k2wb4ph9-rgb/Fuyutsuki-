@@ -575,7 +575,9 @@ export function resolveActiveSeasonMedia(params: {
   const hasUniqueSeasonLogo = Boolean(
     targetLogoCandidate && (!isBaseSeries ? targetLogoCandidate !== parentLogo : true)
   );
-  const fallbackLogo = isBaseSeries ? parentLogo : (hasUniqueSeasonLogo ? targetLogoCandidate : '');
+  // Prefer season-specific title art, but retain the original series logo as a
+  // deliberate fallback when a season has no distinct logo of its own.
+  const fallbackLogo = hasUniqueSeasonLogo ? targetLogoCandidate : parentLogo;
 
   const resolved = resolveDetailHeroMedia({
     aioMeta: targetAioMeta,
@@ -594,13 +596,13 @@ export function resolveActiveSeasonMedia(params: {
 
   const finalLogoUrl = logoFailed
     ? ''
-    : isBaseSeries
-      ? (resolved.logoUrl || parentLogo)
-      : hasUniqueSeasonLogo && targetLogoCandidate !== parentLogo
-        ? targetLogoCandidate
-        : '';
+    : hasUniqueSeasonLogo && targetLogoCandidate !== parentLogo
+      ? targetLogoCandidate
+      : parentLogo;
 
-  const usingParentLogoFallback = false;
+  const usingParentLogoFallback = Boolean(
+    !isBaseSeries && parentLogo && finalLogoUrl === parentLogo && !hasUniqueSeasonLogo
+  );
 
   const heroImageUrl =
     resolved.heroImageUrl || (isBaseSeries && !backgroundFailed ? parentBackdrop : undefined);

@@ -287,6 +287,52 @@ test('A Silent Voice resolves the Japanese movie entry and selects its language-
   ]);
 });
 
+test('MHA season titles resolve through the parent-series TMDB search title', async () => {
+  configureToken();
+  const searchQueries: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.pathname.startsWith('/3/search/')) {
+      const query = url.searchParams.get('query') || '';
+      searchQueries.push(query);
+      if (url.pathname === '/3/search/tv' && query === 'My Hero Academia') {
+        return new Response(JSON.stringify({ results: [
+          { id: 13916, name: 'My Hero Academia', original_name: 'Boku no Hero Academia', original_language: 'ja', first_air_date: '2016-04-03' },
+        ] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    }
+    if (url.pathname === '/3/tv/13916') {
+      return new Response(JSON.stringify({ seasons: [
+        { season_number: 5, name: 'Season 5' },
+      ] }), { status: 200 });
+    }
+    if (url.pathname === '/3/tv/13916/season/5') {
+      return new Response(JSON.stringify({
+        name: 'Season 5',
+        poster_path: '/mha-season-5.jpg',
+        images: { posters: [{ file_path: '/mha-season-5.jpg', iso_639_1: null, width: 2000, height: 3000 }] },
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({}), { status: 404 });
+  }) as typeof fetch;
+
+  const result = await resolveTmdbHero({
+    title: 'My Hero Academia Season 5',
+    year: 2021,
+    format: 'TV',
+    mediaType: 'tv',
+    seasonNumber: 5,
+  });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.tmdbId, 13916);
+    assert.equal(result.resolvedSeasonNumber, 5);
+    assert.equal(result.posterPath, '/mha-season-5.jpg');
+  }
+  assert.ok(searchQueries.includes('My Hero Academia'));
+});
+
 test('subtitle-stripped title is the final TMDB search fallback', async () => {
   configureToken();
   const queries: Array<[string, string | null]> = [];
