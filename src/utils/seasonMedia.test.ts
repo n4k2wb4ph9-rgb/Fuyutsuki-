@@ -121,7 +121,7 @@ test('standalone movies are represented as one feature film, never a season sele
   assert.equal(seasons[0].format, 'MOVIE');
 });
 
-test('resolveActiveSeasonMedia refuses to reuse the parent logo for a sequel without its own logo', () => {
+test('resolveActiveSeasonMedia falls back to the original logo when a sequel has no season-specific logo', () => {
   const clannad = makeAnime({
     id: '2167',
     title: 'Clannad',
@@ -180,12 +180,13 @@ test('resolveActiveSeasonMedia refuses to reuse the parent logo for a sequel wit
 
   assert.equal(s2Active.effectiveAnimeId, '4181');
   assert.equal(s2Active.title, 'Clannad: After Story');
-  assert.equal(s2Active.logoUrl, '');
+  assert.equal(s2Active.logoUrl, 'https://aio.example/clannad-logo.png');
+  assert.equal(s2Active.usingParentLogoFallback, true);
   assert.equal(s2Active.heroImageUrl, 'https://aio.example/after-story-bg.jpg');
   assert.equal(s2Active.posterUrl, 'https://aio.example/after-story-poster.jpg');
 });
 
-test('same-series Season 2 does not reuse the Season 1 logo, poster, or banner when season art is absent', () => {
+test('same-series Season 2 reuses only the original title logo when season art is absent', () => {
   const base = makeAnime({
     id: 'same-series',
     title: 'Series',
@@ -214,7 +215,8 @@ test('same-series Season 2 does not reuse the Season 1 logo, poster, or banner w
     },
     sequelChain: [base],
   });
-  assert.equal(s2.logoUrl, '');
+  assert.equal(s2.logoUrl, 'https://aio.example/s1-logo.png');
+  assert.equal(s2.usingParentLogoFallback, true);
   assert.equal(s2.heroImageUrl, undefined);
   assert.equal(s2.posterUrl, undefined);
   assert.equal(s2.title, 'Series Season 2');
@@ -334,7 +336,8 @@ test('mergeDetailSeasons and resolveActiveSeasonMedia ignore duplicate parent AI
   assert.equal(s2Active.title, 'Clannad: After Story');
   assert.ok(s2Active.heroImageUrl === undefined || typeof s2Active.heroImageUrl === 'string');
   assert.equal(s2Active.posterUrl, 'https://anilist.example/after-story-poster.jpg');
-  assert.equal(s2Active.logoUrl, '');
+  assert.equal(s2Active.logoUrl, 'https://metahub.example/tt1118804-logo.png');
+  assert.equal(s2Active.usingParentLogoFallback, true);
   assert.equal(s2Active.averageScore, 89);
   assert.equal(s2Active.cast[0].name, 'Nagisa Furukawa');
   assert.equal(s2Active.releaseYear, '2008');
@@ -348,7 +351,7 @@ test('isNumberedSeasonTitle distinguishes numbered sequels from named sequels', 
   assert.equal(isNumberedSeasonTitle('Clannad: After Story'), false);
 });
 
-test('Black Clover Season 2 uses its own artwork and never reuses the parent logo', () => {
+test('Black Clover Season 2 uses its own artwork and falls back to original title art when needed', () => {
   const blackCloverS1 = makeAnime({
     id: '97940',
     title: 'Black Clover',
@@ -412,7 +415,8 @@ test('Black Clover Season 2 uses its own artwork and never reuses the parent log
   assert.equal(s2Active.effectiveAnimeId, '195604');
   assert.equal(s2Active.heroImageUrl, 'https://anilist.example/bc2-spade-banner.jpg');
   assert.equal(s2Active.posterUrl, 'https://anilist.example/bc2-poster.jpg');
-  assert.equal(s2Active.logoUrl, '');
+  assert.equal(s2Active.logoUrl, 'https://metahub.example/tt7441658-logo.png');
+  assert.equal(s2Active.usingParentLogoFallback, true);
   assert.equal(s2Active.description, 'As tyranny engulfs the Clover Kingdom, the battle shifts to the Spade Kingdom.');
   assert.equal(s2Active.averageScore, 88);
   assert.equal(s2Active.releaseYear, '2026');
@@ -459,11 +463,12 @@ test('resolveActiveSeasonMedia does not borrow parent backdrop or poster when se
 
   assert.equal(s2Active.heroImageUrl, undefined);
   assert.equal(s2Active.posterUrl, undefined);
-  assert.equal(s2Active.logoUrl, '');
+  assert.equal(s2Active.logoUrl, 'https://aio.example/parent-logo.png');
+  assert.equal(s2Active.usingParentLogoFallback, true);
 });
 
 
-test('season mapping keeps Season 6 and Specials identities and never falls back to Season 1 artwork', () => {
+test('season mapping keeps identities, uses season logos when present, and falls back only title art', () => {
   const base = makeAnime({
     id: 'MHA1', title: 'My Hero Academia',
     posterUrl: 'https://art.example/s1-poster.jpg',
@@ -495,7 +500,8 @@ test('season mapping keeps Season 6 and Specials identities and never falls back
   });
   assert.equal(specialMedia.heroImageUrl, undefined);
   assert.equal(specialMedia.posterUrl, undefined);
-  assert.equal(specialMedia.logoUrl, '');
+  assert.equal(specialMedia.logoUrl, 'https://art.example/s1-logo.png');
+  assert.equal(specialMedia.usingParentLogoFallback, true);
 });
 
 test('switching through Seasons 1–8 and Specials keeps artwork season-scoped and restores Season 1', () => {
