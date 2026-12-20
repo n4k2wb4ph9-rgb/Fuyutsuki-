@@ -82,7 +82,8 @@ function CrossfadeHeroArt({
           src={imageUrl}
           alt={alt}
           referrerPolicy="no-referrer"
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0"
+          style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }}
           onError={() => {
             setFailedUrl(imageUrl);
             onError();
@@ -106,7 +107,6 @@ interface DetailHeroSectionProps {
   resolvedAverageScore?: number;
   resolvedWriterCredit?: string;
   heroImageUrl?: string;
-  posterUrl?: string;
   logoUrl?: string;
   usingParentLogoFallback?: boolean;
   aioMetaResolved: boolean;
@@ -134,7 +134,6 @@ export function DetailHeroSection({
   resolvedAverageScore,
   resolvedWriterCredit,
   heroImageUrl,
-  posterUrl,
   logoUrl,
   usingParentLogoFallback = false,
   aioMetaResolved,
@@ -168,17 +167,7 @@ export function DetailHeroSection({
   const shouldReduceMotion = useReducedMotion();
   const { scrollY } = useScroll();
   const bgParallaxY = useTransform(scrollY, [0, 700], [0, shouldReduceMotion ? 0 : 240]);
-  const bgParallaxScale = useTransform(
-    scrollY,
-    [0, 700],
-    [1, shouldReduceMotion ? 1 : 1.09]
-  );
-  const bgParallaxOpacity = useTransform(
-    scrollY,
-    [0, 620],
-    [1, shouldReduceMotion ? 1 : 0.42]
-  );
-
+  const bgParallaxScale = useTransform(scrollY, [0, 700], [1, shouldReduceMotion ? 1 : 1.09]);
   useEffect(() => {
     setSynopsisExpanded(false);
     setWatchlistOpen(false);
@@ -246,12 +235,10 @@ export function DetailHeroSection({
     duration: shouldReduceMotion ? 0.01 : 0.45,
     ease: [0.22, 1, 0.36, 1] as const,
   };
-  const mobileArtUrl = heroImageUrl;
-  const desktopArtUrl = heroImageUrl;
   const titleArtKey = `s${currentSeasonNumber}:${logoUrl || ''}:${mainTitle}:${titleNameParts.subtitle || ''}`;
 
   return (
-    <section aria-label={resolvedTitle} className="relative w-full overflow-hidden bg-transparent">
+    <section aria-label={resolvedTitle} className="relative w-full overflow-hidden bg-black">
       {/* Top Floating Liquid Glass Navigation (< Back & Share) */}
       <div
         className={`pointer-events-none fixed inset-x-0 top-0 z-30 mx-auto flex max-w-7xl items-center justify-between px-4 pt-4 transition-all duration-300 ease-out sm:px-8 sm:pt-5 ${
@@ -289,10 +276,10 @@ export function DetailHeroSection({
         </motion.button>
       </div>
 
-      {/* Full-Bleed Edge-to-Edge Artwork Backdrop with Scroll Parallax Depth */}
+      {/* Full-bleed TMDB language-neutral poster; the black parent is the failure state. */}
       <div
         aria-hidden="true"
-        className="apple-tv-hero-photo-fade pointer-events-none absolute inset-0 overflow-hidden"
+        className="pointer-events-none absolute inset-0 h-full w-full overflow-hidden bg-black"
       >
         <motion.div
           data-testid="detail-hero-parallax"
@@ -300,40 +287,24 @@ export function DetailHeroSection({
           style={{
             y: bgParallaxY,
             scale: bgParallaxScale,
-            opacity: bgParallaxOpacity,
-            willChange: 'transform, opacity',
+            willChange: 'transform',
           }}
-          className="absolute inset-x-0 -top-6 bottom-0 origin-center"
+          className="absolute inset-0 h-full w-full"
         >
-          {/* Mobile portrait-first framing (1-to-1 with Apple TV iOS vertical key visual) */}
-          <div className="relative h-full w-full sm:hidden">
-            <CrossfadeHeroArt
-              key={`mobile-${anime.id}`}
-              imageUrl={mobileArtUrl}
-              alt={resolvedTitle}
-              onError={onBackgroundError}
-              className="h-full w-full object-cover object-top"
-            />
-          </div>
-
-          {/* Desktop & tablet widescreen cinematic framing */}
-          <div className="relative hidden h-full w-full sm:block">
-            <CrossfadeHeroArt
-              key={`desktop-${anime.id}`}
-              imageUrl={desktopArtUrl}
-              alt={resolvedTitle}
-              onError={onBackgroundError}
-              className="h-full w-full object-cover object-[50%_22%]"
-            />
-          </div>
+          <CrossfadeHeroArt
+            key={`poster-${anime.id}`}
+            imageUrl={heroImageUrl}
+            alt={resolvedTitle}
+            onError={onBackgroundError}
+            className="h-full w-full"
+          />
         </motion.div>
-
-        {/* Subtle Top Safe-Area Legibility Scrim */}
-        <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/40 via-black/10 to-transparent" />
-
-        {/* Clean In-Depth Progressive Optical Blur + Atmospheric Scrim */}
-        <div className="apple-tv-in-depth-blur absolute inset-x-0 bottom-0 h-[56%]" />
-        <div className="apple-tv-in-depth-scrim absolute inset-0" />
+        <div
+          className="absolute inset-0"
+          style={{
+            background: 'linear-gradient(to top, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.4) 40%, transparent 70%)',
+          }}
+        />
       </div>
 
       {/* Centered Apple TV Hero Content Stack */}
