@@ -107,7 +107,7 @@ test('resolveSeasonFallbackArtwork keeps backgrounds season-specific and falls b
   assert.equal(s1.logoUrl, 'https://tmdb.org/s1-logo.png');
 });
 
-test('resolveCardThumbnailUrl preserves AniList covers ahead of provider-imported posters', () => {
+test('resolveCardThumbnailUrl prefers TMDB posters, then AniList covers, over provider imports', () => {
   assert.equal(
     resolveCardThumbnailUrl({
       anilistPoster: 'https://s4.anilist.co/cover.jpg',
@@ -118,10 +118,11 @@ test('resolveCardThumbnailUrl preserves AniList covers ahead of provider-importe
   );
   assert.equal(
     resolveCardThumbnailUrl({
-      posterUrl: 'https://image.tmdb.org/t/p/original/incorrect-black-clover.jpg',
+      posterUrl: 'https://image.tmdb.org/t/p/original/black-clover-no-language.jpg',
+      anilistPoster: 'https://s4.anilist.co/black-clover-cover.jpg',
       anikuraPoster: 'https://www.anikura.club/black-clover-poster.jpg',
     }),
-    'https://www.anikura.club/black-clover-poster.jpg'
+    'https://image.tmdb.org/t/p/original/black-clover-no-language.jpg'
   );
   assert.equal(
     resolveCardThumbnailUrl({

@@ -142,15 +142,17 @@ export function resolveCardThumbnailUrl(source?: {
   if (preferredPoster) return preferredPoster;
 
   const isTmdbUrl = (value?: string) => Boolean(value && /image\.tmdb\.org\/t\/p\//i.test(value));
+  const tmdbPoster = [source.posterUrl, source.anikuraPoster, source.anilistPoster]
+    .map(clean)
+    .find(isTmdbUrl);
+  if (tmdbPoster) return tmdbPoster;
+
   const anilistPoster = clean(source.anilistPoster);
   if (anilistPoster) return anilistPoster;
 
-  const primaryPoster = clean(source.posterUrl);
-  if (primaryPoster && !isTmdbUrl(primaryPoster)) return primaryPoster;
-
-  // Provider-specific imports can replace posterUrl. Prefer the stable AniList cover
-  // above them, but use a valid Anikura poster before a TMDB fallback.
-  return clean(source.anikuraPoster) || primaryPoster;
+  // Provider imports may overwrite posterUrl; use them only after the preferred
+  // language-neutral TMDB result and AniList's stable cover are unavailable.
+  return clean(source.posterUrl) || clean(source.anikuraPoster);
 }
 
 export function resolveSeasonFallbackArtwork(params: {
