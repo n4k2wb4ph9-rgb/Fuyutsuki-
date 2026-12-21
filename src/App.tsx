@@ -9,106 +9,103 @@ import {
 import { MotionConfig, AnimatePresence, motion } from 'framer-motion';
 import { AppStateProvider, useAppState } from './context/AppStateContext';
 import { AppSidebar } from './components/AppSidebar';
-import { AppleMusicTabBar } from './components/AppleMusicTabBar';
-import { ContinuePlayingMiniPlayer } from './components/ContinuePlayingMiniPlayer';
 import { ProfileSheet } from './components/ProfileSheet';
 import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProtectedRoute } from './components/ProtectedRoute';
-import { clearLazyReloadGuard, lazyWithRetry } from './utils/lazyRetry';
 
-const LiquidGlassVideoPlayer = lazyWithRetry(() =>
+const LiquidGlassVideoPlayer = React.lazy(() =>
   import('./components/LiquidGlassVideoPlayer').then((module) => ({
     default: module.LiquidGlassVideoPlayer,
   }))
 );
-const HomePage = lazyWithRetry(() =>
+const HomePage = React.lazy(() =>
   import('./pages/HomePage').then((page) => ({ default: page.HomePage }))
 );
-const DetailPage = lazyWithRetry(() =>
+const DetailPage = React.lazy(() =>
   import('./pages/DetailPage').then((page) => ({ default: page.DetailPage }))
 );
-const DiscoverPage = lazyWithRetry(() =>
+const DiscoverPage = React.lazy(() =>
   import('./pages/DiscoverPage').then((page) => ({ default: page.DiscoverPage }))
 );
-const BrowsePage = lazyWithRetry(() =>
+const BrowsePage = React.lazy(() =>
   import('./pages/BrowsePage').then((page) => ({ default: page.BrowsePage }))
 );
-const GenrePage = lazyWithRetry(() =>
+const GenrePage = React.lazy(() =>
   import('./pages/GenrePage').then((page) => ({ default: page.GenrePage }))
 );
-const SchedulePage = lazyWithRetry(() =>
+const SchedulePage = React.lazy(() =>
   import('./pages/SchedulePage').then((page) => ({ default: page.SchedulePage }))
 );
-const MyLibraryPage = lazyWithRetry(() =>
+const MyLibraryPage = React.lazy(() =>
   import('./pages/MyLibraryPage').then((page) => ({ default: page.MyLibraryPage }))
 );
-const LibraryListsPage = lazyWithRetry(() =>
+const LibraryListsPage = React.lazy(() =>
   import('./pages/LibraryListsPage').then((page) => ({ default: page.LibraryListsPage }))
 );
-const LibraryStudiosPage = lazyWithRetry(() =>
+const LibraryStudiosPage = React.lazy(() =>
   import('./pages/LibraryStudiosPage').then((page) => ({ default: page.LibraryStudiosPage }))
 );
-const LibrarySeriesPage = lazyWithRetry(() =>
+const LibrarySeriesPage = React.lazy(() =>
   import('./pages/LibrarySeriesPage').then((page) => ({ default: page.LibrarySeriesPage }))
 );
-const LibraryEpisodesPage = lazyWithRetry(() =>
+const LibraryEpisodesPage = React.lazy(() =>
   import('./pages/LibraryEpisodesPage').then((page) => ({ default: page.LibraryEpisodesPage }))
 );
-const LibraryDownloadedPage = lazyWithRetry(() =>
+const LibraryDownloadedPage = React.lazy(() =>
   import('./pages/LibraryDownloadedPage').then((page) => ({ default: page.LibraryDownloadedPage }))
 );
-const WatchPage = lazyWithRetry(() =>
+const WatchPage = React.lazy(() =>
   import('./pages/WatchPage').then((page) => ({ default: page.WatchPage }))
 );
-const RandomPage = lazyWithRetry(() =>
+const RandomPage = React.lazy(() =>
   import('./pages/RandomPage').then((page) => ({ default: page.RandomPage }))
 );
-const AppleTvPage = lazyWithRetry(() =>
+const AppleTvPage = React.lazy(() =>
   import('./pages/AppleTvPage').then((page) => ({ default: page.AppleTvPage }))
 );
-const MoviesPage = lazyWithRetry(() =>
+const MoviesPage = React.lazy(() =>
   import('./pages/MoviesPage').then((page) => ({ default: page.MoviesPage }))
 );
-const CategoryListPage = lazyWithRetry(() =>
+const CategoryListPage = React.lazy(() =>
   import('./pages/CategoryListPage').then((page) => ({ default: page.CategoryListPage }))
 );
-const SearchPage = lazyWithRetry(() =>
+const SearchPage = React.lazy(() =>
   import('./pages/SearchPage').then((page) => ({ default: page.SearchPage }))
 );
-const CastCrewPage = lazyWithRetry(() =>
+const CastCrewPage = React.lazy(() =>
   import('./pages/CastCrewPage').then((page) => ({ default: page.CastCrewPage }))
 );
-const PersonProfilePage = lazyWithRetry(() =>
+const PersonProfilePage = React.lazy(() =>
   import('./pages/PersonProfilePage').then((page) => ({ default: page.PersonProfilePage }))
 );
-const PersonCategoryPage = lazyWithRetry(() =>
+const PersonCategoryPage = React.lazy(() =>
   import('./pages/PersonCategoryPage').then((page) => ({ default: page.PersonCategoryPage }))
 );
-const Profile = lazyWithRetry(() =>
+const Profile = React.lazy(() =>
   import('./pages/Profile').then((page) => ({ default: page.Profile }))
 );
-const CommunityProfilePage = lazyWithRetry(() =>
+const CommunityProfilePage = React.lazy(() =>
   import('./pages/CommunityProfilePage').then((page) => ({ default: page.CommunityProfilePage }))
 );
-const ProfileStatsPage = lazyWithRetry(() =>
+const ProfileStatsPage = React.lazy(() =>
   import('./pages/ProfileStatsPage').then((page) => ({ default: page.ProfileStatsPage }))
 );
-const ProfileBioPage = lazyWithRetry(() =>
+const ProfileBioPage = React.lazy(() =>
   import('./pages/ProfileBioPage').then((page) => ({ default: page.ProfileBioPage }))
 );
-const TopAnimePage = lazyWithRetry(() =>
+const TopAnimePage = React.lazy(() =>
   import('./pages/TopAnimePage').then((page) => ({ default: page.TopAnimePage }))
 );
-const PlaylistDetailPage = lazyWithRetry(() =>
+const PlaylistDetailPage = React.lazy(() =>
   import('./pages/PlaylistDetailPage').then((page) => ({ default: page.PlaylistDetailPage }))
 );
-const ContinueWatchingPage = lazyWithRetry(() =>
+const ContinueWatchingPage = React.lazy(() =>
   import('./pages/ContinueWatchingPage').then((page) => ({ default: page.ContinueWatchingPage }))
 );
-const SettingsPage = lazyWithRetry(() =>
+const SettingsPage = React.lazy(() =>
   import('./pages/SettingsPage').then((page) => ({ default: page.SettingsPage }))
 );
 
@@ -503,8 +500,6 @@ function AppShell() {
           <LiquidGlassVideoPlayer />
         </React.Suspense>
       )}
-      <ContinuePlayingMiniPlayer />
-      <AppleMusicTabBar />
       <ProfileSheet />
       <AuthModal />
       <SettingsModal />
@@ -516,10 +511,6 @@ function AppShell() {
 }
 
 export default function App() {
-  React.useEffect(() => {
-    clearLazyReloadGuard();
-  }, []);
-
   return (
     <MotionConfig reducedMotion="user">
       <BrowserRouter>

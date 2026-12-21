@@ -1,56 +1,58 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAppState } from '../context/AppStateContext';
+import { HomeHeroSection } from '../components/HomeHeroSection';
+import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
 import { HomeSpotlightCarousel } from '../components/HomeSpotlightCarousel';
 import {
-  HomeContinueWatchingSection,
-  HomePosterGrid,
-  HomeTop10Grid,
-} from '../components/HomeGridSections';
-import {
-  buildHomeCarouselCollections,
-  HOME_HERO_FEED_REFRESH_INTERVAL_MS,
-} from '../utils/homeCarousels';
+  HomeContinueWatchingCarousel,
+  HomePosterCarousel,
+  HomeTop10Carousel,
+} from '../components/HomePosterCarousel';
+import { getNextHeroIndex } from '../utils/catalog';
+import { buildHomeCarouselCollections } from '../utils/homeCarousels';
 import {
   browseAniListAnime,
   fetchAnimeMovies,
   fetchSimulcasts,
 } from '../api/anilist';
+import type { AioMetaData } from '../api/aioMeta';
 import type { AnimeEntry } from '../types/anime';
-import { fetchAnikuraTop, fetchAnikuraTrending } from '../services/anikuraCatalog';
+import { ALL_ANIME_LIST } from '../types/anime';
+import {
+  normalizeMediaType,
+  useResolvedArtwork,
+  type ArtworkResolveRequest,
+} from '../services/artworkResolver';
+import {
+  fetchAnikuraTop,
+  fetchAnikuraTrending,
+  fetchMergedAnimeMetadata,
+  type AnikuraMetadata,
+} from '../services/anikuraCatalog';
 
 const HOME_GENRES = ['Comedy', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
 export function HomePage() {
+  const [currentHeroIndex, setCurrentHeroIndex] = useState(0);
   const [simulcasts, setSimulcasts] = useState<AnimeEntry[]>([]);
   const [moviesPool, setMoviesPool] = useState<AnimeEntry[]>([]);
   const [anikuraTrending, setAnikuraTrending] = useState<AnimeEntry[]>([]);
   const [anikuraTop, setAnikuraTop] = useState<AnimeEntry[]>([]);
-  const [homeFeedRefreshKey, setHomeFeedRefreshKey] = useState(0);
   const [genrePools, setGenrePools] = useState<Record<string, AnimeEntry[]>>({});
+  const [isHeroPaused, setIsHeroPaused] = useState(false);
+  const [aioHeroMeta, setAioHeroMeta] = useState<AioMetaData | null>(null);
+  const [anikuraHeroMeta, setAnikuraHeroMeta] = useState<AnikuraMetadata | null>(null);
+  const [aioHeroResolved, setAioHeroResolved] = useState(false);
+  const [aioHeroLogoFailed, setAioHeroLogoFailed] = useState(false);
 
   const {
     trendingAnime,
+    heroAnime,
+    isLoadingTrending,
     reloadTrending,
     registerEntries,
+    settings,
   } = useAppState();
-
-  const refreshHomeFeeds = useCallback(() => {
-    setHomeFeedRefreshKey((key) => key + 1);
-  }, []);
-
-  const refreshHomeCollections = useCallback(() => {
-    reloadTrending();
-    refreshHomeFeeds();
-  }, [reloadTrending, refreshHomeFeeds]);
-
-  // Periodically rebuild the Home grids from fresh AniList and Anikura data.
-  useEffect(() => {
-    const refreshId = window.setInterval(
-      refreshHomeCollections,
-      HOME_HERO_FEED_REFRESH_INTERVAL_MS
-    );
-    return () => window.clearInterval(refreshId);
-  }, [refreshHomeCollections]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,32 +76,32 @@ export function HomePage() {
 
       const allToRegister: AnimeEntry[] = [];
 
-      if (trendingResult.status === 'fulfilled') {
+      if (trendingResult.status === 'fulfilled' && trendingResult.value.length > 0) {
         setAnikuraTrending(trendingResult.value);
         allToRegister.push(...trendingResult.value);
       }
 
-      const topResults = [airingTopResult, popularTopResult];
-      const successfulTopResults = topResults.filter(
-        (result): result is PromiseFulfilledResult<AnimeEntry[]> => result.status === 'fulfilled'
-      );
-      if (successfulTopResults.length > 0) {
-        const seenTopIds = new Set<string>();
-        const nextTop = successfulTopResults.flatMap((result) => result.value).filter((entry) => {
-          if (seenTopIds.has(entry.id)) return false;
-          seenTopIds.add(entry.id);
-          return true;
-        });
-        setAnikuraTop(nextTop);
-        allToRegister.push(...nextTop);
+      const topCandidates = [
+        ...(popularTopResult.status === 'fulfilled' ? popularTopResult.value : []),
+        ...(airingTopResult.status === 'fulfilled' ? airingTopResult.value : []),
+      ];
+      const seenTopIds = new Set<string>();
+      const uniqueTop = topCandidates.filter((entry) => {
+        if (seenTopIds.has(entry.id)) return false;
+        seenTopIds.add(entry.id);
+        return true;
+      });
+      if (uniqueTop.length > 0) {
+        setAnikuraTop(uniqueTop);
+        allToRegister.push(...uniqueTop);
       }
 
-      if (simResult.status === 'fulfilled') {
+      if (simResult.status === 'fulfilled' && simResult.value.length > 0) {
         setSimulcasts(simResult.value);
         allToRegister.push(...simResult.value);
       }
 
-      if (moviesResult.status === 'fulfilled') {
+      if (moviesResult.status === 'fulfilled' && moviesResult.value.length > 0) {
         setMoviesPool(moviesResult.value);
         allToRegister.push(...moviesResult.value);
       }
@@ -107,21 +109,15 @@ export function HomePage() {
       const nextGenres: Record<string, AnimeEntry[]> = {};
       HOME_GENRES.forEach((genre, idx) => {
         const res = genreResults[idx];
-        if (res?.status === 'fulfilled') {
+        if (res?.status === 'fulfilled' && res.value.length > 0) {
           nextGenres[genre] = res.value;
           allToRegister.push(...res.value);
         }
       });
-      setGenrePools((previous) => {
-        const refreshedGenres = { ...previous };
-        HOME_GENRES.forEach((genre, idx) => {
-          const res = genreResults[idx];
-          if (res?.status === 'fulfilled') {
-            refreshedGenres[genre] = res.value;
-          }
-        });
-        return refreshedGenres;
-      });
+
+      if (Object.keys(nextGenres).length > 0) {
+        setGenrePools(nextGenres);
+      }
 
       if (allToRegister.length > 0) {
         registerEntries(allToRegister);
@@ -129,11 +125,149 @@ export function HomePage() {
     }
 
     loadHomeFeeds().catch(() => {
-      // Retain the last successful Home feed pools when a refresh fails.
+      // Retain existing trending pool cleanly if offline
     });
 
     return () => controller.abort();
-  }, [homeFeedRefreshKey, registerEntries]);
+  }, [registerEntries]);
+
+  // Curated hero deck — banners first, then heroUrl fallbacks, then ALL_ANIME_LIST fallback
+  const heroItems = useMemo(() => {
+    const source =
+      anikuraTrending.length > 0
+        ? anikuraTrending
+        : heroAnime.length > 0
+          ? heroAnime
+          : trendingAnime.length > 0
+            ? trendingAnime
+            : ALL_ANIME_LIST;
+    const withBanner = source.filter(
+      (a) => typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0
+    );
+    const withHero = source.filter(
+      (a) =>
+        !(typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0) &&
+        typeof a.heroUrl === 'string' &&
+        a.heroUrl.trim().length > 0
+    );
+    const withPoster = source.filter(
+      (a) =>
+        !(typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0) &&
+        !(typeof a.heroUrl === 'string' && a.heroUrl.trim().length > 0) &&
+        typeof a.posterUrl === 'string' &&
+        a.posterUrl.trim().length > 0
+    );
+    const pool = [...withBanner, ...withHero, ...withPoster, ...source].slice(0, 12);
+    return pool.length > 0 ? pool.slice(0, Math.min(7, pool.length)) : ALL_ANIME_LIST.slice(0, 5);
+  }, [anikuraTrending, heroAnime, trendingAnime]);
+
+  const safeHeroIndex =
+    heroItems.length > 0 ? currentHeroIndex % heroItems.length : 0;
+  const activeAnime = heroItems[safeHeroIndex];
+
+  const handleHeroSwipe = (direction: 'next' | 'prev') => {
+    if (heroItems.length <= 1) return;
+    setCurrentHeroIndex((prev) =>
+      getNextHeroIndex(prev, heroItems.length, direction)
+    );
+  };
+
+  const homeArtworkRequest = useMemo<ArtworkResolveRequest | null>(() => {
+    if (!activeAnime?.id) return null;
+    const numericId = Number(activeAnime.id);
+    const selectedMediaType = normalizeMediaType(activeAnime.mediaFormat || activeAnime.rawFormat);
+    return {
+      selectedAnimeId: activeAnime.id,
+      selectedSeasonNumber: 1,
+      selectedMediaType,
+      tmdbId: activeAnime.tmdbId,
+      kitsuId: activeAnime.kitsuId,
+      malId: activeAnime.malId,
+      anilistId:
+        activeAnime.anilistId ||
+        (Number.isSafeInteger(numericId) && numericId > 0 ? numericId : undefined),
+      anikuraId: activeAnime.anikuraId,
+      format: activeAnime.mediaFormat || activeAnime.rawFormat,
+      title: activeAnime.title,
+      nativeTitle: activeAnime.nativeTitle,
+      year: activeAnime.releaseYear,
+    };
+  }, [
+    activeAnime?.id,
+    activeAnime?.tmdbId,
+    activeAnime?.kitsuId,
+    activeAnime?.malId,
+    activeAnime?.anilistId,
+    activeAnime?.anikuraId,
+    activeAnime?.mediaFormat,
+    activeAnime?.rawFormat,
+    activeAnime?.title,
+    activeAnime?.nativeTitle,
+    activeAnime?.releaseYear,
+  ]);
+  const resolvedHomeArtwork = useResolvedArtwork(homeArtworkRequest);
+
+  // Fetch clear transparent logo & backdrop for active hero item
+  useEffect(() => {
+    if (!activeAnime?.id) {
+      setAioHeroMeta(null);
+      setAnikuraHeroMeta(null);
+      setAioHeroResolved(true);
+      return;
+    }
+    const controller = new AbortController();
+    setAioHeroMeta(null);
+    setAnikuraHeroMeta(null);
+    setAioHeroResolved(false);
+    setAioHeroLogoFailed(false);
+
+    fetchMergedAnimeMetadata(activeAnime, { signal: controller.signal })
+      .then(({ anikura, aioMeta, anime: mergedAnime }) => {
+        if (controller.signal.aborted) return;
+        setAnikuraHeroMeta(anikura);
+        setAioHeroMeta(aioMeta);
+        registerEntries([mergedAnime]);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setAnikuraHeroMeta(null);
+          setAioHeroMeta(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setAioHeroResolved(true);
+      });
+
+    return () => controller.abort();
+  }, [activeAnime?.id, activeAnime?.title, activeAnime?.mediaFormat, activeAnime?.anilistId, activeAnime?.malId, activeAnime?.kitsuId, activeAnime?.tmdbId, registerEntries]);
+
+  // Auto-rotate hero slides every 7s; pause while user is interacting
+  useEffect(() => {
+    if (heroItems.length <= 1 || isHeroPaused) return;
+    const intervalId = window.setInterval(() => {
+      setCurrentHeroIndex((prev) => (prev + 1) % heroItems.length);
+    }, 7000);
+    return () => window.clearInterval(intervalId);
+  }, [heroItems.length, currentHeroIndex, isHeroPaused]);
+
+  const aioLogo =
+    !aioHeroLogoFailed && aioHeroMeta?.logo && aioHeroMeta.logo.trim()
+      ? aioHeroMeta.logo.trim()
+      : '';
+  const posterUrl =
+    activeAnime?.anikuraPoster || anikuraHeroMeta?.poster || activeAnime?.posterUrl || aioHeroMeta?.poster || '';
+  const effectiveHeroLogoUrl =
+    resolvedHomeArtwork.logoUrl ||
+    (aioLogo && aioLogo !== posterUrl ? aioLogo : '');
+
+  const effectiveHeroBackdropUrl =
+    resolvedHomeArtwork.heroUrl ||
+    anikuraHeroMeta?.banner ||
+    activeAnime?.anikuraBanner ||
+    aioHeroMeta?.background ||
+    activeAnime?.bannerImage ||
+    activeAnime?.heroUrl ||
+    activeAnime?.posterUrl;
 
   const homeTrending = anikuraTrending.length > 0 ? anikuraTrending : trendingAnime;
   const collections = useMemo(
@@ -148,26 +282,67 @@ export function HomePage() {
   );
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-black pb-28 text-white">
-      <main className="mx-auto min-w-0 max-w-7xl space-y-10 px-5 pt-9 sm:space-y-12 sm:px-8 sm:pt-12">
-        <header className="space-y-2">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Discover anime</h1>
-          <p className="max-w-2xl text-sm text-white/60 sm:text-base">
-            Browse series and films by what you want to watch.
-          </p>
-        </header>
+    <div className="relative isolate min-h-screen bg-black pb-16 text-white">
+      {/* One continuous artwork-derived surface behind both the hero and its shelves. */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-x-0 top-0 ${settings.fullPageAmbientColors ? 'bottom-0' : 'h-[1250px] sm:h-[1450px]'}`}
+        style={settings.fullPageAmbientColors ? undefined : {
+          maskImage: 'linear-gradient(to bottom, black 0%, black 55%, transparent 100%)',
+          WebkitMaskImage: 'linear-gradient(to bottom, black 0%, black 55%, transparent 100%)',
+        }}
+      >
+        <AmbientColorBackdrop
+          enabled={settings.dynamicAmbientColors}
+          imageUrl={activeAnime?.posterUrl || effectiveHeroBackdropUrl}
+          fullPage={settings.fullPageAmbientColors}
+          colorHex={activeAnime?.coverColor || activeAnime?.artTheme.accent}
+          intensity={settings.ambientColorIntensity}
+          className="sm:hidden"
+          testId="home-ambient-background"
+        />
+        <AmbientColorBackdrop
+          enabled={settings.dynamicAmbientColors}
+          imageUrl={effectiveHeroBackdropUrl}
+          fullPage={settings.fullPageAmbientColors}
+          colorHex={activeAnime?.coverColor || activeAnime?.artTheme.accent}
+          intensity={settings.ambientColorIntensity}
+          className="hidden sm:block"
+          testId="home-desktop-ambient-background"
+        />
+      </div>
+      <HomeHeroSection
+        heroItems={heroItems}
+        safeHeroIndex={safeHeroIndex}
+        activeAnime={activeAnime}
+        effectiveHeroBackdropUrl={effectiveHeroBackdropUrl}
+        effectiveHeroLogoUrl={effectiveHeroLogoUrl}
+        logoAspectRatio={resolvedHomeArtwork.logoAspectRatio}
+        aioHeroResolved={aioHeroResolved && !resolvedHomeArtwork.isLoading}
+        isLoadingTrending={isLoadingTrending}
+        onSelectIndex={setCurrentHeroIndex}
+        onSwipe={handleHeroSwipe}
+        onPauseChange={setIsHeroPaused}
+        onLogoError={() => {
+          if (resolvedHomeArtwork.logoUrl) resolvedHomeArtwork.reportLogoError();
+          else setAioHeroLogoFailed(true);
+        }}
+        onRetryCatalog={reloadTrending}
+      />
 
-        <HomeContinueWatchingSection />
+      <main className="relative z-10 mx-auto mt-6 max-w-7xl space-y-9 sm:mt-8 sm:space-y-11">
+        <HomeContinueWatchingCarousel />
 
-        <HomeTop10Grid items={anikuraTop.length > 0 ? anikuraTop.slice(0, 10) : collections.top10} />
+        <HomeTop10Carousel items={anikuraTop.length > 0 ? anikuraTop.slice(0, 10) : collections.top10} />
 
-        <HomePosterGrid
+        <HomePosterCarousel
           id="heading-tv-shows"
           title="TV Shows"
           to="/tv"
           items={collections.tvShows}
         />
 
+        {/* Editorial Spotlight Carousel (Apple TV "Criminal Comedies" layout for Anime) */}
         <HomeSpotlightCarousel
           id="heading-anime-comedies"
           title="Anime Comedies"
@@ -176,41 +351,42 @@ export function HomePage() {
           items={collections.comedySpotlights}
         />
 
-        <HomePosterGrid
+        <HomePosterCarousel
           id="heading-movies"
           title="Movies"
           to="/movies"
           items={collections.movies}
         />
 
-        <HomePosterGrid
+        <HomePosterCarousel
           id="heading-anime"
           title="Anime"
           to="/genre/free"
           items={collections.animeAll}
         />
 
-        <HomePosterGrid
+        <HomePosterCarousel
           id="heading-fantasy"
           title="Fantasy"
           to="/genre/fantasy"
           items={collections.fantasy}
         />
 
-        <HomePosterGrid
+        <HomePosterCarousel
           id="heading-action"
           title="Action"
           to="/genre/action"
           items={collections.action}
         />
 
-        <HomePosterGrid
+        <HomePosterCarousel
           id="heading-comedy"
           title="Comedy"
           to="/genre/comedy"
           items={collections.comedy}
         />
 
+        {/* Second Editorial Spotlight Carousel for Action & Dark Fantasy */}
         <HomeSpotlightCarousel
           id="heading-action-spotlights"
           title="Action Spotlights"
@@ -219,14 +395,14 @@ export function HomePage() {
           items={collections.action.slice(0, 8)}
         />
 
-        <HomePosterGrid
+        <HomePosterCarousel
           id="heading-drama"
           title="Drama"
           to="/genre/drama"
           items={collections.drama}
         />
 
-        <HomePosterGrid
+        <HomePosterCarousel
           id="heading-sci-fi"
           title="Sci-Fi"
           to="/genre/sci-fi"

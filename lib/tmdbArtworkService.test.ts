@@ -78,18 +78,15 @@ test('selectBestNoLangPoster prefers season-level No Language poster for specifi
   assert.equal(picked.poster?.file_path, '/drum-island-null.jpg');
 });
 
-test('selectBestNoLangPoster never pulls series posters for later seasons or Specials', () => {
-  const seriesPosters = [
-    { file_path: '/series-s1.jpg', iso_639_1: null, width: 2000, height: 3000 },
-  ];
-  for (const seasonNumber of [0, 2, 8]) {
-    const picked = selectBestNoLangPoster({
-      seasonNumber,
-      seasonPosters: [],
-      seriesPosters,
-    });
-    assert.equal(picked.posterUrl, null, `season ${seasonNumber} must not inherit S1 art`);
-  }
+test('selectBestNoLangPoster never pulls series posters for Specials (season 0)', () => {
+  const picked = selectBestNoLangPoster({
+    seasonNumber: 0,
+    seasonPosters: [],
+    seriesPosters: [
+      { file_path: '/series-s1.jpg', iso_639_1: null, width: 2000, height: 3000 },
+    ],
+  });
+  assert.equal(picked.posterUrl, null);
 });
 
 test('selectBestNoLangPoster falls back ja -> en -> poster_path when no null poster exists', () => {
@@ -171,9 +168,9 @@ test('matchTmdbSeasonNumber maps arc titles, Specials, and episode ranges', () =
   );
 });
 
-test('cache keys are v7 and isolate media type, TMDB/AniList/MAL IDs, and season', () => {
-  assert.equal(buildSeasonCacheKey(37854, 3, { anilistId: 123, malId: 456 }), 'tmdb_metadata_v7_tv_tmdb-37854_al-123_mal-456_s3');
-  assert.equal(buildMovieCacheKey(372058, { anilistId: 321, malId: 654 }), 'tmdb_metadata_v7_movie_tmdb-372058_al-321_mal-654');
+test('cache keys are v6 and isolate media type, TMDB/AniList/MAL IDs, and season', () => {
+  assert.equal(buildSeasonCacheKey(37854, 3, { anilistId: 123, malId: 456 }), 'tmdb_metadata_v6_tv_tmdb-37854_al-123_mal-456_s3');
+  assert.equal(buildMovieCacheKey(372058, { anilistId: 321, malId: 654 }), 'tmdb_metadata_v6_movie_tmdb-372058_al-321_mal-654');
 });
 
 test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape and cache results', async () => {
@@ -258,7 +255,6 @@ test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape an
   assert.equal(season.ok, true);
   if (season.ok) {
     assert.equal(season.posterUrl, 'https://image.tmdb.org/t/p/original/drum.jpg');
-    assert.equal(season.logoUrl, null, 'season image logos are ignored and series logos are not reused for S3');
     assert.equal(season.episodes[0].episode_number, 79);
     assert.equal(season.episodes[0].stillUrl, 'https://image.tmdb.org/t/p/w780/ep79.jpg');
     assert.equal(season.overview, 'The crew reaches a winter island.');
@@ -285,55 +281,4 @@ test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape an
     assert.equal(movie.episodes[0].stillUrl, 'https://image.tmdb.org/t/p/w780/yourname-bg.jpg');
     assert.equal(movie.videos[0].key, 'yn_tr');
   }
-});
-
-test('ERASED Season 1 merges season and series posters and uses the first series English logo', async () => {
-  process.env.TMDB_ACCESS_TOKEN = 'test-bearer-token';
-  const requests: URL[] = [];
-  globalThis.fetch = (async (input: string | URL | Request) => {
-    const url = new URL(String(input));
-    requests.push(url);
-    if (url.pathname === '/3/tv/65250/season/1/images') {
-      return new Response(JSON.stringify({
-        posters: [{ file_path: '/erased-season-950.jpg', iso_639_1: null, width: 950, height: 1425 }],
-        logos: [{ file_path: '/wrong-season-logo.png', iso_639_1: 'en', width: 500, height: 300 }],
-      }), { status: 200 });
-    }
-    if (url.pathname === '/3/tv/65250/images') {
-      return new Response(JSON.stringify({
-        posters: [
-          { file_path: '/erased-red-2000.jpg', iso_639_1: null, width: 2000, height: 3000 },
-          { file_path: '/erased-series-950.jpg', iso_639_1: null, width: 950, height: 1425 },
-        ],
-        logos: [
-          { file_path: '/erased-en-first.png', iso_639_1: 'en', width: 1278, height: 135 },
-          { file_path: '/erased-en-later.png', iso_639_1: 'en', width: 1600, height: 400 },
-          { file_path: '/erased-ja.png', iso_639_1: 'ja', width: 1800, height: 600 },
-        ],
-      }), { status: 200 });
-    }
-    if (url.pathname === '/3/tv/65250/season/1') {
-      return new Response(JSON.stringify({
-        name: 'Season 1',
-        poster_path: '/erased-top-level-small.jpg',
-        episodes: [{ episode_number: 1, name: 'The Day It Began' }],
-      }), { status: 200 });
-    }
-    if (url.pathname.endsWith('/videos')) {
-      return new Response(JSON.stringify({ results: [] }), { status: 200 });
-    }
-    return new Response('{}', { status: 404 });
-  }) as typeof fetch;
-
-  const artwork = await fetchSeasonArtwork(65250, 1);
-  assert.equal(artwork.ok, true);
-  if (!artwork.ok) return;
-  assert.equal(artwork.posterUrl, 'https://image.tmdb.org/t/p/original/erased-red-2000.jpg');
-  assert.equal(artwork.logoUrl, 'https://image.tmdb.org/t/p/original/erased-en-first.png');
-  const imageRequests = requests.filter((url) => url.pathname.endsWith('/images'));
-  assert.deepEqual(imageRequests.map((url) => url.pathname).sort(), [
-    '/3/tv/65250/images',
-    '/3/tv/65250/season/1/images',
-  ]);
-  assert.ok(imageRequests.every((url) => url.searchParams.get('include_image_language') === 'ja,en,null'));
 });

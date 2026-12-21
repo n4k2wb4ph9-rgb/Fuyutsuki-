@@ -27,7 +27,6 @@ import {
   type TmdbArtworkSuccess,
 } from '../api/tmdbArtwork';
 import { fetchMalAnimeTrailers } from '../api/animeTrailers';
-import { fetchMalAnimeScore } from '../api/malRatings';
 import { mergeUniqueTrailers } from '../utils/trailers';
 import { useAppState } from '../context/AppStateContext';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
@@ -69,20 +68,6 @@ import {
   type AboutSheetKind,
 } from '../components/AboutSheetModal';
 
-const HUNTER_X_HUNTER_TMDB_ID = 46298;
-const HUNTER_X_HUNTER_NEUTRAL_POSTER_URL =
-  'https://image.tmdb.org/t/p/original/ueUhynUVf0JoKTB9qmay6hBaMU3.jpg';
-
-function isHunterXHunter(anime: AnimeEntry): boolean {
-  if (anime.tmdbId === HUNTER_X_HUNTER_TMDB_ID || anime.anilistId === 11061) return true;
-  return [anime.title, anime.englishTitle, anime.romajiTitle, anime.nativeTitle]
-    .filter((title): title is string => Boolean(title))
-    .some((title) => {
-      const normalized = title.toLowerCase().replace(/×/g, 'x').replace(/[^a-z0-9]/g, '');
-      return normalized === 'hunterxhunter' || normalized === 'hunterxhunter2011';
-    });
-}
-
 function logSeasonSwitch(
   season: SeasonData | undefined,
   anime: AnimeEntry,
@@ -103,8 +88,8 @@ function logSeasonSwitch(
       rt: externalRatings?.rottenTomatoes ?? null,
       popcorn: externalRatings?.popcornmeter ?? null,
     },
-    episodesCount: artwork?.episodeCount ?? season?.episodes?.length ?? 0,
-    trailersCount: artwork?.videos?.length ?? season?.trailers?.length ?? 0,
+    episodesCount: artwork?.episodeCount ?? season?.episodes.length ?? 0,
+    trailersCount: artwork?.videos.length ?? season?.trailers?.length ?? 0,
   });
 }
 
@@ -151,10 +136,6 @@ export function DetailPage() {
     key: string;
     trailers: NonNullable<AnimeEntry['trailers']>;
   }>({ key: '', trailers: [] });
-  const [malScoreState, setMalScoreState] = useState<{
-    key: string;
-    score: string | null;
-  }>({ key: '', score: null });
   const [failedTmdbPosterUrl, setFailedTmdbPosterUrl] = useState<string | null>(null);
   const [failedTmdbLogoUrl, setFailedTmdbLogoUrl] = useState<string | null>(null);
   const tmdbRequestIdRef = useRef(0);
@@ -585,26 +566,9 @@ export function DetailPage() {
   const episodeLengthLabel = rawDuration
     ? formatAppleInformationRuntime(rawDuration)
     : 'Unavailable';
-  const activeMalTrailersKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
-  const activeMalScore =
-    malScoreState.key === activeMalTrailersKey ? malScoreState.score : null;
-  const activeAnilistId =
-    activeSeasonAnime.anilistId ||
-    currentSeason?.anilistId ||
-    (Number.isSafeInteger(Number(activeSeasonAnime.id)) && Number(activeSeasonAnime.id) > 0
-      ? Number(activeSeasonAnime.id)
-      : undefined) ||
-    anime.anilistId;
-  const activeMalId =
-    currentSeason?.malId ||
-    activeSeasonAnime.malId ||
-    anime.malId;
   const activeExternalRatings = {
     ...(activeSeasonMedia.externalRatings || {}),
-    ...(activeMalScore && !activeSeasonMedia.externalRatings?.mal
-      ? { mal: activeMalScore }
-      : {}),
-    ...(activeTmdbArtwork?.voteAverage != null && activeTmdbArtwork.voteAverage > 0
+    ...(activeTmdbArtwork?.voteAverage != null
       ? { tmdb: `${activeTmdbArtwork.voteAverage.toFixed(1)}/10` }
       : {}),
   };
@@ -752,9 +716,10 @@ export function DetailPage() {
     activeSeasonMedia.totalEpisodes ?? finalDisplayedEpisodes.length;
   const showEpisodesSection = isSeasonSwitchingLoading || finalDisplayedEpisodes.length > 0;
 
+  const activeMalTrailersKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
   const activeMalTrailers =
     malTrailersState.key === activeMalTrailersKey ? malTrailersState.trailers : [];
-  const tmdbTrailers = activeTmdbArtwork?.videos
+  const tmdbTrailers = activeTmdbArtwork
     ? activeTmdbArtwork.videos.map((v) => ({
         id: `tmdb-${v.key}`,
         key: v.key,
@@ -817,7 +782,6 @@ export function DetailPage() {
     setSearchParams(nextParams, { replace: true });
     setSeasonMenuOpen(false);
     setAioLogoFailed(false);
-    setBackgroundFailed(false);
 
     const targetId = season.id || season.animeId || anime.id;
     seasonFetchAbortRef.current?.abort();
@@ -1082,28 +1046,10 @@ export function DetailPage() {
     return () => controller.abort();
   }, [activeMalTrailersKey, activeSeasonAnime.malId, anime.malId]);
 
-  useEffect(() => {
-    const malId = activeMalId;
-    if (!malId || activeSeasonMedia.externalRatings?.mal) {
-      setMalScoreState({ key: activeMalTrailersKey, score: null });
-      return;
-    }
-
-    const controller = new AbortController();
-    fetchMalAnimeScore(malId, { signal: controller.signal }).then((score) => {
-      if (controller.signal.aborted) return;
-      setMalScoreState({ key: activeMalTrailersKey, score });
-    });
-
-    return () => controller.abort();
-  }, [activeMalTrailersKey, activeMalId, activeSeasonMedia.externalRatings?.mal]);
-
-  const seasonFallbackBackdrop = !backgroundFailed
-    ? activeSeasonMedia.heroImageUrl || undefined
-    : undefined;
-  const seasonFallbackPoster = !backgroundFailed
-    ? activeSeasonMedia.posterUrl || undefined
-    : undefined;
+  const seasonFallbackHero =
+    !backgroundFailed
+      ? activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl || undefined
+      : undefined;
   const activeTmdbPosterUrl =
     activeTmdbArtwork?.posterUrl && activeTmdbArtwork.posterUrl !== failedTmdbPosterUrl
       ? activeTmdbArtwork.posterUrl
@@ -1112,46 +1058,15 @@ export function DetailPage() {
     activeTmdbArtwork?.logoUrl && activeTmdbArtwork.logoUrl !== failedTmdbLogoUrl
       ? activeTmdbArtwork.logoUrl
       : undefined;
-  const hunterXHunterPosterUrl =
-    isHunterXHunter(anime) || isHunterXHunter(activeSeasonAnime)
-      ? HUNTER_X_HUNTER_NEUTRAL_POSTER_URL
-      : undefined;
   const detailHeroUrl =
     (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? undefined
-      : hunterXHunterPosterUrl && hunterXHunterPosterUrl !== failedTmdbPosterUrl
-        ? hunterXHunterPosterUrl
-        : activeTmdbPosterUrl ||
-          resolvedDetailArtwork.heroUrl ||
-          seasonFallbackBackdrop ||
-          seasonFallbackPoster;
-  const originalTitleLogoCandidate = !aioLogoFailed
-    ? aioMeta?.logo || anime.logoUrl || undefined
-    : undefined;
-  const originalTitleLogoUrl =
-    originalTitleLogoCandidate &&
-    ![
-      aioMeta?.poster,
-      anime.posterUrl,
-      anime.anikuraPoster,
-      activeSeasonMedia.posterUrl,
-    ].includes(originalTitleLogoCandidate)
-      ? originalTitleLogoCandidate
-      : undefined;
-  const detailTitleLogoUrl: string | undefined =
-    ((resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
+      : activeTmdbPosterUrl || resolvedDetailArtwork.heroUrl || seasonFallbackHero;
+  const detailTitleLogoUrl =
+    (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? ''
-      : activeTmdbLogoUrl ||
-        resolvedDetailArtwork.logoUrl ||
-        activeSeasonMedia.logoUrl ||
-        originalTitleLogoUrl) || undefined;
-  const seasonLibraryId =
-    activeSeasonAnime.id !== anime.id
-      ? activeSeasonAnime.id
-      : activeSeasonNumber !== 1 && !isMovie
-        ? `${anime.id}:s${activeSeasonNumber}`
-        : anime.id;
-  const inLibrary = isInLibrary(seasonLibraryId);
+      : activeTmdbLogoUrl || resolvedDetailArtwork.logoUrl || activeSeasonMedia.logoUrl;
+  const inLibrary = isInLibrary(anime.id);
   const fullPageAmbient = settings.fullPageAmbientColors;
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
   const playerTargetSeasonNum =
@@ -1166,20 +1081,7 @@ export function DetailPage() {
         logoUrl={detailTitleLogoUrl}
         inList={inLibrary}
         onBack={handleBack}
-        onToggleList={() => {
-          if (seasonLibraryId !== anime.id && seasonLibraryId.includes(':s')) {
-            registerEntries([
-              {
-                ...anime,
-                id: seasonLibraryId,
-                title: displayTitle,
-                posterUrl: detailHeroUrl || activeSeasonMedia.posterUrl || anime.posterUrl,
-                heroUrl: detailHeroUrl || anime.heroUrl,
-              },
-            ]);
-          }
-          toggleLibrary(seasonLibraryId, displayTitle);
-        }}
+        onToggleList={() => toggleLibrary(anime.id, displayTitle)}
       />
 
       {/* 1. Apple TV iOS 26 In-Depth Atmospheric Hero */}
@@ -1196,8 +1098,6 @@ export function DetailPage() {
           resolvedStatus={activeSeasonMedia.status ?? ''}
           resolvedRating={activeSeasonMedia.rating ?? ''}
           resolvedAverageScore={activeSeasonMedia.averageScore}
-          resolvedMalId={activeMalId}
-          resolvedAnilistId={activeAnilistId}
           resolvedExternalRatings={activeExternalRatings}
           resolvedTmdbVoteAverage={activeTmdbArtwork?.voteAverage}
           resolvedWriterCredit={activeSeasonMedia.writer || activeSeasonMedia.director}
@@ -1209,15 +1109,10 @@ export function DetailPage() {
           isHeroLoading={(resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason}
           runtimeLabel={runtimeLabel}
           currentSeasonNumber={activeSeasonNumber}
-          isSpecialsSeason={Boolean(currentSeason?.isSpecials || activeSeasonNumber === 0)}
           firstEpisodeNumber={finalDisplayedEpisodes[0]?.number ?? 1}
-          seasonEpisodeNumbers={finalDisplayedEpisodes.map((ep) => ep.number)}
           hideTopNav={stickyHeaderVisible}
-          onReport={() => showToast(`Reported an issue with ${displayTitle}`)}
           onBackgroundError={() => {
-            if (detailHeroUrl === HUNTER_X_HUNTER_NEUTRAL_POSTER_URL) {
-              setFailedTmdbPosterUrl(HUNTER_X_HUNTER_NEUTRAL_POSTER_URL);
-            } else if (activeTmdbPosterUrl) {
+            if (activeTmdbPosterUrl) {
               setFailedTmdbPosterUrl(activeTmdbPosterUrl);
             } else if (resolvedDetailArtwork.heroUrl) {
               resolvedDetailArtwork.reportHeroError();

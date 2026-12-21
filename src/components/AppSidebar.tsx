@@ -135,7 +135,6 @@ export function AppSidebar() {
   );
 
   const isDetailRoute =
-    location.pathname === '/' ||
     location.pathname.startsWith('/anime/') ||
     location.pathname.startsWith('/title/') ||
     location.pathname.startsWith('/cast/') ||

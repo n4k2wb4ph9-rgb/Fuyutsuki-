@@ -69,7 +69,6 @@ export function AppleTvPage() {
     (!tmdbFeaturedLogoFailed && tmdbFeaturedLogo) || aioFeaturedLogoUrl;
   const featuredBackdropUrl =
     aioFeatured?.background ||
-    featured?.anikuraBanner ||
     featured?.bannerImage ||
     featured?.heroUrl ||
     featured?.posterUrl;
