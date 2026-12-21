@@ -25,18 +25,18 @@ afterEach(() => {
   clearArtworkResolverCache();
 });
 
-test('builds v5 cache keys with mediaType, tmdbId, seasonNumber, and artworkType', () => {
+test('builds v6 cache keys with mediaType, tmdbId, seasonNumber, and artworkType', () => {
   assert.equal(
     buildArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 6, artworkType: 'hero' }),
-    'v5_tv_65930_s6_hero'
+    'v6_tv_65930_s6_hero'
   );
   assert.equal(
     buildArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 0, artworkType: 'logo' }),
-    'v5_tv_65930_s0_logo'
+    'v6_tv_65930_s0_logo'
   );
   assert.equal(
     buildArtworkCacheKey({ mediaType: 'movie', tmdbId: 378064, seasonNumber: null, artworkType: 'poster' }),
-    'v5_movie_378064_show_poster'
+    'v6_movie_378064_show_poster'
   );
   assert.equal(isCurrentArtworkCacheKey(`${ARTWORK_CACHE_VERSION}tv_1_s1_hero`), true);
   assert.equal(isCurrentArtworkCacheKey('legacy_tv_1_s1_hero'), false);
@@ -81,7 +81,7 @@ test('resolveSeasonFallbackArtwork keeps backgrounds season-specific and falls b
   });
   assert.equal(s6.heroUrl, undefined);
   assert.equal(s6.posterUrl, undefined);
-  assert.equal(s6.logoUrl, 'https://tmdb.org/s1-logo.png');
+  assert.equal(s6.logoUrl, undefined);
 
   const specials = resolveSeasonFallbackArtwork({
     seasonNumber: 0,
@@ -94,7 +94,7 @@ test('resolveSeasonFallbackArtwork keeps backgrounds season-specific and falls b
   });
   assert.equal(specials.heroUrl, 'https://anilist.co/special-banner.jpg');
   assert.equal(specials.posterUrl, 'https://anilist.co/special-poster.jpg');
-  assert.equal(specials.logoUrl, 'https://tmdb.org/s1-logo.png');
+  assert.equal(specials.logoUrl, undefined);
 
   const s1 = resolveSeasonFallbackArtwork({
     seasonNumber: 1,
@@ -140,11 +140,11 @@ test('resolveCardThumbnailUrl prefers TMDB posters, then AniList covers, over pr
   );
 });
 
-test('purgeLegacyArtworkCache removes old cache entries while preserving current v5 keys', () => {
+test('purgeLegacyArtworkCache removes old cache entries while preserving current v6 keys', () => {
   const store = new Map<string, string>([
     ['fuyu_artwork:v2_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
     ['fuyu_artwork:v3_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
-    ['fuyu_artwork:v5_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
+    ['fuyu_artwork:v6_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
     ['artwork_cache_v2', '{}'],
     ['artwork_cache_stale', '{}'],
     ['tmdb_hero_cache_v1', '{}'],
@@ -177,7 +177,7 @@ test('purgeLegacyArtworkCache removes old cache entries while preserving current
 
   const removed = purgeLegacyArtworkCache(fakeStorage);
   assert.equal(removed, 9);
-  assert.equal(store.has('fuyu_artwork:v5_tv_1_s1_hero'), true);
+  assert.equal(store.has('fuyu_artwork:v6_tv_1_s1_hero'), true);
   assert.equal(store.has('fuyu_artwork:v2_tv_1_s1_hero'), false);
   assert.equal(store.has('fuyu_artwork:v3_tv_1_s1_hero'), false);
   assert.equal(store.has('user_preference'), true);

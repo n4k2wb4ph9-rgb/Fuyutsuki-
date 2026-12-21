@@ -4,7 +4,7 @@ import { fetchTmdbHero, type TmdbHeroResult } from '../api/tmdbHero';
 export type ArtworkMediaType = 'tv' | 'movie';
 export type ArtworkType = 'logo' | 'hero' | 'poster';
 
-export const ARTWORK_CACHE_VERSION = 'v5_';
+export const ARTWORK_CACHE_VERSION = 'v6_';
 export const ARTWORK_SUCCESS_TTL_MS = 24 * 60 * 60 * 1000;
 export const ARTWORK_FAILURE_TTL_MS = 5 * 60 * 1000;
 export const TV_LOGO_TARGET_ASPECT = 716 / 301;
@@ -192,7 +192,7 @@ export function resolveSeasonFallbackArtwork(params: {
     (isBaseSeries ? clean(params.basePoster) : undefined);
 
   const seasonSpecificLogo = clean(params.seasonLogo) || clean(params.seasonEntryLogo);
-  const logoUrl = seasonSpecificLogo || baseLogo;
+  const logoUrl = seasonSpecificLogo || (isBaseSeries ? baseLogo : undefined);
 
   return { heroUrl, posterUrl, logoUrl };
 }

@@ -454,17 +454,26 @@ function comparePosterResolution(a: TmdbPoster, b: TmdbPoster): number {
   const aTarget = Number(isTargetPosterResolution(a));
   const bTarget = Number(isTargetPosterResolution(b));
   if (bTarget !== aTarget) return bTarget - aTarget;
-  return posterPixelArea(b) - posterPixelArea(a);
+  const areaDifference = posterPixelArea(b) - posterPixelArea(a);
+  if (areaDifference !== 0) return areaDifference;
+  const voteAverageDifference = (b.vote_average ?? 0) - (a.vote_average ?? 0);
+  if (voteAverageDifference !== 0) return voteAverageDifference;
+  return (b.vote_count ?? 0) - (a.vote_count ?? 0);
 }
 
 export function selectBestPoster(
   rawPosters: unknown,
   fallbackPosterPath?: string | null,
 ): { poster?: TmdbPoster; source: 'null' | 'ja' | 'en' | 'poster_path' | 'none'; postersCount: number; languageNeutralCount: number; japaneseCount: number } {
+  const seenPaths = new Set<string>();
   const candidates = (Array.isArray(rawPosters) ? rawPosters : [])
     .map((item, originalOrder) => ({ image: asRecord(item) as TmdbPoster | undefined, originalOrder }))
-    .filter((item): item is { image: TmdbPoster; originalOrder: number } =>
-      Boolean(item.image && posterPath(item.image.file_path)));
+    .filter((item): item is { image: TmdbPoster; originalOrder: number } => {
+      const path = posterPath(item.image?.file_path);
+      if (!item.image || !path || seenPaths.has(path)) return false;
+      seenPaths.add(path);
+      return true;
+    });
   const languageNeutral = candidates.filter(({ image }) => image.iso_639_1 === null);
   const japanese = candidates.filter(({ image }) => image.iso_639_1 === 'ja');
   const english = candidates.filter(({ image }) => image.iso_639_1 === 'en');
@@ -597,29 +606,50 @@ export function selectMovieBackdrop(
   return undefined;
 }
 
-async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: AbortSignal): Promise<{
+async function fetchPoster(
+  tmdbId: number,
+  mediaType: TmdbMediaType,
+  signal?: AbortSignal,
+  separateImagesRequest = false,
+): Promise<{
   poster?: TmdbPoster;
+  posters: TmdbPoster[];
+  fallbackPosterPath?: string;
   logo?: TmdbPoster;
   source: 'null' | 'ja' | 'en' | 'poster_path' | 'none';
   postersCount: number;
   languageNeutralCount: number;
 } | null> {
-  const url = requestUrl(`/${mediaType}/${tmdbId}`, {
+  const detailsUrl = requestUrl(`/${mediaType}/${tmdbId}`, {
     language: 'en-US',
-    append_to_response: 'images',
-    include_image_language: 'ja,en,null',
+    ...(separateImagesRequest ? {} : {
+      append_to_response: 'images',
+      include_image_language: 'ja,en,null',
+    }),
   });
-  const response = await tmdbRequest(url, signal);
-  if (response.body) console.warn('[TMDB] error body:', redactText(response.body));
-  if (response.status < 200 || response.status >= 300) {
-    console.error('[TMDB] error:', redactText(response.body || `TMDB ${mediaType} request returned HTTP ${response.status}.`));
+  const [detailsResponse, imagesResponse] = await Promise.all([
+    tmdbRequest(detailsUrl, signal),
+    separateImagesRequest
+      ? tmdbRequest(requestUrl(`/${mediaType}/${tmdbId}/images`, {
+          include_image_language: 'ja,en,null',
+        }), signal)
+      : Promise.resolve(null),
+  ]);
+  if (detailsResponse.body) console.warn('[TMDB] error body:', redactText(detailsResponse.body));
+  if (detailsResponse.status < 200 || detailsResponse.status >= 300) {
+    console.error('[TMDB] error:', redactText(detailsResponse.body || `TMDB ${mediaType} request returned HTTP ${detailsResponse.status}.`));
     return null;
   }
+  if (imagesResponse?.body) console.warn('[TMDB] image error body:', redactText(imagesResponse.body));
 
-  const details = asRecord(response.json);
-  const images = asRecord(details?.images);
+  const details = asRecord(detailsResponse.json);
+  const images = asRecord(separateImagesRequest ? imagesResponse?.json : details?.images);
   const topLevelPoster = posterPath(details?.poster_path);
-  const posterPick = selectBestPoster(images?.posters, topLevelPoster);
+  const rawPosters = Array.isArray(images?.posters) ? images.posters : [];
+  const posters = rawPosters
+    .map((item) => asRecord(item) as TmdbPoster | undefined)
+    .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
+  const posterPick = selectBestPoster(posters, topLevelPoster);
   const logo = selectTitleLogo(images?.logos, mediaType);
   console.info('[TMDB] logo assets count:', Array.isArray(images?.logos) ? images.logos.length : 0);
   console.info('[TMDB] selected title logo:', logo?.file_path ?? null);
@@ -639,6 +669,8 @@ async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: Ab
   });
   return {
     poster: posterPick.poster,
+    posters,
+    fallbackPosterPath: topLevelPoster,
     logo,
     source: posterPick.source,
     postersCount: posterPick.postersCount,
@@ -684,30 +716,42 @@ async function fetchSeasonArtwork(
     return null;
   }
   const actualSeason = Number(season.season_number);
-  const [result, seriesArtwork] = await Promise.all([
-    tmdbRequest(requestUrl(`/tv/${tmdbId}/season/${actualSeason}`, {
-      language: 'en-US', append_to_response: 'images', include_image_language: 'ja,en,null',
+  const [result, seasonImagesResult, seriesArtwork] = await Promise.all([
+    tmdbRequest(requestUrl(`/tv/${tmdbId}/season/${actualSeason}`, { language: 'en-US' }), signal),
+    tmdbRequest(requestUrl(`/tv/${tmdbId}/season/${actualSeason}/images`, {
+      include_image_language: 'ja,en,null',
     }), signal),
-    // Season 1 is also the original series title: merge its artwork with the show-level
-    // assets, but never reuse the series logo for later seasons.
-    actualSeason === 1 ? fetchPoster(tmdbId, 'tv', signal) : Promise.resolve(null),
+    // Always load the series-level image pool. Season 1 may merge its posters with
+    // that pool; later seasons never inherit series posters or logos.
+    fetchPoster(tmdbId, 'tv', signal, true),
   ]);
   if (result.status < 200 || result.status >= 300) return null;
   const details = asRecord(result.json);
-  const images = asRecord(details?.images);
+  const images = asRecord(seasonImagesResult.json);
   const seasonPosterPath = posterPath(details?.poster_path);
-  const posterCandidates = [
-    ...(Array.isArray(images?.posters) ? images.posters : []),
-    ...(seriesArtwork?.poster ? [seriesArtwork.poster] : []),
-  ];
+  const seasonPosters = (Array.isArray(images?.posters) ? images.posters : [])
+    .map((item) => asRecord(item) as TmdbPoster | undefined)
+    .filter((item): item is TmdbPoster => Boolean(item && posterPath(item.file_path)));
+  const mergedPosters = new Map<string, TmdbPoster>();
+  for (const item of seasonPosters) {
+    const path = posterPath(item.file_path);
+    if (path && !mergedPosters.has(path)) mergedPosters.set(path, item);
+  }
+  if (actualSeason === 1) {
+    for (const item of seriesArtwork?.posters ?? []) {
+      const path = posterPath(item.file_path);
+      if (path && !mergedPosters.has(path)) mergedPosters.set(path, item);
+    }
+  }
   const posterPick = selectBestPoster(
-    posterCandidates,
-    seasonPosterPath || (actualSeason === 1 ? seriesArtwork?.poster?.file_path : undefined),
+    [...mergedPosters.values()],
+    seasonPosterPath || (actualSeason === 1 ? seriesArtwork?.fallbackPosterPath : undefined),
   );
   const poster = posterPick.poster;
   const hero = poster;
-  const seasonLogo = selectTitleLogo(images?.logos, 'tv');
-  const logo = seasonLogo || (actualSeason === 1 ? seriesArtwork?.logo : undefined);
+  // TMDB season image payloads may contain unreliable logo selections. Original title
+  // logos come from series images only, and are used for Season 1 only.
+  const logo = actualSeason === 1 ? seriesArtwork?.logo : undefined;
   console.info('[TMDB] season artwork:', {
     tmdbId, requestedSeason, actualSeason, title: season.name,
     imageCounts: {
@@ -946,7 +990,7 @@ export async function resolveTmdbThumbnails(
   const cacheMediaType = input.mediaType || mediaTypeFromFormat(format) || 'unknown';
   const cacheId = input.tmdbId ?? `al-${input.anilistId || input.malId || input.kitsuId || cleanTitle(title) || 'none'}`;
   const cacheSeason = Number.isInteger(input.seasonNumber) ? input.seasonNumber : 1;
-  const cacheKey = `tmdb_thumbs_v1_${cacheMediaType}_${cacheId}_s${cacheSeason}_${authMode}`;
+  const cacheKey = `tmdb_thumbs_v2_${cacheMediaType}_${cacheId}_s${cacheSeason}_${authMode}`;
   const cached = thumbsCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return { ...cached.value, cached: true } as TmdbThumbnailsResponse;

@@ -7,8 +7,8 @@ test('TMDB detail metadata client cache is versioned and season/identity scoped'
   const seasonTwo = buildClientSeasonCacheKey('tv', 'tmdb-123', 2, { anilistId: 10, malId: 20 });
   const otherAnime = buildClientSeasonCacheKey('tv', 'tmdb-123', 2, { anilistId: 11, malId: 21 });
   const movie = buildClientSeasonCacheKey('movie', 'tmdb-123', null, { anilistId: 10, malId: 20 });
-  assert.match(seasonOne, /^tmdb_metadata_v6_tv_/);
+  assert.match(seasonOne, /^tmdb_metadata_v7_tv_/);
   assert.notEqual(seasonOne, seasonTwo);
   assert.notEqual(seasonTwo, otherAnime);
-  assert.match(movie, /^tmdb_metadata_v6_movie_/);
+  assert.match(movie, /^tmdb_metadata_v7_movie_/);
 });

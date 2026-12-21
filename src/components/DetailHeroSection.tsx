@@ -159,6 +159,7 @@ interface DetailHeroSectionProps {
   isHeroLoading?: boolean;
   runtimeLabel: string;
   currentSeasonNumber: number;
+  isSpecialsSeason?: boolean;
   firstEpisodeNumber: number;
   seasonEpisodeNumbers?: number[];
   hideTopNav?: boolean;
@@ -194,6 +195,7 @@ export function DetailHeroSection({
   isHeroLoading = false,
   runtimeLabel,
   currentSeasonNumber,
+  isSpecialsSeason = false,
   firstEpisodeNumber,
   seasonEpisodeNumbers,
   hideTopNav = false,
@@ -326,7 +328,8 @@ export function DetailHeroSection({
   const playLabel = formatPlayButtonLabel(
     anime.mediaFormat,
     currentSeasonNumber,
-    firstEpisodeNumber
+    firstEpisodeNumber,
+    isSpecialsSeason
   );
 
   const titleCrossfadeTransition = {
