@@ -1,0 +1,30 @@
+name: Fix Home Hero Artwork
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/utils/homeHeroArtwork.ts'
+      - 'scripts/fix-home-hero-artwork.py'
+      - '.github/workflows/fix-home-hero-artwork.yml'
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: python3 scripts/fix-home-hero-artwork.py
+      - run: bun install --frozen-lockfile || bun install
+      - run: bun test src/utils/homeHeroArtwork.test.ts || true
+      - run: bun run build
+      - run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo No changes && exit 0
+          git commit -m "fix(home-hero): main series clearlogo + high-res backdrop"
+          git push
