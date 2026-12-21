@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAppState } from '../context/AppStateContext';
 import { HomeHeroSection } from '../components/HomeHeroSection';
 import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
@@ -32,6 +32,7 @@ export function HomePage() {
   const [moviesPool, setMoviesPool] = useState<AnimeEntry[]>([]);
   const [anikuraTrending, setAnikuraTrending] = useState<AnimeEntry[]>([]);
   const [anikuraTop, setAnikuraTop] = useState<AnimeEntry[]>([]);
+  const [homeFeedRefreshKey, setHomeFeedRefreshKey] = useState(0);
   const [genrePools, setGenrePools] = useState<Record<string, AnimeEntry[]>>({});
   const [isHeroPaused, setIsHeroPaused] = useState(false);
 
@@ -44,15 +45,23 @@ export function HomePage() {
     settings,
   } = useAppState();
 
-  // Refresh the live AniList rankings periodically so new and newly-trending
-  // titles enter the featured carousel without requiring a full page reload.
+  const refreshHomeFeeds = useCallback(() => {
+    setHomeFeedRefreshKey((key) => key + 1);
+  }, []);
+
+  const refreshAllHomeCarousels = useCallback(() => {
+    reloadTrending();
+    refreshHomeFeeds();
+  }, [reloadTrending, refreshHomeFeeds]);
+
+  // Periodically rebuild every Home shelf and hero deck from fresh AniList data.
   useEffect(() => {
     const refreshId = window.setInterval(
-      reloadTrending,
+      refreshAllHomeCarousels,
       HOME_HERO_FEED_REFRESH_INTERVAL_MS
     );
     return () => window.clearInterval(refreshId);
-  }, [reloadTrending]);
+  }, [refreshAllHomeCarousels]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -76,32 +85,32 @@ export function HomePage() {
 
       const allToRegister: AnimeEntry[] = [];
 
-      if (trendingResult.status === 'fulfilled' && trendingResult.value.length > 0) {
+      if (trendingResult.status === 'fulfilled') {
         setAnikuraTrending(trendingResult.value);
         allToRegister.push(...trendingResult.value);
       }
 
-      const topCandidates = [
-        ...(popularTopResult.status === 'fulfilled' ? popularTopResult.value : []),
-        ...(airingTopResult.status === 'fulfilled' ? airingTopResult.value : []),
-      ];
-      const seenTopIds = new Set<string>();
-      const uniqueTop = topCandidates.filter((entry) => {
-        if (seenTopIds.has(entry.id)) return false;
-        seenTopIds.add(entry.id);
-        return true;
-      });
-      if (uniqueTop.length > 0) {
-        setAnikuraTop(uniqueTop);
-        allToRegister.push(...uniqueTop);
+      const topResults = [airingTopResult, popularTopResult];
+      const successfulTopResults = topResults.filter(
+        (result): result is PromiseFulfilledResult<AnimeEntry[]> => result.status === 'fulfilled'
+      );
+      if (successfulTopResults.length > 0) {
+        const seenTopIds = new Set<string>();
+        const nextTop = successfulTopResults.flatMap((result) => result.value).filter((entry) => {
+          if (seenTopIds.has(entry.id)) return false;
+          seenTopIds.add(entry.id);
+          return true;
+        });
+        setAnikuraTop(nextTop);
+        allToRegister.push(...nextTop);
       }
 
-      if (simResult.status === 'fulfilled' && simResult.value.length > 0) {
+      if (simResult.status === 'fulfilled') {
         setSimulcasts(simResult.value);
         allToRegister.push(...simResult.value);
       }
 
-      if (moviesResult.status === 'fulfilled' && moviesResult.value.length > 0) {
+      if (moviesResult.status === 'fulfilled') {
         setMoviesPool(moviesResult.value);
         allToRegister.push(...moviesResult.value);
       }
@@ -109,15 +118,21 @@ export function HomePage() {
       const nextGenres: Record<string, AnimeEntry[]> = {};
       HOME_GENRES.forEach((genre, idx) => {
         const res = genreResults[idx];
-        if (res?.status === 'fulfilled' && res.value.length > 0) {
+        if (res?.status === 'fulfilled') {
           nextGenres[genre] = res.value;
           allToRegister.push(...res.value);
         }
       });
-
-      if (Object.keys(nextGenres).length > 0) {
-        setGenrePools(nextGenres);
-      }
+      setGenrePools((previous) => {
+        const refreshedGenres = { ...previous };
+        HOME_GENRES.forEach((genre, idx) => {
+          const res = genreResults[idx];
+          if (res?.status === 'fulfilled') {
+            refreshedGenres[genre] = res.value;
+          }
+        });
+        return refreshedGenres;
+      });
 
       if (allToRegister.length > 0) {
         registerEntries(allToRegister);
@@ -125,11 +140,11 @@ export function HomePage() {
     }
 
     loadHomeFeeds().catch(() => {
-      // Retain existing trending pool cleanly if offline
+      // Retain the last successful carousel pools when a feed refresh fails.
     });
 
     return () => controller.abort();
-  }, [registerEntries]);
+  }, [homeFeedRefreshKey, registerEntries]);
 
   // The featured carousel is sourced only from AniList's live trending feed;
   // don't fall back to old catalog/demo titles while that feed is unavailable.
@@ -137,6 +152,11 @@ export function HomePage() {
     () => buildAniListHeroDeck(isLiveAniList ? trendingAnime : []),
     [isLiveAniList, trendingAnime]
   );
+  const heroDeckKey = heroItems.map((item) => item.id).join('|');
+
+  useEffect(() => {
+    setCurrentHeroIndex(0);
+  }, [heroDeckKey]);
 
   const safeHeroIndex =
     heroItems.length > 0 ? currentHeroIndex % heroItems.length : 0;
