@@ -10,7 +10,7 @@ import {
   Info,
   Plus,
 } from 'lucide-react';
-import type { AnimeEntry } from '../types/anime';
+import type { AnimeEntry } from '../data/mockData';
 import { ArtworkDisplay } from './ArtworkDisplay';
 import {
   AnimeTitleText,
@@ -423,7 +423,7 @@ export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
                 className="group relative block aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E] focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
               >
                 <ArtworkDisplay
-                  imageUrl={show.anikuraPoster || show.posterUrl || show.anilistPoster}
+                  imageUrl={show.posterUrl}
                   alt={getAnimeTitle(show)}
                   anime={show}
                   artTheme={show.artTheme}
@@ -521,7 +521,7 @@ export function HomePosterCarousel({
             >
               <div className="aspect-[2/3] w-full overflow-hidden rounded-[14px] border border-white/10 bg-[#1C1C1E] sm:rounded-2xl">
                 <ArtworkDisplay
-                  imageUrl={item.anikuraPoster || item.posterUrl || item.anilistPoster}
+                  imageUrl={item.posterUrl}
                   alt={getAnimeTitle(item)}
                   title={item.posterUrl ? undefined : getAnimeTitle(item)}
                   anime={item}
