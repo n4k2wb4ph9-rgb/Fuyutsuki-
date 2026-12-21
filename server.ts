@@ -219,7 +219,6 @@ async function createServer() {
   app.use((_req: Request, res: Response, next: () => void) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('X-Frame-Options', 'DENY');
     next();
   });
   app.use(express.json({ limit: '32kb' }));

@@ -59,7 +59,9 @@ export function ContinuePlayingMiniPlayer() {
   );
   const hasNext = episodeNumber < totalEpisodes;
 
-  const visible = Boolean(last && !activePlayer);
+  const isWatchRoute =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/watch/');
+  const visible = Boolean(last && !activePlayer && !isWatchRoute);
 
   const resumeSeconds =
     typeof last?.currentTime === 'number' && last.currentTime >= 1
@@ -101,11 +103,7 @@ export function ContinuePlayingMiniPlayer() {
             type="button"
             onClick={handleOpen}
             aria-label={`Continue ${title}, ${subtitle}`}
-            className="mx-auto flex w-full max-w-lg items-center gap-3 rounded-full border border-white/20 bg-white/[0.1] px-2.5 py-2 shadow-xl backdrop-blur-2xl transition-transform active:scale-[0.98]"
-            style={{
-              boxShadow:
-                'inset 0 1px 0 rgba(255,255,255,0.28), 0 12px 36px rgba(0,0,0,0.45)',
-            }}
+            className="mx-auto flex w-full max-w-[440px] items-center gap-3 rounded-full bg-[#1c1c1e]/75 px-2.5 py-2 backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_10px_30px_rgba(0,0,0,0.65)] transition-transform active:scale-[0.98]"
           >
             <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-full bg-white/10">
               {thumb ? (
