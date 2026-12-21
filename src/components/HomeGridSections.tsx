@@ -36,7 +36,7 @@ interface ContinueItemCardModel {
   catalogAnime?: AnimeEntry;
 }
 
-export function HomeContinueWatchingCarousel() {
+export function HomeContinueWatchingSection() {
   const navigate = useNavigate();
   const getAnimeTitle = useAnimeTitleResolver();
   const {
@@ -203,7 +203,7 @@ export function HomeContinueWatchingCarousel() {
 
   return (
     <section aria-labelledby="heading-continue-watching" ref={menuContainerRef}>
-      <div className="px-5 sm:px-8">
+      <div>
         <Link
           to="/continue-watching"
           className="group mb-3.5 inline-flex items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
@@ -221,13 +221,13 @@ export function HomeContinueWatchingCarousel() {
         </Link>
       </div>
 
-      <div className="scrollbar-hide flex gap-3.5 overflow-x-auto px-5 pb-2 sm:gap-4 sm:px-8">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
         {cards.map((card) => {
           const isMenuOpen = openMenuKey === card.key;
           return (
             <div
               key={card.key}
-              className="relative w-[140px] shrink-0 sm:w-[168px]"
+              className="relative min-w-0"
             >
               <div className="relative aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E]">
                 <button
@@ -383,13 +383,13 @@ export function HomeContinueWatchingCarousel() {
   );
 }
 
-export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
+export function HomeTop10Grid({ items }: { items: AnimeEntry[] }) {
   const getAnimeTitle = useAnimeTitleResolver();
   if (items.length === 0) return null;
 
   return (
     <section aria-labelledby="heading-top-10">
-      <div className="px-5 sm:px-8">
+      <div>
         <Link
           to="/category?type=top10&title=Top+10"
           className="group mb-3.5 inline-flex items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
@@ -407,7 +407,7 @@ export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
         </Link>
       </div>
 
-      <div className="scrollbar-hide flex gap-3 overflow-x-auto px-5 pb-2 sm:gap-3.5 sm:px-8">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {items.slice(0, 10).map((show, idx) => {
           const rank = idx + 1;
           return (
@@ -415,7 +415,7 @@ export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
               key={`top10-${show.id}`}
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.96 }}
-              className="w-[144px] shrink-0 sm:w-[168px]"
+              className="min-w-0"
             >
               <Link
                 to={`/anime/${show.id}`}
@@ -464,19 +464,19 @@ export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
   );
 }
 
-interface HomePosterCarouselProps {
+interface HomePosterGridProps {
   id: string;
   title: string;
   to: string;
   items: AnimeEntry[];
 }
 
-export function HomePosterCarousel({
+export function HomePosterGrid({
   id,
   title,
   to,
   items,
-}: HomePosterCarouselProps) {
+}: HomePosterGridProps) {
   const getAnimeTitle = useAnimeTitleResolver();
   if (items.length === 0) return null;
 
@@ -486,7 +486,7 @@ export function HomePosterCarousel({
 
   return (
     <section aria-labelledby={id}>
-      <div className="px-5 sm:px-8">
+      <div>
         <Link
           to={targetPath}
           className="group mb-3.5 inline-flex items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
@@ -504,13 +504,13 @@ export function HomePosterCarousel({
         </Link>
       </div>
 
-      <div className="scrollbar-hide flex gap-3 overflow-x-auto px-5 pb-2 sm:gap-3.5 sm:px-8">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {items.map((item) => (
           <motion.div
             key={`${id}-${item.id}`}
             whileHover={{ scale: 1.03 }}
             whileTap={{ scale: 0.96 }}
-            className="w-[136px] shrink-0 sm:w-[162px]"
+            className="min-w-0"
           >
             <Link
               to={`/anime/${item.id}`}
