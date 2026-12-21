@@ -1,4 +1,4 @@
-export type StreamProviderId = 'auto' | 'anikoto' | 'animee' | 'acuanime' | 'stremio' | 'torrentio' | 'fallback';
+export type StreamProviderId = 'auto' | 'animee' | 'acuanime' | 'stremio' | 'torrentio' | 'fallback';
 
 export interface ProviderStatusItem {
   id: Exclude<StreamProviderId, 'auto'>;
@@ -61,8 +61,7 @@ export const STREAM_PROVIDER_OPTIONS: Array<{
   id: StreamProviderId;
   label: string;
 }> = [
-  { id: 'auto', label: 'Auto (PenguPlay → Anikoto → Animee → AcuAnime → Torrentio when configured)' },
-  { id: 'anikoto', label: 'Anikoto' },
+  { id: 'auto', label: 'Auto (Animee → AcuAnime → PenguPlay → Torrentio)' },
   { id: 'animee', label: 'Animee' },
   { id: 'acuanime', label: 'AcuAnime' },
   { id: 'stremio', label: 'PenguPlay (Fallback)' },
@@ -80,7 +79,7 @@ export const P2P_STREAM_UNSUPPORTED_MESSAGE =
 export function isP2PStream(
   stream: Pick<
     ClientStreamResult,
-    'isP2P' | 'infoHash' | 'm3u8Url' | 'videoUrl' | 'playUrl' | 'magnetUrl'
+    'isP2P' | 'm3u8Url' | 'videoUrl' | 'playUrl' | 'magnetUrl'
   >
 ): boolean {
   const url = (stream.m3u8Url || stream.videoUrl || stream.playUrl || '').trim();
@@ -88,7 +87,7 @@ export function isP2PStream(
   if (/^https?:\/\//i.test(url) && !url.startsWith('magnet:')) {
     return false;
   }
-  if (stream.isP2P === true || (Boolean(stream.infoHash) && !url)) return true;
+  if (stream.isP2P === true) return true;
   if (url.startsWith('magnet:?')) return true;
   if ((stream.magnetUrl || '').startsWith('magnet:?') && !url) return true;
   return false;

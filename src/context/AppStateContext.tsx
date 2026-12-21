@@ -1,21 +1,9 @@
-import {
-  DEFAULT_APP_SETTINGS,
-  DEFAULT_SUBTITLE_STYLE,
-  PALETTE_PRESETS,
-  mergeSettingsWithDefaults,
-  type AppSettingsState,
-  type SettingsTab,
-  type SubtitleStyleSettings,
-} from '../utils/settingsData';
-export type { AppSettingsState, SettingsTab, SubtitleStyleSettings } from '../utils/settingsData';
-import { clearAllUserRatingHighlights } from '../utils/reviewsStorage';
 import React, {
   createContext,
   useContext,
   useState,
   useEffect,
   useCallback,
-  useRef,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -23,13 +11,8 @@ import {
   ALL_ANIME_LIST,
   createFallbackAnimeEntry,
   type AnimeEntry,
-} from '../types/anime';
-import {
-  fetchTrendingAnime,
-  fetchSimulcasts,
-  mapAniListMediaToAnimeEntry,
-  type AniListMedia,
-} from '../api/anilist';
+} from '../data/mockData';
+import { fetchTrendingAnime, fetchSimulcasts } from '../api/anilist';
 import {
   CONTINUE_WATCHING_STORAGE_KEY,
   filterHeroBannerItems,
@@ -45,45 +28,32 @@ import {
 import {
   signupWithEmail as apiSignup,
   loginWithEmail as apiLogin,
-  loginWithKitsu as apiLoginKitsu,
   fetchAuthMe,
-  exchangeOAuthCode,
   logoutRemote,
   getStoredAuthToken,
   setStoredAuthToken,
   fetchAniListLists,
-  fetchProviderLists,
-  type AniListListsSuccess,
-  type AniListMediaSummary,
-  type AniListUserList,
   type AuthUser,
 } from '../api/authClient';
-import {
-  clearAniListListsCache,
-  isAniListListsCacheFresh,
-  readAniListListsCacheSnapshot,
-  writeAniListListsCache,
-} from '../utils/anilistCache';
-import {
-  requestBrowserLandscape,
-  releaseBrowserLandscape,
-} from '../utils/playerControls';
-import {
-  clearCachedUserStorage,
-  hasAuthenticatedSession,
-} from '../utils/authFlow';
-import {
-  cleanOAuthCallbackUrl,
-  readOAuthCallbackParams,
-} from '../utils/oauthCallback';
 
 interface PlayerSession {
   animeId: string;
   season: number;
   episodeNumber: number;
-  resumeSeconds?: number;
 }
 
+export type SettingsTab = 'account' | 'appearance' | 'playback' | 'preferences';
+
+export interface AppSettingsState {
+  theme: 'dark' | 'light';
+  compactCards: boolean;
+  fullPageAmbientColors: boolean;
+  defaultAudio: 'SUB' | 'DUB';
+  autoplayNext: boolean;
+  autoSkipIntro: boolean;
+  subtitlesEnabled: boolean;
+  matureFilter: boolean;
+}
 
 export type AuthProviderId =
   | 'telegram'
@@ -98,16 +68,7 @@ export type AuthProviderId =
 
 export interface UserProfileState {
   name: string;
-  handle?: string;
   email?: string;
-  avatarUrl?: string;
-  bannerUrl?: string;
-  profileAmbientColor?: string;
-  usernameFont?: string;
-  usernameColor?: string;
-  about?: string;
-  location?: string;
-  birthday?: string;
   provider?: AuthProviderId;
   signedIn?: boolean;
   signedInAt?: number;
@@ -141,31 +102,10 @@ interface AppStateContextValue {
   watchedEpisodes: Record<string, boolean>;
   toggleEpisodeWatched: (animeId: string, season: number, episodeNumber: number) => void;
   isEpisodeWatched: (animeId: string, season: number, episodeNumber: number) => boolean;
-  toggleSeasonWatched: (
-    animeId: string,
-    season: number,
-    episodeNumbers: number[],
-    title?: string
-  ) => void;
-  isSeasonWatched: (animeId: string, season: number, episodeNumbers: number[]) => boolean;
   userProfile: UserProfileState;
-  aniListLists: AniListUserList[];
-  aniListFavorites: AnimeEntry[];
-  aniListUserName: string;
-  aniListSyncStatus: 'idle' | 'loading' | 'loaded' | 'error';
-  currentUser: AuthUser | null;
-  isAuthenticated: boolean;
-  isAuthChecking: boolean;
-  requestAuth: (redirectTo?: string, onAuthenticated?: () => void) => void;
-  getPendingAuthPath: () => string | null;
   updateDisplayName: (name: string) => void;
   settings: AppSettingsState;
-  effectiveTheme: 'dark' | 'light';
   updateSettings: (partial: Partial<AppSettingsState>) => void;
-  updateSubtitles: (partial: Partial<SubtitleStyleSettings>) => void;
-  resetSubtitleStyle: () => void;
-  resetAllSettings: () => void;
-  clearAppCache: () => void;
   toggleTheme: () => void;
   isSidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
@@ -197,12 +137,9 @@ interface AppStateContextValue {
     name?: string;
   }) => Promise<void>;
   signInWithEmail: (input: { email: string; password: string }) => Promise<void>;
-  signInWithKitsu: (input: { username: string; password: string }) => Promise<void>;
   signOut: () => Promise<void>;
   toastMessage: string | null;
   showToast: (message: string) => void;
-  playUiFeedbackSound: () => void;
-  updateUserProfile: (partial: Partial<UserProfileState>) => void;
 }
 
 const STORAGE_KEYS = {
@@ -252,71 +189,23 @@ function writeStorage<T>(key: string, value: T) {
   }
 }
 
-function mapAuthenticatedAniListEntry(
-  entry: AniListMediaSummary,
-  index: number
-): AnimeEntry | null {
-  const id = Number(entry.animeId);
-  if (!Number.isSafeInteger(id) || id <= 0) return null;
-  const media: AniListMedia = {
-    id,
-    idMal: entry.idMal,
-    title: {
-      english: entry.englishTitle || entry.title,
-      romaji: entry.romajiTitle || entry.title,
-      native: entry.nativeTitle || null,
-    },
-    coverImage: {
-      extraLarge: entry.coverImage || null,
-      large: entry.coverImage || null,
-      color: entry.coverColor || null,
-    },
-    bannerImage: entry.bannerImage || null,
-    description: null,
-    genres: entry.genres || [],
-    episodes: entry.episodes ?? null,
-    duration: entry.duration ?? null,
-    seasonYear: entry.seasonYear ?? null,
-    studios: { nodes: entry.studio ? [{ name: entry.studio }] : [] },
-    format: entry.format || null,
-    averageScore: entry.averageScore ?? null,
-  };
-  return mapAniListMediaToAnimeEntry(media, index);
-}
-
-/* settings defaults live in utils/settingsData DEFAULT_APP_SETTINGS */
+const DEFAULT_SETTINGS: AppSettingsState = {
+  theme: 'dark',
+  compactCards: false,
+  fullPageAmbientColors: false,
+  defaultAudio: 'SUB',
+  autoplayNext: true,
+  autoSkipIntro: true,
+  subtitlesEnabled: true,
+  matureFilter: false,
+};
 
 const DEFAULT_PROFILE: UserProfileState = {
   name: 'Profile',
-  handle: 'fuyu_member',
-  email: undefined,
-  avatarUrl: '',
-  bannerUrl: 'meadow',
-  profileAmbientColor: '',
-  usernameFont: '',
-  usernameColor: '',
-  about: '',
-  location: '',
-  birthday: '',
   signedIn: false,
 };
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
-
-
-function hexToRgbCss(hex: string): string {
-  const cleaned = hex.replace('#', '').trim();
-  const full =
-    cleaned.length === 3
-      ? cleaned
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : cleaned;
-  if (!/^[0-9a-fA-F]{6}$/.test(full)) return '255, 255, 255';
-  const n = parseInt(full, 16);
-  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
-}
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
@@ -326,37 +215,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [isLiveAniList, setIsLiveAniList] = useState<boolean>(false);
   const [catalogMap, setCatalogMap] = useState<Record<string, AnimeEntry>>(ANIME_CATALOG);
 
-  const [hasInitialToken] = useState<boolean>(() => Boolean(getStoredAuthToken()));
-  const [hasOAuthCallback] = useState<boolean>(() => {
-    try {
-      return (
-        typeof window !== 'undefined' &&
-        new URLSearchParams(window.location.search).has('auth_code')
-      );
-    } catch {
-      return false;
-    }
-  });
-
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [isAuthChecking, setIsAuthChecking] = useState<boolean>(
-    () => hasInitialToken || hasOAuthCallback
-  );
-
   const [libraryIds, setLibraryIds] = useState<string[]>(() =>
-    hasInitialToken ? readStringArray(STORAGE_KEYS.library) : []
+    readStringArray(STORAGE_KEYS.library)
   );
   const [watchStatusMap, setWatchStatusMap] = useState<Record<string, WatchStatus>>(() =>
-    hasInitialToken ? readRecord<WatchStatus>(STORAGE_KEYS.watchStatus) : {}
+    readRecord<WatchStatus>(STORAGE_KEYS.watchStatus)
   );
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() =>
-    hasInitialToken ? readStringArray(STORAGE_KEYS.favorites) : []
+    readStringArray(STORAGE_KEYS.favorites)
   );
   const [followingIds, setFollowingIds] = useState<string[]>(() =>
-    hasInitialToken ? readStringArray(STORAGE_KEYS.following) : []
+    readStringArray(STORAGE_KEYS.following)
   );
   const [watchHistory, setWatchHistory] = useState<WatchHistoryRecord[]>(() => {
-    if (!hasInitialToken) return [];
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.history);
       if (raw !== null) {
@@ -368,72 +239,25 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return [];
   });
   const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, boolean>>(() =>
-    hasInitialToken ? readRecord<boolean>(STORAGE_KEYS.watched) : {}
+    readRecord<boolean>(STORAGE_KEYS.watched)
   );
   const [userProfile, setUserProfile] = useState<UserProfileState>(() => {
-    if (!hasInitialToken) {
-      return { ...DEFAULT_PROFILE };
-    }
     const saved = readStorage<Partial<UserProfileState>>(STORAGE_KEYS.profile, DEFAULT_PROFILE);
     return {
       name:
         typeof saved?.name === 'string' && saved.name.trim()
           ? saved.name.trim()
           : DEFAULT_PROFILE.name,
-      handle:
-        typeof saved?.handle === 'string' && saved.handle.trim()
-          ? saved.handle.trim()
-          : DEFAULT_PROFILE.handle,
       email: typeof saved?.email === 'string' ? saved.email : undefined,
-      avatarUrl: typeof saved?.avatarUrl === 'string' ? saved.avatarUrl : '',
-      bannerUrl:
-        typeof saved?.bannerUrl === 'string' && saved.bannerUrl.trim()
-          ? saved.bannerUrl
-          : DEFAULT_PROFILE.bannerUrl,
-      profileAmbientColor:
-        typeof saved?.profileAmbientColor === 'string' &&
-        /^#[0-9a-fA-F]{6}$/.test(saved.profileAmbientColor)
-          ? saved.profileAmbientColor
-          : '',
-      usernameFont: typeof saved?.usernameFont === 'string' ? saved.usernameFont : '',
-      usernameColor:
-        typeof saved?.usernameColor === 'string' &&
-        /^#[0-9a-fA-F]{6}$/.test(saved.usernameColor)
-          ? saved.usernameColor
-          : '',
-      about: typeof saved?.about === 'string' ? saved.about : '',
-      location: typeof saved?.location === 'string' ? saved.location : '',
-      birthday: typeof saved?.birthday === 'string' ? saved.birthday : '',
       provider: saved?.provider,
       signedIn: Boolean(saved?.signedIn),
       signedInAt: typeof saved?.signedInAt === 'number' ? saved.signedInAt : undefined,
     };
   });
-  const [aniListLists, setAniListLists] = useState<AniListUserList[]>([]);
-  const [aniListFavorites, setAniListFavorites] = useState<AnimeEntry[]>([]);
-  const [aniListUserName, setAniListUserName] = useState('');
-  const [aniListSyncStatus, setAniListSyncStatus] = useState<
-    'idle' | 'loading' | 'loaded' | 'error'
-  >('idle');
-  const [settings, setSettings] = useState<AppSettingsState>(() =>
-    mergeSettingsWithDefaults(readRecord<unknown>(STORAGE_KEYS.settings))
-  );
-  const [systemPrefersLight, setSystemPrefersLight] = useState<boolean>(() =>
-    typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches
-  );
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(prefers-color-scheme: light)');
-    const onChange = (e: MediaQueryListEvent) => setSystemPrefersLight(e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-  const effectiveTheme: 'dark' | 'light' =
-    settings.theme === 'light' || (settings.theme === 'system' && systemPrefersLight)
-      ? 'light'
-      : 'dark';
-  const previousAppearanceRef = useRef<string | null>(null);
-  const colorTransitionTimerRef = useRef<number | null>(null);
+  const [settings, setSettings] = useState<AppSettingsState>(() => ({
+    ...DEFAULT_SETTINGS,
+    ...(readRecord<unknown>(STORAGE_KEYS.settings) as Partial<AppSettingsState>),
+  }));
 
   const [isSidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [isSettingsOpen, setSettingsOpen] = useState<boolean>(false);
@@ -442,87 +266,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const [activePlayer, setActivePlayer] = useState<PlayerSession | null>(null);
   const [isProfileOpen, setProfileOpen] = useState<boolean>(false);
-  const [isAuthOpen, setAuthOpenState] = useState<boolean>(false);
+  const [isAuthOpen, setAuthOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const pendingAuthPathRef = useRef<string | null>(null);
-  const pendingAuthActionRef = useRef<(() => void) | null>(null);
-
-  const isAuthenticated = hasAuthenticatedSession({
-    signedIn: userProfile.signedIn,
-    hasToken: Boolean(currentUser && getStoredAuthToken()),
-    hasVerifiedUser: Boolean(currentUser),
-  });
-  const isAuthenticatedRef = useRef(isAuthenticated);
-  isAuthenticatedRef.current = isAuthenticated;
-
-  const setAuthOpen = useCallback((open: boolean) => {
-    setAuthOpenState(open);
-    if (!open && !isAuthenticatedRef.current) {
-      pendingAuthPathRef.current = null;
-      pendingAuthActionRef.current = null;
-    }
-  }, []);
-
-  const requestAuth = useCallback(
-    (redirectTo?: string, onAuthenticated?: () => void) => {
-      pendingAuthPathRef.current = redirectTo || null;
-      pendingAuthActionRef.current = onAuthenticated || null;
-      setAuthOpenState(true);
-    },
-    []
-  );
-
-  const getPendingAuthPath = useCallback(() => pendingAuthPathRef.current, []);
-
-  const flushPendingAuthIntent = useCallback(() => {
-    const targetPath = pendingAuthPathRef.current;
-    const action = pendingAuthActionRef.current;
-    pendingAuthPathRef.current = null;
-    pendingAuthActionRef.current = null;
-    if (action) {
-      action();
-    } else if (targetPath) {
-      const currentFull =
-        typeof window !== 'undefined'
-          ? `${window.location.pathname}${window.location.search}`
-          : '';
-      if (targetPath !== currentFull) {
-        navigate(targetPath);
-      }
-    }
-  }, [navigate]);
-
-  const clearAllUserSessionData = useCallback((options?: { clearUserRatings?: boolean }) => {
-    setStoredAuthToken(null);
-    clearCachedUserStorage();
-    if (options?.clearUserRatings !== false) {
-      clearAllUserRatingHighlights();
-    }
-    clearAniListListsCache();
-    setCurrentUser(null);
-    setUserProfile({ ...DEFAULT_PROFILE });
-    setLibraryIds([]);
-    setWatchStatusMap({});
-    setFavoriteIds([]);
-    setFollowingIds([]);
-    setWatchHistory([]);
-    setWatchedEpisodes({});
-    setAniListLists([]);
-    setAniListFavorites([]);
-    setAniListUserName('');
-    setAniListSyncStatus('idle');
-    setSettingsOpen(false);
-    setProfileOpen(false);
-    pendingAuthPathRef.current = null;
-    pendingAuthActionRef.current = null;
-  }, []);
-
-  useEffect(() => {
-    if (!hasInitialToken && !hasOAuthCallback) {
-      clearCachedUserStorage();
-    }
-  }, [hasInitialToken, hasOAuthCallback]);
 
   const registerEntries = useCallback((entries: AnimeEntry[]) => {
     if (!entries.length) return;
@@ -548,32 +293,22 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     async function loadTrending() {
       setIsLoadingTrending(true);
       try {
-        let liveEntries: AnimeEntry[] = [];
-        for (let attempt = 0; attempt < 3 && mounted && !controller.signal.aborted; attempt++) {
-          try {
-            const [trending, seasonal] = await Promise.all([
-              fetchTrendingAnime(30, controller.signal),
-              fetchSimulcasts(20, controller.signal).catch(() => [] as AnimeEntry[]),
-            ]);
-            if (!mounted) return;
-            const byId = new Map<string, AnimeEntry>();
-            for (const entry of [...trending, ...seasonal]) {
-              if (!byId.has(entry.id)) byId.set(entry.id, entry);
-            }
-            liveEntries = Array.from(byId.values());
-            if (liveEntries.length > 0) break;
-          } catch {
-            // retry
-          }
-          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
-        }
+        const [trending, seasonal] = await Promise.all([
+          fetchTrendingAnime(30, controller.signal),
+          fetchSimulcasts(20, controller.signal).catch(() => [] as AnimeEntry[]),
+        ]);
         if (!mounted) return;
+        const byId = new Map<string, AnimeEntry>();
+        for (const entry of [...trending, ...seasonal]) {
+          if (!byId.has(entry.id)) byId.set(entry.id, entry);
+        }
+        const liveEntries = Array.from(byId.values());
         if (liveEntries.length === 0) return;
         setTrendingAnime(liveEntries);
         setIsLiveAniList(true);
         registerEntries(liveEntries);
       } catch {
-        // Retain prior catalog if offline or aborted
+        // Retain fallback catalog if offline or aborted
       } finally {
         if (mounted) {
           setIsLoadingTrending(false);
@@ -588,28 +323,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     };
   }, [registerEntries, trendingRefreshKey]);
 
-  useEffect(() => {
-    if (isAuthenticated) writeStorage(STORAGE_KEYS.library, libraryIds);
-  }, [isAuthenticated, libraryIds]);
-  useEffect(() => {
-    if (isAuthenticated) writeStorage(STORAGE_KEYS.watchStatus, watchStatusMap);
-  }, [isAuthenticated, watchStatusMap]);
-  useEffect(() => {
-    if (isAuthenticated) writeStorage(STORAGE_KEYS.favorites, favoriteIds);
-  }, [isAuthenticated, favoriteIds]);
-  useEffect(() => {
-    if (isAuthenticated) writeStorage(STORAGE_KEYS.following, followingIds);
-  }, [isAuthenticated, followingIds]);
-  useEffect(() => {
-    if (isAuthenticated) writeStorage(STORAGE_KEYS.history, watchHistory);
-  }, [isAuthenticated, watchHistory]);
+  useEffect(() => writeStorage(STORAGE_KEYS.library, libraryIds), [libraryIds]);
+  useEffect(() => writeStorage(STORAGE_KEYS.watchStatus, watchStatusMap), [watchStatusMap]);
+  useEffect(() => writeStorage(STORAGE_KEYS.favorites, favoriteIds), [favoriteIds]);
+  useEffect(() => writeStorage(STORAGE_KEYS.following, followingIds), [followingIds]);
+  useEffect(() => writeStorage(STORAGE_KEYS.history, watchHistory), [watchHistory]);
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === STORAGE_KEYS.history) {
-        if (!isAuthenticatedRef.current) {
-          setWatchHistory([]);
-          return;
-        }
         try {
           setWatchHistory(
             e.newValue ? normalizeWatchHistoryList(JSON.parse(e.newValue)) : []
@@ -622,56 +343,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
-  useEffect(() => {
-    if (isAuthenticated) writeStorage(STORAGE_KEYS.watched, watchedEpisodes);
-  }, [isAuthenticated, watchedEpisodes]);
-  useEffect(() => {
-    if (isAuthenticated) writeStorage(STORAGE_KEYS.profile, userProfile);
-  }, [isAuthenticated, userProfile]);
+  useEffect(() => writeStorage(STORAGE_KEYS.watched, watchedEpisodes), [watchedEpisodes]);
+  useEffect(() => writeStorage(STORAGE_KEYS.profile, userProfile), [userProfile]);
   useEffect(() => {
     writeStorage(STORAGE_KEYS.settings, settings);
     const root = document.documentElement;
-
-    const preferLight = effectiveTheme === 'light';
-    const appearanceKey = [effectiveTheme, settings.accentColor, settings.palette].join('|');
-    if (previousAppearanceRef.current && previousAppearanceRef.current !== appearanceKey) {
-      root.classList.add('color-transitioning');
-      if (colorTransitionTimerRef.current !== null) {
-        window.clearTimeout(colorTransitionTimerRef.current);
-      }
-      colorTransitionTimerRef.current = window.setTimeout(() => {
-        root.classList.remove('color-transitioning');
-        colorTransitionTimerRef.current = null;
-      }, 580);
-    }
-    previousAppearanceRef.current = appearanceKey;
-
-    if (preferLight) {
+    if (settings.theme === 'light') {
       root.classList.add('theme-light');
       root.classList.remove('dark');
     } else {
       root.classList.remove('theme-light');
       root.classList.add('dark');
     }
-
-    // Accent + palette CSS variables for Liquid Glass surfaces
-    root.style.setProperty('--anikura-accent', settings.accentColor || '#FFFFFF');
-    root.style.setProperty('--anikura-ambient-intensity', String((settings.ambientColorIntensity ?? 55) / 100));
-    root.style.setProperty('--anikura-accent-rgb', hexToRgbCss(settings.accentColor || '#FFFFFF'));
-    const selectedPalette = PALETTE_PRESETS.find((palette) => palette.id === settings.palette);
-    root.style.setProperty('--anikura-palette-color', selectedPalette?.dotColor || settings.accentColor || '#F472B6');
-    root.style.setProperty('--anikura-palette-tint', selectedPalette?.surfaceTint || 'rgba(255, 255, 255, 0.08)');
-    root.dataset.dynamicAmbient = String(settings.dynamicAmbientColors !== false);
-    root.dataset.palette = settings.palette || 'anikura';
-    root.dataset.titleLanguage = settings.titleLanguage || 'english';
-    root.dataset.artworkStyle = settings.artworkStyle || 'international';
-  }, [settings, effectiveTheme]);
-  useEffect(() => () => {
-    if (colorTransitionTimerRef.current !== null) {
-      window.clearTimeout(colorTransitionTimerRef.current);
-    }
-    document.documentElement.classList.remove('color-transitioning');
-  }, []);
+  }, [settings]);
 
   // Global Cmd+K / Ctrl+K shortcut for Quick Search
   useEffect(() => {
@@ -703,111 +387,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       if (
         pr === 'anilist' ||
         pr === 'mal' ||
-        pr === 'google' ||
-        pr === 'kitsu' ||
         pr === 'email' ||
         pr === 'telegram' ||
         pr === 'x' ||
         pr === 'apple' ||
         pr === 'guest'
       ) {
-        return pr as AuthProviderId;
+        return pr;
       }
       return 'email';
-    }
-
-    function applyAniListListsData(result: AniListListsSuccess, fallbackUserName: string) {
-      const mappedFavorites = result.favorites
-        .map((entry, index) => mapAuthenticatedAniListEntry(entry, index))
-        .filter((entry): entry is AnimeEntry => Boolean(entry));
-      const mappedCatalog = new Map<string, AnimeEntry>(
-        mappedFavorites.map((entry) => [entry.id, entry])
-      );
-      let catalogIndex = result.favorites.length;
-      for (const list of result.lists) {
-        for (const entry of list.entries) {
-          const mapped = mapAuthenticatedAniListEntry(entry, catalogIndex++);
-          if (mapped) mappedCatalog.set(mapped.id, mapped);
-        }
-      }
-
-      setAniListLists(result.lists);
-      setAniListFavorites(mappedFavorites);
-      setAniListUserName(result.username || fallbackUserName);
-      registerEntries(Array.from(mappedCatalog.values()));
-
-      if (result.entries.length) {
-        setWatchStatusMap((prev) => {
-          const merged = { ...prev };
-          for (const entry of result.entries) {
-            const status = entry.status as WatchStatus;
-            if (
-              status === 'watching' ||
-              status === 'planToWatch' ||
-              status === 'completed' ||
-              status === 'dropped' ||
-              status === 'paused'
-            ) {
-              merged[entry.animeId] = status;
-            }
-          }
-          return merged;
-        });
-        setLibraryIds((prev) =>
-          Array.from(new Set([...prev, ...result.entries.map((entry) => entry.animeId)]))
-        );
-      }
-    }
-
-    async function refreshAniListLists(
-      token: string,
-      cacheIdentity: string,
-      fallbackUserName: string,
-      hasCachedLists: boolean,
-      showImportToast: boolean
-    ) {
-      let listResult: Awaited<ReturnType<typeof fetchAniListLists>>;
-      try {
-        listResult = await fetchAniListLists(token);
-      } catch {
-        if (cancelled || getStoredAuthToken() !== token) return;
-        setAniListSyncStatus(hasCachedLists ? 'loaded' : 'error');
-        if (showImportToast) {
-          showToast(
-            hasCachedLists
-              ? 'Signed in with AniList (showing saved lists)'
-              : 'Signed in with AniList (list import skipped)'
-          );
-        }
-        return;
-      }
-      if (cancelled || getStoredAuthToken() !== token) return;
-      if (listResult.ok) {
-        writeAniListListsCache(cacheIdentity, listResult);
-        applyAniListListsData(listResult, fallbackUserName);
-        setAniListSyncStatus('loaded');
-        if (showImportToast) {
-          showToast(
-            listResult.count
-              ? `Imported ${listResult.count} titles from AniList`
-              : 'Signed in with AniList'
-          );
-        }
-        return;
-      }
-
-      setAniListSyncStatus(hasCachedLists ? 'loaded' : 'error');
-      if (!hasCachedLists) {
-        setAniListLists([]);
-        setAniListFavorites([]);
-      }
-      if (showImportToast) {
-        showToast(
-          hasCachedLists
-            ? 'Signed in with AniList (showing saved lists)'
-            : 'Signed in with AniList (list import skipped)'
-        );
-      }
     }
 
     async function applyUserSession(
@@ -816,68 +404,18 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       opts?: { importLists?: boolean }
     ) {
       setStoredAuthToken(token);
-      setCurrentUser(user);
-      let mergedProfile: UserProfileState = {
+      const next: UserProfileState = {
         name: user.name || user.email.split('@')[0] || 'User',
         email: user.email.includes('@oauth.local') ? undefined : user.email,
         provider: providerFromUser(user),
         signedIn: true,
         signedInAt: Date.now(),
       };
-      setUserProfile((prev) => {
-        mergedProfile = {
-          ...prev,
-          ...mergedProfile,
-        };
-        writeStorage(STORAGE_KEYS.profile, mergedProfile);
-        return mergedProfile;
-      });
-      const next = mergedProfile;
+      setUserProfile(next);
+      writeStorage(STORAGE_KEYS.profile, next);
 
-      if (next.provider === 'anilist') {
-        const cacheIdentity = user.name.trim() || user.externalId || user.id;
-        const cacheSnapshot = readAniListListsCacheSnapshot(cacheIdentity);
-        const cachedLists = cacheSnapshot?.payload ?? null;
-        if (cachedLists) {
-          applyAniListListsData(cachedLists, next.name);
-        } else {
-          setAniListLists([]);
-          setAniListFavorites([]);
-          setAniListUserName(next.name);
-        }
-
-        if (cacheSnapshot && isAniListListsCacheFresh(cacheSnapshot.cachedAt)) {
-          setAniListSyncStatus('loaded');
-          if (opts?.importLists) {
-            showToast(
-              cacheSnapshot.payload.count
-                ? `Loaded ${cacheSnapshot.payload.count} saved titles from AniList`
-                : 'Signed in with AniList'
-            );
-          }
-          return;
-        }
-
-        setAniListSyncStatus('loading');
-        // Show stale cache immediately; only hit AniList when that cache is at least 24h old.
-        void refreshAniListLists(
-          token,
-          cacheIdentity,
-          next.name,
-          Boolean(cachedLists),
-          Boolean(opts?.importLists)
-        );
-        return;
-      }
-
-      setAniListLists([]);
-      setAniListFavorites([]);
-      setAniListUserName('');
-      setAniListSyncStatus('idle');
-
-      if (opts?.importLists && (next.provider === 'mal' || next.provider === 'kitsu')) {
-        const label = next.provider === 'mal' ? 'MyAnimeList' : 'Kitsu';
-        const listResult = await fetchProviderLists(next.provider, token);
+      if (opts?.importLists && next.provider === 'anilist') {
+        const listResult = await fetchAniListLists(token);
         if (cancelled) return;
         if (listResult.ok && listResult.entries.length) {
           setWatchStatusMap((prev) => {
@@ -896,100 +434,65 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             }
             return merged;
           });
-          setLibraryIds((prev) =>
-            Array.from(new Set([...prev, ...listResult.entries.map((entry) => entry.animeId)]))
-          );
-          showToast(`Imported ${listResult.count} titles from ${label}`);
+          setLibraryIds((prev) => {
+            const set = new Set(prev);
+            for (const entry of listResult.entries) set.add(entry.animeId);
+            return Array.from(set);
+          });
+          showToast(`Imported ${listResult.count} titles from AniList`);
         } else if (!listResult.ok) {
-          showToast(`Signed in with ${label} (list import skipped)`);
+          showToast('Signed in with AniList (list import skipped)');
         } else {
-          showToast(`Signed in with ${label}`);
+          showToast('Signed in with AniList');
         }
-      } else if (opts?.importLists) {
-        showToast('Signed in');
       }
     }
 
     async function restoreSession() {
       try {
-        const callback = readOAuthCallbackParams(window.location.search);
-        const oauthCode = callback.authCode;
-        let oauthToken: string | null = null;
-        const authError = callback.authError;
+        const params = new URLSearchParams(window.location.search);
+        const oauthToken = params.get('auth_token');
+        const authError = params.get('auth_error');
         if (authError) {
           showToast(authError);
-          window.history.replaceState(
-            {},
-            '',
-            cleanOAuthCallbackUrl(window.location.href)
-          );
+          const clean = new URL(window.location.href);
+          clean.searchParams.delete('auth_error');
+          window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
         }
-        if (callback.hasAuthToken && !oauthCode) {
-          window.history.replaceState(
-            {},
-            '',
-            cleanOAuthCallbackUrl(window.location.href)
-          );
-        }
-        if (oauthCode) {
-          const importLists = callback.importLists;
-          window.history.replaceState(
-            {},
-            '',
-            cleanOAuthCallbackUrl(window.location.href)
-          );
-          const exchange = await exchangeOAuthCode(oauthCode);
-          if (!exchange.ok) {
-            if (!cancelled) {
-              clearAllUserSessionData();
-              setIsAuthChecking(false);
-            }
-            showToast('Sign-in failed. Try again.');
-            return;
-          }
-          oauthToken = exchange.token;
+        if (oauthToken) {
+          const importLists = params.get('import_lists') === '1';
           const user = await fetchAuthMe(oauthToken);
           if (cancelled) return;
-          if (user && oauthToken) {
+          const clean = new URL(window.location.href);
+          clean.searchParams.delete('auth_token');
+          clean.searchParams.delete('provider');
+          clean.searchParams.delete('import_lists');
+          window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+          if (user) {
             await applyUserSession(user, oauthToken, { importLists });
-            setIsAuthChecking(false);
-            flushPendingAuthIntent();
             return;
           }
-          clearAllUserSessionData();
-          setIsAuthChecking(false);
-          showToast('Sign-in failed. Try again.');
-          return;
+          showToast('AniList sign-in failed. Try again.');
         }
       } catch {
         // ignore
       }
 
-        const token = getStoredAuthToken();
-        if (!token) {
-          if (!cancelled) {
-            clearAllUserSessionData({ clearUserRatings: false });
-            setIsAuthChecking(false);
-          }
-          return;
-        }
-        const user = await fetchAuthMe(token);
-        if (cancelled) return;
-        if (!user) {
-          clearAllUserSessionData();
-          setIsAuthChecking(false);
-          return;
-        }
-        await applyUserSession(user, token);
-        if (!cancelled) {
-          setIsAuthChecking(false);
-        }
+      const token = getStoredAuthToken();
+      if (!token) return;
+      const user = await fetchAuthMe(token);
+      if (cancelled) return;
+      if (!user) {
+        setStoredAuthToken(null);
+        return;
+      }
+      await applyUserSession(user, token);
     }
     void restoreSession();
     return () => {
       cancelled = true;
     };
-  }, [clearAllUserSessionData, flushPendingAuthIntent, showToast]);
+  }, [showToast]);
 
   const catalogRef = React.useRef(catalogMap);
   catalogRef.current = catalogMap;
@@ -1000,22 +503,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     if (id && catalogRef.current[id]) {
       return catalogRef.current[id];
     }
-    if (id && /:s\d+$/.test(id)) {
-      const baseId = id.replace(/:s\d+$/, '');
-      if (catalogRef.current[baseId]) {
-        return catalogRef.current[baseId];
-      }
-    }
-    return createFallbackAnimeEntry(id);
+    return trendingRef.current[0] ?? createFallbackAnimeEntry(id);
   }, []);
 
   const toggleLibrary = useCallback(
     (animeId: string, title?: string) => {
-      if (!isAuthenticatedRef.current) {
-        showToast('Sign in to save anime to your library');
-        requestAuth();
-        return;
-      }
       setLibraryIds((prev) => {
         const exists = prev.includes(animeId);
         const next = toggleLibraryId(prev, animeId);
@@ -1025,7 +517,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     },
-    [requestAuth, showToast]
+    [showToast]
   );
 
   const isInLibrary = useCallback(
@@ -1035,11 +527,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const setWatchStatus = useCallback(
     (animeId: string, status: WatchStatus | null, title?: string) => {
-      if (!isAuthenticatedRef.current) {
-        showToast('Sign in to update your watch list');
-        requestAuth();
-        return;
-      }
       setWatchStatusMap((prev) => setAnimeWatchStatus(prev, animeId, status));
       if (status) {
         setLibraryIds((prev) => (prev.includes(animeId) ? prev : [animeId, ...prev]));
@@ -1052,7 +539,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         showToast(title ? `Removed ${title} from status list` : 'Removed from list');
       }
     },
-    [requestAuth, showToast]
+    [showToast]
   );
 
   const getWatchStatus = useCallback(
@@ -1062,11 +549,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const toggleFavorite = useCallback(
     (animeId: string, title?: string) => {
-      if (!isAuthenticatedRef.current) {
-        showToast('Sign in to save favorites');
-        requestAuth();
-        return;
-      }
       setFavoriteIds((prev) => {
         const exists = prev.includes(animeId);
         const next = toggleLibraryId(prev, animeId);
@@ -1078,7 +560,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     },
-    [requestAuth, showToast]
+    [showToast]
   );
 
   const isFavorite = useCallback(
@@ -1088,11 +570,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const toggleFollow = useCallback(
     (animeId: string, title?: string) => {
-      if (!isAuthenticatedRef.current) {
-        showToast('Sign in to follow series');
-        requestAuth();
-        return;
-      }
       setFollowingIds((prev) => {
         const exists = prev.includes(animeId);
         const next = toggleLibraryId(prev, animeId);
@@ -1104,7 +581,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     },
-    [requestAuth, showToast]
+    [showToast]
   );
 
   const isFollowing = useCallback(
@@ -1114,7 +591,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const recordWatchHistory = useCallback(
     (entry: Omit<WatchHistoryRecord, 'watchedAt'>) => {
-      if (!isAuthenticatedRef.current) return;
       setWatchHistory((prev) => {
         const next = upsertWatchHistory(prev, { ...entry, watchedAt: Date.now() });
         writeStorage(STORAGE_KEYS.history, next);
@@ -1128,9 +604,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     (animeId: string, season: number, episodeNumber: number) => {
       setWatchHistory((prev) => {
         const next = removeWatchHistoryEntry(prev, animeId, season, episodeNumber);
-        if (isAuthenticatedRef.current) {
-          writeStorage(STORAGE_KEYS.history, next);
-        }
+        writeStorage(STORAGE_KEYS.history, next);
         return next;
       });
       showToast('Removed from Watch History');
@@ -1139,20 +613,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const clearWatchHistory = useCallback(() => {
-    if (isAuthenticatedRef.current) {
-      writeStorage(STORAGE_KEYS.history, []);
-    }
+    writeStorage(STORAGE_KEYS.history, []);
     setWatchHistory([]);
     showToast('Cleared Watch History');
   }, [showToast]);
 
   const toggleEpisodeWatched = useCallback(
     (animeId: string, season: number, episodeNumber: number) => {
-      if (!isAuthenticatedRef.current) {
-        showToast('Sign in to track watched episodes');
-        requestAuth();
-        return;
-      }
       const key = `${animeId}:s${season}:e${episodeNumber}`;
       setWatchedEpisodes((prev) => {
         const nextVal = !prev[key];
@@ -1164,7 +631,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         return { ...prev, [key]: nextVal };
       });
     },
-    [requestAuth, showToast]
+    [showToast]
   );
 
   const isEpisodeWatched = useCallback(
@@ -1173,49 +640,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [watchedEpisodes]
   );
 
-  const isSeasonWatched = useCallback(
-    (animeId: string, season: number, episodeNumbers: number[]) => {
-      if (episodeNumbers.length > 0) {
-        return episodeNumbers.every((ep) =>
-          Boolean(watchedEpisodes[`${animeId}:s${season}:e${ep}`])
-        );
-      }
-      return Boolean(watchedEpisodes[`${animeId}:s${season}:season`]);
-    },
-    [watchedEpisodes]
-  );
-
-  const toggleSeasonWatched = useCallback(
-    (animeId: string, season: number, episodeNumbers: number[], title?: string) => {
-      if (!isAuthenticatedRef.current) {
-        showToast('Sign in to track watched seasons');
-        requestAuth();
-        return;
-      }
-      const targetEps = episodeNumbers.length > 0 ? episodeNumbers : [1];
-      setWatchedEpisodes((prev) => {
-        const currentlyAllWatched = targetEps.every((ep) =>
-          Boolean(prev[`${animeId}:s${season}:e${ep}`])
-        );
-        const nextVal = !currentlyAllWatched;
-        const next = {
-          ...prev,
-          [`${animeId}:s${season}:season`]: nextVal,
-        };
-        for (const ep of targetEps) {
-          next[`${animeId}:s${season}:e${ep}`] = nextVal;
-        }
-        const label = title || `Season ${season}`;
-        showToast(nextVal ? `Marked ${label} as Watched` : `Unmarked ${label}`);
-        return next;
-      });
-    },
-    [requestAuth, showToast]
-  );
-
   const updateDisplayName = useCallback(
     (name: string) => {
-      if (!isAuthenticatedRef.current) return;
       const clean = name.trim() || DEFAULT_PROFILE.name;
       setUserProfile((prev) => {
         const next = { ...prev, name: clean };
@@ -1266,15 +692,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const applyEmailSession = useCallback(
-    (user: AuthUser, token: string) => {
+    (user: { name: string; email: string }, token: string) => {
       setStoredAuthToken(token);
-      setCurrentUser(user);
       const next: UserProfileState = {
-        ...DEFAULT_PROFILE,
         name: user.name || user.email.split('@')[0] || 'User',
-        handle: (user.name || user.email.split('@')[0] || 'fuyu_member')
-          .toLowerCase()
-          .replace(/[^a-z0-9_.-]/g, '_'),
         email: user.email,
         provider: 'email',
         signedIn: true,
@@ -1282,7 +703,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       };
       setUserProfile(next);
       writeStorage(STORAGE_KEYS.profile, next);
-      isAuthenticatedRef.current = true;
     },
     []
   );
@@ -1295,9 +715,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       }
       applyEmailSession(result.user, result.token);
       showToast('Account created — signed in');
-      flushPendingAuthIntent();
     },
-    [applyEmailSession, flushPendingAuthIntent, showToast]
+    [applyEmailSession, showToast]
   );
 
   const signInWithEmail = useCallback(
@@ -1308,185 +727,39 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       }
       applyEmailSession(result.user, result.token);
       showToast('Signed in');
-      flushPendingAuthIntent();
     },
-    [applyEmailSession, flushPendingAuthIntent, showToast]
-  );
-
-  const signInWithKitsu = useCallback(
-    async (input: { username: string; password: string }) => {
-      const result = await apiLoginKitsu(input);
-      if (!result.ok) throw new Error(result.error);
-      setStoredAuthToken(result.token);
-      setCurrentUser(result.user);
-      const next: UserProfileState = {
-        ...DEFAULT_PROFILE,
-        name: result.user.name || 'Kitsu User',
-        handle: (result.user.name || 'kitsu_user')
-          .toLowerCase()
-          .replace(/[^a-z0-9_.-]/g, '_'),
-        email: result.user.email.includes('@oauth.local') ? undefined : result.user.email,
-        provider: 'kitsu',
-        signedIn: true,
-        signedInAt: Date.now(),
-      };
-      setUserProfile(next);
-      writeStorage(STORAGE_KEYS.profile, next);
-      isAuthenticatedRef.current = true;
-      const lists = await fetchProviderLists('kitsu', result.token);
-      if (lists.ok) {
-        setWatchStatusMap((prev) => {
-          const merged = { ...prev };
-          for (const entry of lists.entries) {
-            const status = entry.status as WatchStatus;
-            if (['watching', 'planToWatch', 'completed', 'dropped', 'paused'].includes(status)) {
-              merged[entry.animeId] = status;
-            }
-          }
-          return merged;
-        });
-        setLibraryIds((prev) => Array.from(new Set([...prev, ...lists.entries.map((entry) => entry.animeId)])));
-        showToast(`Imported ${lists.count} titles from Kitsu`);
-      } else {
-        showToast('Signed in with Kitsu (list import skipped)');
-      }
-      flushPendingAuthIntent();
-    },
-    [flushPendingAuthIntent, showToast]
+    [applyEmailSession, showToast]
   );
 
   const signOut = useCallback(async () => {
     const token = getStoredAuthToken();
-    try {
-      await logoutRemote(token);
-    } finally {
-      clearAllUserSessionData();
-      showToast('Signed out');
-    }
-  }, [clearAllUserSessionData, showToast]);
-
-
-  const playUiFeedbackSound = useCallback(() => {
-    try {
-      if (!settings.soundEffects) return;
-      if (settings.soundVolume === 'off') return;
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = 760;
-      const vol = settings.soundVolume === 'quiet' ? 0.03 : 0.07;
-      gain.gain.value = vol;
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.08);
-      osc.stop(ctx.currentTime + 0.09);
-      window.setTimeout(() => {
-        void ctx.close();
-      }, 120);
-    } catch {
-      // ignore autoplay / audio restrictions
-    }
-  }, [settings.soundEffects, settings.soundVolume]);
-
-  const updateUserProfile = useCallback((partial: Partial<UserProfileState>) => {
-    if (!isAuthenticatedRef.current) return;
-    setUserProfile((prev) => {
-      const next = { ...prev, ...partial };
-      writeStorage(STORAGE_KEYS.profile, next);
-      return next;
-    });
-  }, []);
+    await logoutRemote(token);
+    setStoredAuthToken(null);
+    const next: UserProfileState = { name: 'Profile', signedIn: false };
+    setUserProfile(next);
+    writeStorage(STORAGE_KEYS.profile, next);
+    showToast('Signed out');
+  }, [showToast]);
 
   const updateSettings = useCallback((partial: Partial<AppSettingsState>) => {
-    setSettings((prev) => {
-      const next = {
-        ...prev,
-        ...partial,
-        subtitles: partial.subtitles
-          ? { ...prev.subtitles, ...partial.subtitles }
-          : prev.subtitles,
-        keyboardShortcuts: partial.keyboardShortcuts
-          ? { ...prev.keyboardShortcuts, ...partial.keyboardShortcuts }
-          : prev.keyboardShortcuts,
-      };
-      return next;
-    });
+    setSettings((prev) => ({ ...prev, ...partial }));
   }, []);
-
-  const updateSubtitles = useCallback((partial: Partial<SubtitleStyleSettings>) => {
-    setSettings((prev) => ({
-      ...prev,
-      subtitles: {
-        ...prev.subtitles,
-        ...partial,
-      },
-    }));
-  }, []);
-
-  const resetSubtitleStyle = useCallback(() => {
-    setSettings((prev) => ({
-      ...prev,
-      subtitles: { ...DEFAULT_SUBTITLE_STYLE },
-    }));
-    showToast('Reset subtitle style to default');
-  }, [showToast]);
-
-  const resetAllSettings = useCallback(() => {
-    setSettings({ ...DEFAULT_APP_SETTINGS });
-    writeStorage(STORAGE_KEYS.settings, DEFAULT_APP_SETTINGS);
-    showToast('Restored default device settings');
-  }, [showToast]);
-
-  const clearAppCache = useCallback(() => {
-    if (isAuthenticatedRef.current) {
-      writeStorage(STORAGE_KEYS.history, []);
-    } else {
-      try {
-        localStorage.removeItem(STORAGE_KEYS.history);
-      } catch {
-        // Ignore storage errors
-      }
-    }
-    setWatchHistory([]);
-    showToast('Cleared playback watch cache');
-  }, [showToast]);
 
   const toggleTheme = useCallback(() => {
-    setSettings((prev) => {
-      const nextTheme = prev.theme === 'light' ? 'dark' : 'light';
-      return { ...prev, theme: nextTheme };
-    });
+    setSettings((prev) => ({
+      ...prev,
+      theme: prev.theme === 'dark' ? 'light' : 'dark',
+    }));
   }, []);
 
-  const openSettings = useCallback((tab?: SettingsTab) => {
-    const targetTab: SettingsTab =
-      tab ?? (isAuthenticatedRef.current ? 'account' : 'appearance');
-    setSettingsTab(targetTab);
+  const openSettings = useCallback((tab: SettingsTab = 'account') => {
+    setSettingsTab(tab);
     setSettingsOpen(true);
   }, []);
 
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
   }, []);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    if (!activePlayer) return;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overflow = prevHtmlOverflow;
-    };
-  }, [activePlayer]);
 
   const openPlayer = useCallback(
     (
@@ -1495,24 +768,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       episodeNumber: number = 1,
       resumeSeconds?: number
     ) => {
-      void requestBrowserLandscape(document.documentElement);
-      setActivePlayer({
-        animeId,
-        season,
-        episodeNumber,
-        resumeSeconds:
-          typeof resumeSeconds === 'number' &&
-          Number.isFinite(resumeSeconds) &&
-          resumeSeconds >= 1
-            ? Math.floor(resumeSeconds)
-            : undefined,
+      const anime = catalogRef.current[animeId];
+      const timeQuery =
+        typeof resumeSeconds === 'number' &&
+        Number.isFinite(resumeSeconds) &&
+        resumeSeconds >= 1
+          ? `&t=${Math.floor(resumeSeconds)}`
+          : '';
+      navigate(`/watch/${animeId}?s=${season}&e=${episodeNumber}${timeQuery}`, {
+        state: anime ? { anime } : undefined,
       });
     },
-    []
+    [navigate]
   );
 
   const closePlayer = useCallback(() => {
-    void releaseBrowserLandscape();
     setActivePlayer(null);
   }, []);
 
@@ -1554,26 +824,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         watchedEpisodes,
         toggleEpisodeWatched,
         isEpisodeWatched,
-        toggleSeasonWatched,
-        isSeasonWatched,
         userProfile,
-        aniListLists,
-        aniListFavorites,
-        aniListUserName,
-        aniListSyncStatus,
-        currentUser,
-        isAuthenticated,
-        isAuthChecking,
-        requestAuth,
-        getPendingAuthPath,
         updateDisplayName,
         settings,
-        effectiveTheme,
         updateSettings,
-        updateSubtitles,
-        resetSubtitleStyle,
-        resetAllSettings,
-        clearAppCache,
         toggleTheme,
         isSidebarOpen,
         setSidebarOpen,
@@ -1593,12 +847,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         signInWithProvider,
         signUpWithEmail,
         signInWithEmail,
-        signInWithKitsu,
         signOut,
         toastMessage,
         showToast,
-        playUiFeedbackSound,
-        updateUserProfile,
       }}
     >
       {children}

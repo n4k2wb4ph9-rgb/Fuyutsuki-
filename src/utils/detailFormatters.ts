@@ -1,4 +1,4 @@
-import type { ExternalLinkItem } from '../types/anime';
+import type { ExternalLinkItem } from '../data/mockData';
 
 export interface ProviderBadgeInfo {
   name: string;
@@ -8,7 +8,7 @@ export interface ProviderBadgeInfo {
 
 export function deriveAgeRatingLabel(rating?: string | null): string {
   const normalized = (rating ?? '').trim().toUpperCase();
-  if (!normalized) return 'NR';
+  if (!normalized) return '13+';
   if (normalized.includes('17') || normalized === 'R' || normalized === 'TV-MA' || normalized === 'NC-17') {
     return '17+';
   }
@@ -239,153 +239,94 @@ export function deriveCommonSenseCardData(params: {
 }
 
 export interface TomatometerCardData {
-  scorePercent: string;
-  reviews: string;
-  fresh: string;
-  rotten: string;
+  scorePercent: number;
+  reviews: number;
+  fresh: number;
+  rotten: number;
   average: string;
 }
 
 export function deriveTomatometerCardData(params: {
-  rottenTomatoes?: string | number | null;
+  averageScore?: number | null;
+  id?: string;
 }): TomatometerCardData {
-  const score = String(params.rottenTomatoes ?? '').trim();
-  const scorePercent = score
-    ? (score.endsWith('%') ? score : `${score.replace(/\/$/, '')}%`)
-    : '—';
-  return { scorePercent, reviews: '—', fresh: '—', rotten: '—', average: '—' };
+  const scorePercent =
+    typeof params.averageScore === 'number' && Number.isFinite(params.averageScore)
+      ? Math.min(100, Math.max(10, Math.round(params.averageScore)))
+      : 84;
+
+  const idStr = String(params.id ?? 'anime');
+  let hash = 0;
+  for (let i = 0; i < idStr.length; i += 1) {
+    hash = (hash * 31 + idStr.charCodeAt(i)) % 10000;
+  }
+
+  const reviews = 26 + (hash % 39);
+  const fresh = Math.min(reviews, Math.max(1, Math.round((scorePercent / 100) * reviews)));
+  const rotten = Math.max(0, reviews - fresh);
+  const average = (5.0 + (scorePercent / 100) * 3.6).toFixed(1);
+
+  return {
+    scorePercent,
+    reviews,
+    fresh,
+    rotten,
+    average,
+  };
 }
 
 export interface ExternalRatingMetrics {
-  imdb?: string;
-  tmdb?: string;
-  rottenTomatoes?: string;
-  popcornmeter?: string;
-  mal?: string;
-  anilist?: string;
-}
-
-function cleanMetricValue(value?: string | number | null): string | undefined {
-  if (value === null || value === undefined) return undefined;
-  const trimmed = String(value).trim();
-  if (!trimmed || trimmed === '—' || trimmed === '-' || /^(n\/a|null|undefined)$/i.test(trimmed)) {
-    return undefined;
-  }
-  return trimmed;
-}
-
-function normalizePercentOrDecimalMetric(value?: string | number | null): string | undefined {
-  const clean = cleanMetricValue(value);
-  if (!clean) return undefined;
-  if (clean.endsWith('%')) return clean;
-  if (/^\d{2,3}$/.test(clean)) return `${clean}%`;
-  return clean;
+  imdb: string;
+  tmdb: number;
+  rottenTomatoes: number;
+  mal: string;
+  popcornmeter: number;
 }
 
 export function deriveExternalRatingMetrics(params: {
-  ratings?: {
-    imdb?: string;
-    tmdb?: string;
-    mal?: string;
-    rottenTomatoes?: string;
-    popcornmeter?: string;
-    anilist?: string;
-  } | null;
-  tmdbVoteAverage?: number | null;
   averageScore?: number | null;
+  id?: string | number | null;
 }): ExternalRatingMetrics {
-  const rawTmdb = cleanMetricValue(params.ratings?.tmdb);
-  const tmdb =
-    typeof params.tmdbVoteAverage === 'number' &&
-    Number.isFinite(params.tmdbVoteAverage) &&
-    params.tmdbVoteAverage > 0
-      ? `${params.tmdbVoteAverage.toFixed(1)}/10`
-      : rawTmdb && !/^0+(?:\.0+)?(?:\/10|%)?$/.test(rawTmdb)
-        ? rawTmdb
-        : undefined;
+  const basePercent =
+    typeof params.averageScore === 'number' && Number.isFinite(params.averageScore)
+      ? Math.min(99, Math.max(45, Math.round(params.averageScore)))
+      : 84;
 
-  const hasAverageScore =
-    typeof params.averageScore === 'number' &&
-    Number.isFinite(params.averageScore) &&
-    params.averageScore > 0;
+  const idStr = String(params.id ?? 'anime');
+  let hash = 0;
+  for (let i = 0; i < idStr.length; i += 1) {
+    hash = (hash * 31 + idStr.charCodeAt(i)) % 10000;
+  }
 
-  const rtClean = cleanMetricValue(params.ratings?.rottenTomatoes);
-  const rottenTomatoes = rtClean
-    ? rtClean.endsWith('%')
-      ? rtClean
-      : `${rtClean.replace(/\/$/, '')}%`
-    : undefined;
+  const imdbOffset = ((hash % 7) - 3) * 0.1;
+  const imdbVal = Math.min(9.6, Math.max(5.5, basePercent / 10 + imdbOffset));
+  const imdb = imdbVal.toFixed(1);
 
-  const malFromRatings = cleanMetricValue(params.ratings?.mal);
-  const mal =
-    malFromRatings ??
-    (hasAverageScore ? (params.averageScore! / 10).toFixed(1) : undefined);
+  const tmdbOffset = (hash % 7) - 3;
+  const tmdb = Math.min(98, Math.max(52, basePercent + tmdbOffset));
 
-  const anilistFromRatings = cleanMetricValue(params.ratings?.anilist);
-  const anilist =
-    anilistFromRatings ??
-    (hasAverageScore ? `${Math.round(params.averageScore!)}%` : undefined);
+  const rtOffset = ((Math.floor(hash / 7) % 11) - 3);
+  const rottenTomatoes = Math.min(100, Math.max(50, basePercent + rtOffset));
+
+  const malOffset = ((Math.floor(hash / 13) % 5) - 2) * 0.1;
+  const malVal = Math.min(9.5, Math.max(5.5, basePercent / 10 + malOffset));
+  const mal = malVal.toFixed(1);
+
+  const popcornOffset = ((Math.floor(hash / 19) % 9) - 2);
+  const popcornmeter = Math.min(99, Math.max(55, basePercent + popcornOffset));
 
   return {
-    imdb: cleanMetricValue(params.ratings?.imdb),
+    imdb,
     tmdb,
     rottenTomatoes,
-    popcornmeter: normalizePercentOrDecimalMetric(params.ratings?.popcornmeter),
     mal,
-    anilist,
+    popcornmeter,
   };
-}
-
-export function buildExternalAnimeUrls(params: {
-  malId?: number | null;
-  anilistId?: number | null;
-}): { malUrl?: string; anilistUrl?: string } {
-  const malId =
-    typeof params.malId === 'number' && Number.isSafeInteger(params.malId) && params.malId > 0
-      ? params.malId
-      : undefined;
-  const anilistId =
-    typeof params.anilistId === 'number' &&
-    Number.isSafeInteger(params.anilistId) &&
-    params.anilistId > 0
-      ? params.anilistId
-      : undefined;
-
-  return {
-    malUrl: malId ? `https://myanimelist.net/anime/${malId}` : undefined,
-    anilistUrl: anilistId ? `https://anilist.co/anime/${anilistId}` : undefined,
-  };
-}
-
-export function formatPlayButtonLabel(
-  mediaFormat?: string | null,
-  currentSeasonNumber: number = 1,
-  firstEpisodeNumber: number = 1,
-  isSpecialsSelected = false
-): string {
-  if ((mediaFormat ?? '').trim().toUpperCase() === 'MOVIE') {
-    return 'Play';
-  }
-  const rawSeason = Number.isFinite(currentSeasonNumber) ? Math.floor(currentSeasonNumber) : 1;
-  const safeSeason = isSpecialsSelected && rawSeason === 0 ? 0 : Math.max(1, rawSeason);
-  const safeEpisode = Number.isFinite(firstEpisodeNumber) && firstEpisodeNumber > 0
-    ? Math.floor(firstEpisodeNumber)
-    : 1;
-  return `Play S${safeSeason} E${safeEpisode}`;
-}
-
-export function parseJikanScore(payload: unknown): string | null {
-  if (!payload || typeof payload !== 'object') return null;
-  const record = payload as { data?: { score?: unknown }; score?: unknown };
-  const rawScore = record.data?.score ?? record.score;
-  const numeric = typeof rawScore === 'number' ? rawScore : typeof rawScore === 'string' ? Number(rawScore) : NaN;
-  if (!Number.isFinite(numeric) || numeric <= 0 || numeric > 10) return null;
-  return numeric.toFixed(2).replace(/0$/, '');
 }
 
 export function buildAmbientBackdropGradient(fullPage: boolean): string {
   if (fullPage) {
     return 'linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.28) 40%, rgba(0, 0, 0, 0.44) 75%, rgba(0, 0, 0, 0.54) 100%)';
   }
-  return 'linear-gradient(to bottom, rgba(0, 0, 0, 0.08) 0%, rgba(0, 0, 0, 0.12) 40%, rgba(0, 0, 0, 0.35) 65%, rgba(0, 0, 0, 0.75) 86%, #000000 100%)';
+  return 'linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.28) 36%, rgba(0, 0, 0, 0.68) 65%, rgba(0, 0, 0, 0.94) 86%, #000000 100%)';
 }

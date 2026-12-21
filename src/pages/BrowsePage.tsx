@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Search as SearchIcon, Mic, X, User } from 'lucide-react';
+import { Search as SearchIcon, Mic, X } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { APPLE_TV_GENRE_CATEGORIES } from '../utils/genreData';
 
 export function BrowsePage() {
   const navigate = useNavigate();
-  const { trendingAnime, heroAnime, userProfile, isAuthenticated, setProfileOpen } = useAppState();
+  const { trendingAnime, heroAnime, userProfile, setProfileOpen } = useAppState();
   const [query, setQuery] = useState('');
 
   const userInitials = useMemo(() => {
@@ -60,7 +60,6 @@ export function BrowsePage() {
       return {
         ...category,
         imageUrl,
-        anime: match,
         artTheme: match?.artTheme,
       };
     });
@@ -74,7 +73,7 @@ export function BrowsePage() {
   };
 
   return (
-    <div className="relative isolate min-h-screen bg-black pb-28 text-white">
+    <div className="min-h-screen bg-black pb-28 text-white">
       {/* Sticky Top Header matching Apple TV Search/Browse (IMG_5590 1-to-1) */}
       <header className="sticky top-0 z-30 flex flex-col gap-3.5 bg-black/92 px-4 pt-4 pb-3.5 backdrop-blur-2xl sm:px-8 sm:pt-6">
         <div className="flex items-center justify-between">
@@ -86,10 +85,10 @@ export function BrowsePage() {
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
             onClick={() => setProfileOpen(true)}
-            aria-label={isAuthenticated ? `Open ${userProfile.name} profile` : 'Sign in or open account menu'}
+            aria-label="Open profile"
             className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-tr from-blue-600 to-indigo-500 text-sm font-black text-white shadow-md ring-2 ring-white/20"
           >
-            {isAuthenticated ? userInitials : <User className="h-5 w-5" aria-hidden="true" />}
+            {userInitials}
           </motion.button>
         </div>
 
@@ -144,7 +143,6 @@ export function BrowsePage() {
                     <ArtworkDisplay
                       imageUrl={card.imageUrl}
                       alt={card.name}
-                      anime={card.anime}
                       artTheme={card.artTheme}
                       variant="poster"
                       className="absolute inset-0 h-full w-full object-cover opacity-90 transition-transform duration-500 ease-out group-hover:scale-105"
@@ -158,7 +156,7 @@ export function BrowsePage() {
                   />
 
                   {/* Massive bold white text in the bottom left corner */}
-                  <span className="absolute right-2 bottom-2.5 left-2.5 text-xs font-black leading-tight tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] sm:right-4 sm:bottom-4 sm:left-4 sm:text-xl md:text-2xl">
+                  <span className="absolute right-2 bottom-2.5 left-2.5 text-base font-black leading-tight tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] sm:right-4 sm:bottom-4 sm:left-4 sm:text-2xl md:text-3xl">
                     {card.name}
                   </span>
                 </Link>

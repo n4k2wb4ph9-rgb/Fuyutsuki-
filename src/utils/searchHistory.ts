@@ -1,4 +1,4 @@
-import type { AnimeEntry } from '../types/anime';
+import type { AnimeEntry } from '../data/mockData';
 
 export const RECENT_SEARCHES_STORAGE_KEY = 'anikura_recent_searches_v1';
 
@@ -60,7 +60,7 @@ export function formatSearchResultMeta(item: {
 }
 
 export function normalizeRecentSearchList(raw: unknown): RecentSearchItem[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw)) return DEFAULT_RECENT_SEARCHES;
   const cleaned: RecentSearchItem[] = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
@@ -85,10 +85,10 @@ export function normalizeRecentSearchList(raw: unknown): RecentSearchItem[] {
 export function readRecentSearches(): RecentSearchItem[] {
   try {
     const raw = localStorage.getItem(RECENT_SEARCHES_STORAGE_KEY);
-    if (raw === null) return [];
+    if (raw === null) return DEFAULT_RECENT_SEARCHES;
     return normalizeRecentSearchList(JSON.parse(raw));
   } catch {
-    return [];
+    return DEFAULT_RECENT_SEARCHES;
   }
 }
 

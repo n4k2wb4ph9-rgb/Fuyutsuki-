@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bell,
+  ChevronRight,
   Dices,
   Moon,
   PanelLeftOpen,
@@ -11,17 +12,18 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import { browseAniListAnime } from '../api/anilist';
 import { useAppState } from '../context/AppStateContext';
+import type { AnimeEntry } from '../data/mockData';
 import { pickRandomCatalogId } from '../utils/catalog';
+import { buildNavigationGenreShelves } from '../utils/searchHistory';
 import { ArtworkDisplay } from './ArtworkDisplay';
-import { AnimeTitleText } from './AnimeTitleText';
 
 const MENU_PRIMARY_CATEGORIES = [
   { to: '/', label: 'Home' },
   { to: '/tv', label: 'Series' },
   { to: '/movies', label: 'Movies' },
   { to: '/my', label: 'My Library' },
-  { to: '/profile', label: 'Profile' },
   { to: '/random', label: 'Random', isRandom: true },
 ] as const;
 
@@ -33,6 +35,8 @@ const MENU_GENRE_LINKS = [
   { to: '/genre/isekai', label: 'Isekai' },
 ] as const;
 
+const SHELF_GENRES = ['Action', 'Romance', 'Isekai', 'Shounen', 'Fantasy'] as const;
+
 export function AppSidebar() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -43,23 +47,23 @@ export function AppSidebar() {
   const {
     trendingAnime,
     catalogMap,
+    registerEntries,
     isSidebarOpen,
     setSidebarOpen,
     setQuickSearchOpen,
     openSettings,
     setProfileOpen,
     userProfile,
-    isAuthenticated,
-    requestAuth,
     settings,
-    effectiveTheme,
     toggleTheme,
   } = useAppState();
 
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [hasUnreadNotifications, setHasUnreadNotifications] = useState(true);
+  const [shelfEntries, setShelfEntries] = useState<AnimeEntry[]>([]);
+  const fetchedGenresRef = useRef<Set<string>>(new Set());
 
-  const isLight = effectiveTheme === 'light';
+  const isLight = settings.theme === 'light';
 
   // Close menu on Escape key
   useEffect(() => {
@@ -105,6 +109,61 @@ export function AppSidebar() {
     return () => window.clearTimeout(timer);
   }, [isSidebarOpen]);
 
+  // Ensure rich Sports / Drama / Comedy poster shelves are populated from AniList when opened
+  useEffect(() => {
+    if (!isSidebarOpen) return;
+    const controller = new AbortController();
+
+    async function hydrateMissingGenreShelves() {
+      const existing = buildNavigationGenreShelves(
+        [...trendingAnime, ...shelfEntries],
+        SHELF_GENRES,
+        10
+      );
+      const missingGenres = existing
+        .filter((s) => s.items.length < 6 && !fetchedGenresRef.current.has(s.genre))
+        .map((s) => s.genre);
+
+      if (missingGenres.length === 0) return;
+      for (const g of missingGenres) fetchedGenresRef.current.add(g);
+
+      const results = await Promise.allSettled(
+        missingGenres.map((genre) =>
+          browseAniListAnime(
+            { genre, sort: 'POPULARITY', perPage: 10 },
+            controller.signal
+          )
+        )
+      );
+
+      if (controller.signal.aborted) return;
+
+      const fetched: AnimeEntry[] = [];
+      for (const res of results) {
+        if (res.status === 'fulfilled' && res.value.length > 0) {
+          fetched.push(...res.value);
+        }
+      }
+
+      if (fetched.length > 0) {
+        registerEntries(fetched);
+        setShelfEntries((prev) => {
+          const map = new Map<string, AnimeEntry>();
+          for (const item of [...prev, ...fetched]) {
+            map.set(item.id, item);
+          }
+          return Array.from(map.values());
+        });
+      }
+    }
+
+    hydrateMissingGenreShelves().catch(() => {
+      // Retain available catalog entries gracefully
+    });
+
+    return () => controller.abort();
+  }, [isSidebarOpen, trendingAnime, shelfEntries, registerEntries]);
+
   const handleClose = () => {
     setNotificationsOpen(false);
     setSidebarOpen(false);
@@ -126,6 +185,11 @@ export function AppSidebar() {
     }
   };
 
+  const genreShelves = useMemo(() => {
+    const combined = [...trendingAnime, ...shelfEntries];
+    return buildNavigationGenreShelves(combined, SHELF_GENRES, 10);
+  }, [trendingAnime, shelfEntries]);
+
   const airingAlerts = useMemo(
     () =>
       trendingAnime
@@ -135,16 +199,11 @@ export function AppSidebar() {
   );
 
   const isDetailRoute =
-    location.pathname === '/' ||
     location.pathname.startsWith('/anime/') ||
     location.pathname.startsWith('/title/') ||
     location.pathname.startsWith('/cast/') ||
     location.pathname.startsWith('/person/') ||
-    location.pathname.startsWith('/genre/') ||
-    location.pathname.startsWith('/library/') ||
-    location.pathname.startsWith('/profile') ||
-    location.pathname.startsWith('/settings') ||
-    location.pathname.startsWith('/continue-watching');
+    location.pathname.startsWith('/genre/');
 
   // Lock body scroll while sidebar menu is open
   useEffect(() => {
@@ -239,22 +298,12 @@ export function AppSidebar() {
                       type="button"
                       onClick={() => {
                         handleClose();
-                        if (!isAuthenticated) {
-                          requestAuth('/profile');
-                        } else {
-                          setProfileOpen(true);
-                        }
+                        setProfileOpen(true);
                       }}
-                      aria-label={
-                        isAuthenticated
-                          ? `Open ${userProfile.name} profile`
-                          : 'Sign in to Fuyu'
-                      }
+                      aria-label={`Open ${userProfile.name} profile`}
                       className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#0A84FF] to-[#5E5CE6] text-xs font-bold tracking-tight text-white ring-1 ring-white/25 transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                     >
-                      {isAuthenticated
-                        ? userProfile.name.slice(0, 2).toUpperCase()
-                        : 'IN'}
+                      {userProfile.name.slice(0, 2).toUpperCase()}
                     </button>
 
                     <AnimatePresence>
@@ -292,11 +341,10 @@ export function AppSidebar() {
                                   onClick={handleClose}
                                   className="flex items-center gap-2.5 rounded-lg px-1 py-2 transition-colors hover:bg-white/10"
                                 >
-                                  <div className="aspect-[2/3] h-10 shrink-0 overflow-hidden rounded bg-[#1C1C1E]">
+                                  <div className="h-10 w-7 shrink-0 overflow-hidden rounded bg-[#1C1C1E]">
                                     <ArtworkDisplay
                                       imageUrl={item.posterUrl}
                                       alt={item.title}
-                                      anime={item}
                                       artTheme={item.artTheme}
                                       variant="poster"
                                       className="h-full w-full object-cover"
@@ -304,7 +352,7 @@ export function AppSidebar() {
                                   </div>
                                   <div className="min-w-0 flex-1">
                                     <p className="truncate text-xs font-semibold text-white">
-                                      <AnimeTitleText anime={item} />
+                                      {item.title}
                                     </p>
                                     <p className="truncate text-[11px] text-[#8E8E93]">
                                       {item.genre} · {item.studio}
@@ -321,8 +369,8 @@ export function AppSidebar() {
                 </div>
               </div>
 
-              {/* Menu Body: Main Navigation Categories + Genres + Quick Utilities */}
-              <div className="flex-1 max-w-md">
+              {/* Menu Body: Massive Bold Categories + Genres + Horizontal Genre Poster Shelves */}
+              <div className="flex-1 lg:grid lg:grid-cols-[290px_1fr] lg:items-start lg:gap-14">
                 {/* Main Categories & Genre List */}
                 <motion.div
                   initial={{ opacity: 0, y: 8 }}
@@ -330,7 +378,7 @@ export function AppSidebar() {
                   transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                   className="pt-1"
                 >
-                  <nav aria-label="Main Categories" className="space-y-2">
+                  <nav aria-label="Main Categories" className="space-y-3">
                     {MENU_PRIMARY_CATEGORIES.map((item) => {
                       if ('isRandom' in item && item.isRandom) {
                         return (
@@ -356,18 +404,7 @@ export function AppSidebar() {
                         <NavLink
                           key={item.to}
                           to={item.to}
-                          onClick={(e) => {
-                            if (
-                              !isAuthenticated &&
-                              (item.to === '/my' || item.to === '/profile')
-                            ) {
-                              e.preventDefault();
-                              handleClose();
-                              requestAuth(item.to);
-                              return;
-                            }
-                            handleClose();
-                          }}
+                          onClick={handleClose}
                           className={`flex min-h-[44px] items-center text-[26px] font-extrabold tracking-tight transition-transform focus-visible:outline-2 focus-visible:outline-[#0A84FF] active:scale-95 sm:text-[30px] ${
                             active ? 'text-[#0A84FF]' : 'text-white hover:text-[#0A84FF]'
                           }`}
@@ -379,25 +416,25 @@ export function AppSidebar() {
                   </nav>
 
                   {/* Categories Header & Divider (Image 4 1-to-1) */}
-                  <div className="mt-5">
+                  <div className="mt-7">
                     <Link
                       to="/browse"
                       onClick={handleClose}
-                      className="inline-flex min-h-[40px] items-center text-[21px] font-bold tracking-tight text-white transition-colors hover:text-[#0A84FF]"
+                      className="inline-flex min-h-[44px] items-center text-[22px] font-bold tracking-tight text-white transition-colors hover:text-[#0A84FF]"
                     >
                       Categories
                     </Link>
-                    <div className="my-2 w-60 border-b border-white/15" aria-hidden="true" />
+                    <div className="my-2.5 w-60 border-b border-white/15" aria-hidden="true" />
                   </div>
 
                   {/* Secondary Genre Links */}
-                  <nav aria-label="Genre Categories" className="mt-1.5 space-y-0.5">
+                  <nav aria-label="Genre Categories" className="mt-2 space-y-1">
                     {MENU_GENRE_LINKS.map((item) => (
                       <Link
                         key={item.to}
                         to={item.to}
                         onClick={handleClose}
-                        className="flex min-h-[42px] items-center text-[17px] font-medium tracking-tight text-white/85 transition-transform hover:text-white active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                        className="flex min-h-[44px] items-center text-[18px] font-medium tracking-tight text-white/85 transition-transform hover:text-white active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                       >
                         {item.label}
                       </Link>
@@ -405,7 +442,7 @@ export function AppSidebar() {
                   </nav>
 
                   {/* Quick Utilities (Settings, Quick Search, Theme) */}
-                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/12 pt-4">
+                  <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-white/12 pt-4">
                     <button
                       type="button"
                       onClick={() => {
@@ -422,7 +459,7 @@ export function AppSidebar() {
                       type="button"
                       onClick={() => {
                         handleClose();
-                        openSettings();
+                        openSettings('account');
                       }}
                       aria-label="Open settings"
                       className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold text-white transition-transform hover:bg-white/20 active:scale-95"

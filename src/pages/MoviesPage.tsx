@@ -2,28 +2,18 @@ import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Film, Play, Plus, Check } from 'lucide-react';
-import { type AnimeEntry } from '../types/anime';
+import { type AnimeEntry } from '../data/mockData';
 import { fetchAnimeMovies } from '../api/anilist';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
-import { AnimeTitleText } from '../components/AnimeTitleText';
-import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { HeroTitle } from '../components/HeroTitle';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
-import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
-import { useAnimeTitleLogo } from '../hooks/useAnimeTitleLogo';
 
 const MOVIE_GENRES = ['All', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
 export function MoviesPage() {
-  const {
-    trendingAnime,
-    registerEntries,
-    isInLibrary,
-    toggleLibrary,
-    openPlayer,
-    settings,
-  } = useAppState();
+  const { trendingAnime, registerEntries, isInLibrary, toggleLibrary, openPlayer } =
+    useAppState();
   const [movies, setMovies] = useState<AnimeEntry[]>(() =>
     trendingAnime.filter((a) => a.mediaFormat === 'MOVIE' || a.genres.includes('Drama'))
   );
@@ -62,12 +52,10 @@ export function MoviesPage() {
   }, [movies, trendingAnime, selectedGenre]);
 
   const spotlight = filteredMovies[0];
-  const tmdbSpotlightLogo = useAnimeTitleLogo(spotlight);
 
   const [aioSpotlight, setAioSpotlight] = useState<AioMetaData | null>(null);
   const [aioSpotlightResolved, setAioSpotlightResolved] = useState(false);
   const [aioSpotlightLogoFailed, setAioSpotlightLogoFailed] = useState(false);
-  const [tmdbSpotlightLogoFailed, setTmdbSpotlightLogoFailed] = useState(false);
 
   useEffect(() => {
     if (!spotlight?.id) {
@@ -79,7 +67,6 @@ export function MoviesPage() {
     setAioSpotlight(null);
     setAioSpotlightResolved(false);
     setAioSpotlightLogoFailed(false);
-    setTmdbSpotlightLogoFailed(false);
     fetchAioMeta(spotlight.id, {
       title: spotlight.title,
       type: 'movie',
@@ -98,35 +85,22 @@ export function MoviesPage() {
   }, [spotlight?.id, spotlight?.title]);
 
   const spotlightPoster = spotlight?.posterUrl || aioSpotlight?.poster || '';
-  const aioSpotlightLogoUrl =
+  const spotlightLogoUrl =
     !aioSpotlightLogoFailed &&
     aioSpotlight?.logo &&
     aioSpotlight.logo.trim() &&
     aioSpotlight.logo.trim() !== spotlightPoster
       ? aioSpotlight.logo.trim()
       : '';
-  const spotlightLogoUrl =
-    (!tmdbSpotlightLogoFailed && tmdbSpotlightLogo) || aioSpotlightLogoUrl;
   const spotlightBackdropUrl =
     aioSpotlight?.background ||
-    spotlight?.anikuraBanner ||
     spotlight?.bannerImage ||
     spotlight?.heroUrl ||
     spotlight?.posterUrl;
-  const spotlightDisplayTitle = spotlight
-    ? getAnimeDisplayTitle(spotlight, settings.titleLanguage)
-    : '';
+
 
   return (
-    <div className="relative isolate min-h-screen pb-16 text-white">
-      <AmbientColorBackdrop
-        enabled={settings.dynamicAmbientColors}
-        imageUrl={spotlightBackdropUrl}
-        fullPage={settings.fullPageAmbientColors}
-        colorHex={spotlight?.coverColor || spotlight?.artTheme?.accent}
-        intensity={settings.ambientColorIntensity}
-        testId="movies-ambient-background"
-      />
+    <div className="min-h-screen pb-16">
       <header className="mx-auto max-w-7xl pt-5 pr-5 pb-4 pl-[72px] sm:pt-6 sm:pr-8 min-[1400px]:pl-8">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -173,8 +147,7 @@ export function MoviesPage() {
                 spotlight.heroUrl ||
                 spotlight.posterUrl
               }
-              alt={spotlightDisplayTitle}
-              anime={spotlight}
+              alt={spotlight.title}
               artTheme={spotlight.artTheme}
               variant="hero"
               className="absolute inset-0"
@@ -186,17 +159,13 @@ export function MoviesPage() {
                 Featured Film
               </span>
               <HeroTitle
-                title={spotlightDisplayTitle}
+                title={spotlight.title}
                 logoUrl={spotlightLogoUrl}
-                mediaFormat="MOVIE"
                 loading={!aioSpotlightResolved}
                 align="left"
                 maxHeightClassName="max-h-[72px] sm:max-h-[92px]"
                 textClassName="text-2xl sm:text-4xl"
-                onLogoError={() => {
-                  if (tmdbSpotlightLogo && !tmdbSpotlightLogoFailed) setTmdbSpotlightLogoFailed(true);
-                  else setAioSpotlightLogoFailed(true);
-                }}
+                onLogoError={() => setAioSpotlightLogoFailed(true)}
               />
               <p className="mt-2.5 max-w-xl line-clamp-2 text-sm text-gray-300">
                 {spotlight.synopsis}
@@ -216,11 +185,11 @@ export function MoviesPage() {
                   type="button"
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
-                  onClick={() => toggleLibrary(spotlight.id, spotlightDisplayTitle)}
+                  onClick={() => toggleLibrary(spotlight.id, spotlight.title)}
                   aria-label={
                     isInLibrary(spotlight.id)
-                      ? `Remove ${spotlightDisplayTitle} from Library`
-                      : `Add ${spotlightDisplayTitle} to Library`
+                      ? `Remove ${spotlight.title} from Library`
+                      : `Add ${spotlight.title} to Library`
                   }
                   className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-white"
                 >
@@ -279,13 +248,12 @@ export function MoviesPage() {
                         imageUrl={item.posterUrl}
                         alt={item.title}
                         title={item.posterUrl ? undefined : item.title}
-                        anime={item}
                         artTheme={item.artTheme}
                         variant="poster"
                       />
                     </div>
                     <p className="mt-2 truncate text-sm font-bold tracking-tight text-gray-900 dark:text-white">
-                      <AnimeTitleText anime={item} />
+                      {item.title}
                     </p>
                     <p className="truncate text-xs text-gray-600 dark:text-gray-400">
                       {item.genre} · {item.releaseYear}

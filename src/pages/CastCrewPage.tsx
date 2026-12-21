@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { fetchAnimeById } from '../api/anilist';
 import { useAppState } from '../context/AppStateContext';
-import type { CastMember } from '../types/anime';
+import type { CastMember } from '../data/mockData';
 import { PersonAvatar } from '../components/PersonAvatar';
 import { buildPersonProfilePath } from '../utils/castFilmography';
 
@@ -25,13 +25,13 @@ export function CastCrewPage() {
   const [cast, setCast] = useState<CastMember[]>(
     routeState?.cast && routeState.cast.length > 0
       ? routeState.cast
-      : (cachedAnime.cast ?? [])
+      : cachedAnime.cast
   );
   const [seriesTitle, setSeriesTitle] = useState<string>(
     routeState?.title || (cachedAnime.title !== 'Loading Title...' ? cachedAnime.title : '')
   );
   const [loading, setLoading] = useState<boolean>(
-    !(routeState?.cast && routeState.cast.length > 0) && (cachedAnime.cast ?? []).length === 0
+    !(routeState?.cast && routeState.cast.length > 0) && cachedAnime.cast.length === 0
   );
 
   useEffect(() => {
@@ -62,7 +62,7 @@ export function CastCrewPage() {
       .then((entry) => {
         if (!mounted) return;
         registerEntries([entry]);
-        setCast(entry.cast ?? []);
+        setCast(entry.cast);
         setSeriesTitle(entry.title);
         setLoading(false);
       })

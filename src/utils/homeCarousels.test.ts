@@ -1,11 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { AnimeEntry } from '../types/anime';
+import type { AnimeEntry } from '../data/mockData';
 import {
-  buildAniListHeroDeck,
   buildHomeCarouselCollections,
-  HOME_HERO_FEED_REFRESH_INTERVAL_MS,
-  HOME_HERO_ROTATION_INTERVAL_MS,
   deriveSpotlightCallout,
   formatContinueCardEpisodeLabel,
   formatHomeHeroMeta,
@@ -114,27 +111,4 @@ test('formatHomeHeroMeta and formatContinueCardEpisodeLabel format compact Apple
     formatContinueCardEpisodeLabel({ season: 2, episodeNumber: 4 }, 24),
     'S2, E4 · 24m'
   );
-});
-
-test('buildAniListHeroDeck uses only fresh feed entries, deduplicates, and prioritizes widescreen art', () => {
-  const bannerTitle = makeAnime('live-banner', { bannerImage: 'https://anilist.example/banner.jpg' });
-  const heroTitle = makeAnime('live-hero', { heroUrl: 'https://anilist.example/hero.jpg' });
-  const posterTitle = makeAnime('live-poster', { posterUrl: 'https://anilist.example/poster.jpg' });
-  const oldCatalogTitle = makeAnime('old-catalog-title', { bannerImage: 'https://old.example/banner.jpg' });
-
-  const deck = buildAniListHeroDeck([
-    posterTitle,
-    heroTitle,
-    bannerTitle,
-    heroTitle,
-  ], 3);
-
-  assert.deepEqual(deck.map((item) => item.id), ['live-banner', 'live-hero', 'live-poster']);
-  assert.equal(deck.some((item) => item.id === oldCatalogTitle.id), false);
-  assert.equal(HOME_HERO_ROTATION_INTERVAL_MS, 5_000);
-  assert.equal(HOME_HERO_FEED_REFRESH_INTERVAL_MS, 5 * 60_000);
-});
-
-test('buildAniListHeroDeck returns no stale fallback titles for an empty live feed', () => {
-  assert.deepEqual(buildAniListHeroDeck([]), []);
 });

@@ -12,31 +12,32 @@ import {
   Play,
   Plus,
   Check,
+  Heart,
+  Bell,
   CheckCircle2,
-  MoreHorizontal,
-  ExternalLink,
-  Flag,
-  Trash2,
 } from 'lucide-react';
-import type { AnimeEntry, ExternalAnimeRatings } from '../types/anime';
+import type { AnimeEntry } from '../data/mockData';
 import { useAppState } from '../context/AppStateContext';
+import { ArtworkDisplay } from './ArtworkDisplay';
 import { HeroTitle } from './HeroTitle';
 import { RatingMetricsRow } from './RatingMetricsRow';
+import { WATCH_STATUS_LABELS, type WatchStatus } from '../utils/catalog';
 import {
-  buildExternalAnimeUrls,
   deriveAgeRatingLabel,
   deriveExternalRatingMetrics,
   deriveRatingBoxLabel,
   formatCondensedSynopsis,
   formatDetailGenreRow,
-  formatPlayButtonLabel,
   splitDetailTitle,
 } from '../utils/detailFormatters';
-import {
-  buildHeroCrossfadeKey,
-  buildLogoCrossfadeKey,
-  preloadImage,
-} from '../services/artworkResolver';
+
+const STATUS_OPTIONS: WatchStatus[] = [
+  'watching',
+  'planToWatch',
+  'completed',
+  'paused',
+  'dropped',
+];
 
 function AgeCheckIcon() {
   return (
@@ -64,73 +65,78 @@ function AgeCheckIcon() {
 function CrossfadeHeroArt({
   imageUrl,
   alt,
-  artKey,
-  isLoading = false,
+  artTheme,
   className,
   onError,
 }: {
   imageUrl?: string;
   alt: string;
-  artKey: string;
-  isLoading?: boolean;
+  artTheme: AnimeEntry['artTheme'];
   className: string;
   onError: () => void;
 }) {
-  const shouldReduceMotion = useReducedMotion();
-  const [readyArt, setReadyArt] = useState<{ key: string; url: string } | null>(null);
-  const requestIdRef = useRef(0);
-  const onErrorRef = useRef(onError);
+  const [activeUrl, setActiveUrl] = useState<string | undefined>(imageUrl);
+  const [incomingUrl, setIncomingUrl] = useState<string | undefined>(undefined);
+  const [incomingVisible, setIncomingVisible] = useState(false);
 
   useEffect(() => {
-    onErrorRef.current = onError;
-  }, [onError]);
-
-  useEffect(() => {
-    const requestId = ++requestIdRef.current;
-    if (!imageUrl || isLoading) {
-      setReadyArt(null);
+    if (!imageUrl) {
+      setActiveUrl(undefined);
+      setIncomingUrl(undefined);
+      setIncomingVisible(false);
       return;
     }
-    const controller = new AbortController();
-    // Immediately clear old season's art while the new season's art preloads.
-    setReadyArt(null);
-    preloadImage(imageUrl, controller.signal).then((ok) => {
-      if (controller.signal.aborted || requestIdRef.current !== requestId) return;
-      if (ok) {
-        setReadyArt({ key: artKey, url: imageUrl });
-      } else {
-        onErrorRef.current();
-      }
-    });
-    return () => {
-      controller.abort();
-    };
-  }, [imageUrl, artKey, isLoading]);
+    if (imageUrl === activeUrl) {
+      setIncomingUrl(undefined);
+      setIncomingVisible(false);
+      return;
+    }
+    setIncomingUrl(imageUrl);
+    setIncomingVisible(false);
+  }, [imageUrl, activeUrl]);
 
-  const activeArt = !isLoading && readyArt && readyArt.key === artKey ? readyArt : null;
+  useEffect(() => {
+    if (!incomingUrl || !incomingVisible) return;
+    const timer = window.setTimeout(() => {
+      setActiveUrl(incomingUrl);
+      setIncomingUrl(undefined);
+      setIncomingVisible(false);
+    }, 520);
+    return () => window.clearTimeout(timer);
+  }, [incomingUrl, incomingVisible]);
 
   return (
-    <div className={`relative h-full w-full bg-black ${className}`}>
-      <AnimatePresence mode="sync" initial={false}>
-        {activeArt && (
-          <motion.img
-            key={activeArt.key}
-            src={activeArt.url}
+    <div className="relative h-full w-full">
+      <div className="absolute inset-0">
+        <ArtworkDisplay
+          imageUrl={activeUrl}
+          alt={alt}
+          artTheme={artTheme}
+          variant="hero"
+          onError={onError}
+          className={className}
+        />
+      </div>
+      {incomingUrl && (
+        <div
+          className={`absolute inset-0 transition-opacity duration-500 ease-out ${
+            incomingVisible ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          <img
+            src={incomingUrl}
             alt={alt}
             referrerPolicy="no-referrer"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: shouldReduceMotion ? 0.01 : 0.45, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute inset-0 h-full w-full"
-            style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }}
+            onLoad={() => setIncomingVisible(true)}
             onError={() => {
-              setReadyArt((prev) => (prev?.key === activeArt.key ? null : prev));
+              setIncomingUrl(undefined);
+              setIncomingVisible(false);
               onError();
             }}
+            className={`h-full w-full object-cover ${className}`}
           />
-        )}
-      </AnimatePresence>
+        </div>
+      )}
     </div>
   );
 }
@@ -146,28 +152,20 @@ interface DetailHeroSectionProps {
   resolvedStatus?: string;
   resolvedRating?: string;
   resolvedAverageScore?: number;
-  resolvedMalId?: number | null;
-  resolvedAnilistId?: number | null;
-  resolvedExternalRatings?: ExternalAnimeRatings;
-  resolvedTmdbVoteAverage?: number | null;
   resolvedWriterCredit?: string;
   heroImageUrl?: string;
+  posterUrl?: string;
   logoUrl?: string;
-  logoAspectRatio?: number;
   usingParentLogoFallback?: boolean;
   aioMetaResolved: boolean;
-  isHeroLoading?: boolean;
   runtimeLabel: string;
   currentSeasonNumber: number;
-  isSpecialsSeason?: boolean;
   firstEpisodeNumber: number;
-  seasonEpisodeNumbers?: number[];
   hideTopNav?: boolean;
   onBackgroundError: () => void;
   onLogoError: () => void;
   onBack: () => void;
   onShare: () => void;
-  onReport?: () => void;
   onPlay: () => void;
 }
 
@@ -182,117 +180,84 @@ export function DetailHeroSection({
   resolvedStatus,
   resolvedRating,
   resolvedAverageScore,
-  resolvedMalId,
-  resolvedAnilistId,
-  resolvedExternalRatings,
-  resolvedTmdbVoteAverage,
   resolvedWriterCredit,
   heroImageUrl,
+  posterUrl,
   logoUrl,
-  logoAspectRatio,
   usingParentLogoFallback = false,
   aioMetaResolved,
-  isHeroLoading = false,
   runtimeLabel,
   currentSeasonNumber,
-  isSpecialsSeason = false,
   firstEpisodeNumber,
-  seasonEpisodeNumbers,
   hideTopNav = false,
   onBackgroundError,
   onLogoError,
   onBack,
   onShare,
-  onReport,
   onPlay,
 }: DetailHeroSectionProps) {
   const {
-    registerEntries,
     isInLibrary,
     toggleLibrary,
+    isFavorite,
+    toggleFavorite,
+    isFollowing,
+    toggleFollow,
     getWatchStatus,
     setWatchStatus,
-    isSeasonWatched,
-    toggleSeasonWatched,
+    isEpisodeWatched,
+    toggleEpisodeWatched,
   } = useAppState();
 
   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
-  const [actionsExpanded, setActionsExpanded] = useState(false);
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const actionRowRef = useRef<HTMLDivElement>(null);
+  const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const shouldReduceMotion = useReducedMotion();
   const { scrollY } = useScroll();
   const bgParallaxY = useTransform(scrollY, [0, 700], [0, shouldReduceMotion ? 0 : 240]);
-  const bgParallaxScale = useTransform(scrollY, [0, 700], [1, shouldReduceMotion ? 1 : 1.09]);
+  const bgParallaxScale = useTransform(
+    scrollY,
+    [0, 700],
+    [1, shouldReduceMotion ? 1 : 1.09]
+  );
+  const bgParallaxOpacity = useTransform(
+    scrollY,
+    [0, 620],
+    [1, shouldReduceMotion ? 1 : 0.42]
+  );
 
   useEffect(() => {
     setSynopsisExpanded(false);
-    setActionsExpanded(false);
-    setMoreMenuOpen(false);
-  }, [anime.id, resolvedId, currentSeasonNumber]);
+    setWatchlistOpen(false);
+  }, [anime.id]);
 
   useEffect(() => {
-    setMoreMenuOpen(false);
-  }, [resolvedId, currentSeasonNumber]);
-
-  useEffect(() => {
-    if (!actionsExpanded && !moreMenuOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (actionRowRef.current && !actionRowRef.current.contains(e.target as Node)) {
-        setMoreMenuOpen(false);
-        setActionsExpanded(false);
+    if (!watchlistOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setWatchlistOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (moreMenuOpen) {
-        setMoreMenuOpen(false);
-      } else {
-        setActionsExpanded(false);
-      }
+      if (e.key === 'Escape') setWatchlistOpen(false);
     };
-    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [actionsExpanded, moreMenuOpen]);
+  }, [watchlistOpen]);
 
-  const actionAnimeId =
-    resolvedId && resolvedId !== anime.id
-      ? resolvedId
-      : currentSeasonNumber !== 1 && anime.mediaFormat !== 'MOVIE'
-        ? `${anime.id}:s${currentSeasonNumber}`
-        : anime.id;
-
-  const ensureSeasonEntryRegistered = () => {
-    if (actionAnimeId !== anime.id && actionAnimeId.includes(':s')) {
-      registerEntries([
-        {
-          ...anime,
-          id: actionAnimeId,
-          title: resolvedTitle,
-          posterUrl: anime.posterUrl,
-          heroUrl: heroImageUrl || anime.heroUrl,
-        },
-      ]);
-    }
-  };
-
-  const inLibrary = isInLibrary(actionAnimeId);
-  const watchStatus = getWatchStatus(actionAnimeId);
-  const hasSavedState = inLibrary || Boolean(watchStatus);
-
-  const trackedEpisodes =
-    seasonEpisodeNumbers && seasonEpisodeNumbers.length > 0
-      ? seasonEpisodeNumbers
-      : [firstEpisodeNumber];
-  const seasonWatched = isSeasonWatched(
+  const inLibrary = isInLibrary(anime.id);
+  const fav = isFavorite(anime.id);
+  const following = isFollowing(anime.id);
+  const watchStatus = getWatchStatus(anime.id);
+  const firstEpisodeWatched = isEpisodeWatched(
     anime.id,
     currentSeasonNumber,
-    trackedEpisodes
+    firstEpisodeNumber
   );
 
   const { mainTitle, subtitle } = splitDetailTitle(
@@ -305,42 +270,36 @@ export function DetailHeroSection({
     undefined,
     anime.mediaFormat
   );
-  const effectiveGenres = resolvedGenres ?? anime.genres;
+  const effectiveGenres =
+    resolvedGenres && resolvedGenres.length > 0 ? resolvedGenres : anime.genres;
   const genreLine = formatDetailGenreRow(anime.mediaFormat, effectiveGenres);
   const condensed = formatCondensedSynopsis(resolvedDescription, 74);
-  const effectiveRating = resolvedRating ?? anime.rating;
+  const effectiveRating = resolvedRating || anime.rating;
   const ageRating = deriveAgeRatingLabel(effectiveRating);
   const ratingBox = deriveRatingBoxLabel(effectiveRating);
   const externalMetrics = deriveExternalRatingMetrics({
-    ratings: resolvedExternalRatings ?? anime.externalRatings,
-    tmdbVoteAverage: resolvedTmdbVoteAverage,
     averageScore: resolvedAverageScore ?? anime.averageScore,
-  });
-  const effectiveMalId = resolvedMalId ?? anime.malId;
-  const effectiveAnilistId = resolvedAnilistId ?? anime.anilistId;
-  const { malUrl, anilistUrl } = buildExternalAnimeUrls({
-    malId: effectiveMalId,
-    anilistId: effectiveAnilistId,
+    id: resolvedId || anime.id,
   });
   const writerCredit = resolvedWriterCredit ?? anime.writer ?? anime.director;
-  const displayYear = resolvedReleaseYear ?? anime.releaseYear;
-  const displayStatus = resolvedStatus ?? anime.status;
-  const playLabel = formatPlayButtonLabel(
-    anime.mediaFormat,
-    currentSeasonNumber,
-    firstEpisodeNumber,
-    isSpecialsSeason
-  );
+  const displayYear = resolvedReleaseYear || anime.releaseYear;
+  const displayStatus = resolvedStatus || anime.status;
+  const playLabel =
+    anime.mediaFormat === 'MOVIE'
+      ? 'Play'
+      : `Play S${currentSeasonNumber} E${firstEpisodeNumber}`;
+  const hasSavedState = inLibrary || Boolean(watchStatus);
 
   const titleCrossfadeTransition = {
     duration: shouldReduceMotion ? 0.01 : 0.45,
     ease: [0.22, 1, 0.36, 1] as const,
   };
-  const heroArtKey = buildHeroCrossfadeKey(resolvedId || anime.id, currentSeasonNumber, heroImageUrl);
-  const titleArtKey = buildLogoCrossfadeKey(resolvedId || anime.id, currentSeasonNumber, logoUrl);
+  const mobileArtUrl = posterUrl || heroImageUrl;
+  const desktopArtUrl = heroImageUrl || posterUrl;
+  const titleArtKey = `s${currentSeasonNumber}:${logoUrl || ''}:${mainTitle}:${titleNameParts.subtitle || ''}`;
 
   return (
-    <section aria-label={resolvedTitle} className="relative w-full overflow-hidden bg-black">
+    <section aria-label={resolvedTitle} className="relative w-full overflow-hidden bg-transparent">
       {/* Top Floating Liquid Glass Navigation (< Back & Share) */}
       <div
         className={`pointer-events-none fixed inset-x-0 top-0 z-30 mx-auto flex max-w-7xl items-center justify-between px-4 pt-4 transition-all duration-300 ease-out sm:px-8 sm:pt-5 ${
@@ -378,10 +337,10 @@ export function DetailHeroSection({
         </motion.button>
       </div>
 
-      {/* Full-bleed TMDB language-neutral poster; the black parent is the failure state. */}
+      {/* Full-Bleed Edge-to-Edge Artwork Backdrop with Scroll Parallax Depth */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full overflow-hidden bg-black"
+        className="apple-tv-hero-photo-fade pointer-events-none absolute inset-0 overflow-hidden"
       >
         <motion.div
           data-testid="detail-hero-parallax"
@@ -389,25 +348,42 @@ export function DetailHeroSection({
           style={{
             y: bgParallaxY,
             scale: bgParallaxScale,
-            willChange: 'transform',
+            opacity: bgParallaxOpacity,
+            willChange: 'transform, opacity',
           }}
-          className="absolute inset-0 h-full w-full"
+          className="absolute inset-x-0 -top-6 bottom-0 origin-center"
         >
-          <CrossfadeHeroArt
-            artKey={heroArtKey}
-            imageUrl={heroImageUrl}
-            alt={resolvedTitle}
-            isLoading={isHeroLoading}
-            onError={onBackgroundError}
-            className="h-full w-full"
-          />
+          {/* Mobile portrait-first framing (1-to-1 with Apple TV iOS vertical key visual) */}
+          <div className="relative h-full w-full sm:hidden">
+            <CrossfadeHeroArt
+              key={`mobile-${anime.id}`}
+              imageUrl={mobileArtUrl}
+              alt={resolvedTitle}
+              artTheme={anime.artTheme}
+              onError={onBackgroundError}
+              className="h-full w-full object-cover object-top"
+            />
+          </div>
+
+          {/* Desktop & tablet widescreen cinematic framing */}
+          <div className="relative hidden h-full w-full sm:block">
+            <CrossfadeHeroArt
+              key={`desktop-${anime.id}`}
+              imageUrl={desktopArtUrl}
+              alt={resolvedTitle}
+              artTheme={anime.artTheme}
+              onError={onBackgroundError}
+              className="h-full w-full object-cover object-[50%_22%]"
+            />
+          </div>
         </motion.div>
-        <div
-          className="absolute inset-0"
-          style={{
-            background: 'linear-gradient(to top, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.4) 40%, transparent 70%)',
-          }}
-        />
+
+        {/* Subtle Top Safe-Area Legibility Scrim */}
+        <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/40 via-black/10 to-transparent" />
+
+        {/* Clean In-Depth Progressive Optical Blur + Atmospheric Scrim */}
+        <div className="apple-tv-in-depth-blur absolute inset-x-0 bottom-0 h-[56%]" />
+        <div className="apple-tv-in-depth-scrim absolute inset-0" />
       </div>
 
       {/* Centered Apple TV Hero Content Stack */}
@@ -427,12 +403,9 @@ export function DetailHeroSection({
               {logoUrl ? (
                 <div className="flex w-full flex-col items-center text-center">
                   <HeroTitle
-                    key={titleArtKey}
                     title={mainTitle}
                     logoUrl={logoUrl}
-                    logoAspectRatio={logoAspectRatio}
-                    mediaFormat={anime.mediaFormat || anime.rawFormat}
-                    loading={!aioMetaResolved || isHeroLoading}
+                    loading={!aioMetaResolved}
                     align="center"
                     maxHeightClassName="max-h-[96px] sm:max-h-[120px]"
                     onLogoError={onLogoError}
@@ -463,264 +436,174 @@ export function DetailHeroSection({
             {genreLine}
           </p>
 
-          {/* Primary Play Pill + Expandable Frosted Glass Action Buttons */}
-          <motion.div
-            ref={actionRowRef}
-            layout
-            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-            data-testid="detail-hero-actions"
-            data-expanded={actionsExpanded}
-            className="relative mt-5 flex w-full max-w-full items-center justify-center gap-2.5 sm:gap-3"
-          >
+          {/* Primary Play Pill + Circular Watchlist (+) Button */}
+          <div className="mt-5 flex items-center justify-center gap-3">
             <motion.button
-              layout
-              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
               type="button"
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.96 }}
               onClick={onPlay}
-              data-testid="hero-play-btn"
-              className={`flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-white text-[15px] font-bold tracking-tight text-black shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-colors hover:bg-white/92 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:text-[16px] ${
-                actionsExpanded
-                  ? 'min-w-[144px] px-5 sm:min-w-[196px] sm:px-6'
-                  : 'min-w-[196px] px-6 sm:min-w-[232px] sm:px-8'
-              }`}
+              className="flex h-12 min-w-[210px] items-center justify-center gap-2 rounded-full bg-white px-8 text-[16px] font-bold tracking-tight text-black shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-colors hover:bg-white/92 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:min-w-[240px]"
             >
-              <Play className="h-4 w-4 shrink-0 fill-current" aria-hidden="true" />
+              <Play className="h-4 w-4 fill-current" aria-hidden="true" />
               <span className="whitespace-nowrap">{playLabel}</span>
             </motion.button>
 
-            <AnimatePresence mode="popLayout" initial={false}>
-              {!actionsExpanded ? (
-                <motion.button
-                  key="hero-actions-collapsed"
-                  type="button"
-                  initial={{ opacity: 0, scale: 0.75 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.75 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-                  whileTap={{ scale: 0.95 }}
-                  onClick={() => setActionsExpanded(true)}
-                  aria-expanded={false}
-                  aria-label={`Open actions for ${resolvedTitle}`}
-                  data-testid="hero-expand-actions-btn"
-                  className="flex h-12 w-12 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white backdrop-blur-xl transition-colors hover:bg-white/15 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-                >
+            <div ref={menuRef} className="relative">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={() => setWatchlistOpen((prev) => !prev)}
+                aria-expanded={watchlistOpen}
+                aria-label={
+                  hasSavedState
+                    ? `Manage ${resolvedTitle} in Watch List`
+                    : `Add ${resolvedTitle} to Watch List`
+                }
+                title={
+                  watchStatus
+                    ? `Status: ${WATCH_STATUS_LABELS[watchStatus]}`
+                    : inLibrary
+                      ? 'In Library'
+                      : 'Add to Watch List'
+                }
+                className={`liquid-glass-ios26-button flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white transition-colors focus-visible:outline-2 focus-visible:outline-[#0A84FF] ${
+                  hasSavedState ? 'ring-1 ring-[#0A84FF]/70' : ''
+                }`}
+              >
+                {hasSavedState ? (
+                  <Check className="h-5 w-5 stroke-[2.5] text-white" aria-hidden="true" />
+                ) : (
                   <Plus className="h-5 w-5 stroke-[2.4]" aria-hidden="true" />
-                </motion.button>
-              ) : (
-                <motion.div
-                  key="hero-actions-expanded"
-                  initial="hidden"
-                  animate="visible"
-                  exit="hidden"
-                  variants={{
-                    hidden: {},
-                    visible: {
-                      transition: {
-                        delayChildren: 0.04,
-                        staggerChildren: 0.05,
-                      },
-                    },
-                  }}
-                  className="relative flex items-center gap-2.5 sm:gap-3"
-                >
-                  {/* 1. Mark Watched */}
-                  <motion.button
-                    type="button"
-                    variants={{
-                      hidden: { opacity: 0, scale: 0.6, x: 12 },
-                      visible: {
-                        opacity: 1,
-                        scale: 1,
-                        x: 0,
-                        transition: { type: 'spring', stiffness: 420, damping: 28 },
-                      },
-                    }}
-                    onClick={() =>
-                      toggleSeasonWatched(
-                        anime.id,
-                        currentSeasonNumber,
-                        trackedEpisodes,
-                        resolvedTitle
-                      )
-                    }
-                    aria-pressed={seasonWatched}
-                    aria-label={
-                      seasonWatched
-                        ? `Unmark ${resolvedTitle} as watched`
-                        : `Mark ${resolvedTitle} as watched`
-                    }
-                    data-testid="hero-mark-watched-btn"
-                    className={`flex h-12 w-12 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF] ${
-                      seasonWatched
-                        ? 'border-white bg-white text-black shadow-md'
-                        : 'border-white/15 bg-white/10 text-white backdrop-blur-xl hover:bg-white/15'
-                    }`}
-                  >
-                    {seasonWatched ? (
-                      <Check className="h-5 w-5 stroke-[2.7]" aria-hidden="true" />
-                    ) : (
-                      <CheckCircle2 className="h-5 w-5 stroke-[2.1]" aria-hidden="true" />
-                    )}
-                  </motion.button>
+                )}
+              </motion.button>
 
-                  {/* 2. Add to List */}
-                  <motion.button
-                    type="button"
-                    variants={{
-                      hidden: { opacity: 0, scale: 0.6, x: 12 },
-                      visible: {
-                        opacity: 1,
-                        scale: 1,
-                        x: 0,
-                        transition: { type: 'spring', stiffness: 420, damping: 28 },
-                      },
-                    }}
-                    onClick={() => {
-                      ensureSeasonEntryRegistered();
-                      if (hasSavedState) {
-                        if (inLibrary) toggleLibrary(actionAnimeId, resolvedTitle);
-                        if (watchStatus) setWatchStatus(actionAnimeId, null, resolvedTitle);
-                      } else {
-                        toggleLibrary(actionAnimeId, resolvedTitle);
-                      }
-                    }}
-                    aria-pressed={hasSavedState}
-                    aria-label={
-                      hasSavedState
-                        ? `Remove ${resolvedTitle} from list`
-                        : `Add ${resolvedTitle} to list`
-                    }
-                    data-testid="hero-add-to-list-btn"
-                    className={`flex h-12 w-12 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF] ${
-                      hasSavedState
-                        ? 'border-white bg-white text-black shadow-md'
-                        : 'border-white/15 bg-white/10 text-white backdrop-blur-xl hover:bg-white/15'
-                    }`}
+              <AnimatePresence>
+                {watchlistOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                    role="menu"
+                    aria-label={`Watch list and actions for ${resolvedTitle}`}
+                    className="liquid-glass-surface absolute top-14 right-0 z-40 w-56 overflow-hidden rounded-2xl py-1.5 text-left shadow-2xl sm:left-1/2 sm:right-auto sm:-translate-x-1/2"
                   >
-                    {hasSavedState ? (
-                      <Check className="h-5 w-5 stroke-[2.6]" aria-hidden="true" />
-                    ) : (
-                      <Plus className="h-5 w-5 stroke-[2.4]" aria-hidden="true" />
-                    )}
-                  </motion.button>
-
-                  {/* 3. More (...) */}
-                  <motion.button
-                    type="button"
-                    variants={{
-                      hidden: { opacity: 0, scale: 0.6, x: 12 },
-                      visible: {
-                        opacity: 1,
-                        scale: 1,
-                        x: 0,
-                        transition: { type: 'spring', stiffness: 420, damping: 28 },
-                      },
-                    }}
-                    onClick={() => setMoreMenuOpen((prev) => !prev)}
-                    aria-expanded={moreMenuOpen}
-                    aria-haspopup="menu"
-                    aria-label={`More actions for ${resolvedTitle}`}
-                    data-testid="hero-more-actions-btn"
-                    className={`flex h-12 w-12 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF] ${
-                      moreMenuOpen
-                        ? 'border-white bg-white text-black shadow-md'
-                        : 'border-white/15 bg-white/10 text-white backdrop-blur-xl hover:bg-white/15'
-                    }`}
-                  >
-                    <MoreHorizontal className="h-5 w-5 stroke-[2.4]" aria-hidden="true" />
-                  </motion.button>
-
-                  {/* More Popover Sheet */}
-                  <AnimatePresence>
-                    {moreMenuOpen && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                        role="menu"
-                        aria-label={`More options for ${resolvedTitle}`}
-                        data-testid="hero-more-popover"
-                        className="absolute top-14 right-0 z-40 w-56 overflow-hidden rounded-2xl border border-white/15 bg-[#18181B]/90 py-1.5 text-left shadow-2xl backdrop-blur-2xl"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleLibrary(anime.id, resolvedTitle);
+                        setWatchlistOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
+                    >
+                      <span>{inLibrary ? 'In Library' : 'Add to Library'}</span>
+                      {inLibrary ? (
+                        <Check className="h-4 w-4 text-[#0A84FF]" />
+                      ) : (
+                        <Plus className="h-4 w-4 opacity-75" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleFavorite(anime.id, resolvedTitle);
+                        setWatchlistOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
+                    >
+                      <span>{fav ? 'Favorited' : 'Add to Favorites'}</span>
+                      <Heart
+                        className={`h-4 w-4 ${
+                          fav ? 'fill-[#FF2D55] text-[#FF2D55]' : 'opacity-75'
+                        }`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleFollow(anime.id, resolvedTitle);
+                        setWatchlistOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
+                    >
+                      <span>{following ? 'Following Updates' : 'Follow Updates'}</span>
+                      <Bell
+                        className={`h-4 w-4 ${
+                          following ? 'fill-[#0A84FF] text-[#0A84FF]' : 'opacity-75'
+                        }`}
+                      />
+                    </button>
+                    {anime.mediaFormat !== 'MOVIE' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          toggleEpisodeWatched(
+                            anime.id,
+                            currentSeasonNumber,
+                            firstEpisodeNumber
+                          );
+                          setWatchlistOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
                       >
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            onShare();
-                            setMoreMenuOpen(false);
-                          }}
-                          className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
-                        >
-                          <span>Share</span>
-                          <Share className="h-4 w-4 opacity-75" aria-hidden="true" />
-                        </button>
-
-                        {malUrl && (
-                          <a
-                            href={malUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            role="menuitem"
-                            onClick={() => setMoreMenuOpen(false)}
-                            className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
-                          >
-                            <span>Open on MAL</span>
-                            <ExternalLink className="h-4 w-4 opacity-75" aria-hidden="true" />
-                          </a>
-                        )}
-
-                        {anilistUrl && (
-                          <a
-                            href={anilistUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            role="menuitem"
-                            onClick={() => setMoreMenuOpen(false)}
-                            className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
-                          >
-                            <span>Open on AniList</span>
-                            <ExternalLink className="h-4 w-4 opacity-75" aria-hidden="true" />
-                          </a>
-                        )}
-
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            onReport?.();
-                            setMoreMenuOpen(false);
-                          }}
-                          className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
-                        >
-                          <span>Report</span>
-                          <Flag className="h-4 w-4 opacity-75" aria-hidden="true" />
-                        </button>
-
-                        {hasSavedState && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              if (inLibrary) toggleLibrary(actionAnimeId, resolvedTitle);
-                              if (watchStatus) setWatchStatus(actionAnimeId, null, resolvedTitle);
-                              setMoreMenuOpen(false);
-                            }}
-                            className="mt-1 flex w-full items-center justify-between border-t border-white/10 px-4 py-2.5 text-xs font-semibold text-red-400 transition-colors hover:bg-white/10"
-                          >
-                            <span>Remove from Library</span>
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                        )}
-                      </motion.div>
+                        <span>
+                          {firstEpisodeWatched
+                            ? `Mark E${firstEpisodeNumber} Unwatched`
+                            : `Mark E${firstEpisodeNumber} Watched`}
+                        </span>
+                        <CheckCircle2
+                          className={`h-4 w-4 ${
+                            firstEpisodeWatched ? 'text-[#0A84FF]' : 'opacity-75'
+                          }`}
+                        />
+                      </button>
                     )}
-                  </AnimatePresence>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.div>
+
+                    <div className="my-1 border-t border-white/10 pt-1">
+                      <p className="px-4 py-1 text-[10px] font-bold tracking-wider text-gray-400 uppercase">
+                        Watch Status
+                      </p>
+                      {STATUS_OPTIONS.map((status) => {
+                        const selected = watchStatus === status;
+                        return (
+                          <button
+                            key={status}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            onClick={() => {
+                              setWatchStatus(anime.id, status, resolvedTitle);
+                              setWatchlistOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between px-4 py-2 text-xs font-semibold transition-colors hover:bg-white/10 ${
+                              selected ? 'text-[#0A84FF]' : 'text-white/90'
+                            }`}
+                          >
+                            <span>{WATCH_STATUS_LABELS[status]}</span>
+                            {selected && <Check className="h-3.5 w-3.5" />}
+                          </button>
+                        );
+                      })}
+                      {watchStatus && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWatchStatus(anime.id, null, resolvedTitle);
+                            setWatchlistOpen(false);
+                          }}
+                          className="mt-1 w-full border-t border-white/10 px-4 py-2 text-left text-xs font-semibold text-red-400 hover:bg-white/10"
+                        >
+                          Remove from List
+                        </button>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
         </div>
 
         {/* Compact Year, Runtime & Advisory Metadata Row directly under Play */}
@@ -742,12 +625,10 @@ export function DetailHeroSection({
           </span>
         </div>
 
-        {/* Liquid Glass Rating Metrics Row */}
+        {/* Feature 3: Horizontally Scrollable External Rating Metrics Row */}
         <RatingMetricsRow
           metrics={externalMetrics}
-          malId={effectiveMalId}
-          anilistId={effectiveAnilistId}
-          className="mt-2.5"
+          className="mt-2.5 -mx-5 px-5 sm:mx-0 sm:px-0"
         />
 
         {/* Writer Credit Line (matching reference screenshots) */}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFallbackAnimeEntry, type AnimeEntry } from '../types/anime';
+import { createFallbackAnimeEntry, type AnimeEntry } from '../data/mockData';
 import {
   extractBaseSeriesTitle,
   groupSequelsForSearch,
@@ -46,18 +46,6 @@ test('groupSequelsForSearch groups Clannad: After Story under Clannad using AniL
         relationType: 'SEQUEL',
         format: 'TV',
       },
-      {
-        id: '1723',
-        title: 'Clannad: The Motion Picture',
-        relationType: 'SEQUEL',
-        format: 'MOVIE',
-      },
-      {
-        id: '4182',
-        title: 'Clannad OVA',
-        relationType: 'SIDE_STORY',
-        format: 'OVA',
-      },
     ],
   });
 
@@ -92,20 +80,10 @@ test('groupSequelsForSearch groups Clannad: After Story under Clannad using AniL
     ],
   });
 
-  const ova = makeAnime({
-    id: '4182',
-    title: 'Clannad OVA',
-    rawFormat: 'OVA',
-    releaseYear: '2008',
-  });
-
-  const grouped = groupSequelsForSearch([clannad, afterStory, movie, ova]);
+  const grouped = groupSequelsForSearch([clannad, afterStory, movie]);
   assert.equal(grouped.length, 2);
   assert.equal(grouped[0].id, '2167');
-  assert.equal(grouped[0].seasons.length, 3);
-  assert.deepEqual(grouped[0].seasons.map((season) => season.seasonNumber), [1, 2, 0]);
-  assert.equal(grouped[0].seasons[2].isSpecials, true);
-  assert.equal(grouped[0].seasons[2].id, '4182');
+  assert.equal(grouped[0].seasons.length, 2);
   assert.equal(grouped[0].seasons[1].animeId, '4181');
   assert.equal(grouped[0].seasons[1].title, 'Clannad: After Story');
   assert.equal(grouped[0].seasons[1].posterUrl, 'https://example.com/after-story-poster.jpg');

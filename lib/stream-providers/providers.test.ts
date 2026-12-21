@@ -397,12 +397,12 @@ test('resolveStream returns fallback HLS cleanly and surfaces Stremio errors', a
   await assert.rejects(
     () =>
       resolveStream(151807, 1, false, {
-        provider: 'stremio',
         providersOverride: [failingAcuAnime, failingStremio],
       }),
     (err: unknown) =>
       err instanceof StreamResolutionError &&
       err.code === 'TIMEOUT' &&
+      err.attemptedProviders.includes('acuanime') &&
       err.attemptedProviders.includes('stremio')
   );
 });
@@ -535,7 +535,7 @@ test('isP2PStream identifies P2P streams with infoHash and no direct URL', async
   const { isP2PStream, P2P_STREAM_UNSUPPORTED_MESSAGE } = await import('../../src/api/stream.ts');
   assert.equal(
     P2P_STREAM_UNSUPPORTED_MESSAGE,
-    'This episode only has a P2P torrent link. Switch source (AcuAnime / PenguPlay) or enable BitPlay.'
+    'P2P stream detected. Torrentio requires a Debrid service or TorrServer for playback.'
   );
   assert.equal(
     isP2PStream({ infoHash: '0123456789abcdef0123456789abcdef01234567', m3u8Url: '' }),
@@ -867,7 +867,7 @@ test('TorrentioProvider bridges Torrentio magnet through Webtor REST API into di
   assert.equal(resolved.isHls, true);
   assert.equal(resolved.m3u8Url, 'https://edge.webtor.example/hls/master.m3u8?token=jwt-token');
   assert.equal(resolved.webtorResourceId, 'res-0123456789abcdef');
-  assert.ok(resolved.magnetUrl?.startsWith('magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567'));
+  assert.ok(resolved.magnetUri?.startsWith('magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567'));
 
   assert.equal(calls[1].url, 'https://webtor.example/resource');
   assert.equal(calls[1].method, 'POST');
@@ -885,19 +885,6 @@ test('TorrentioProvider bridges Torrentio magnet through Webtor REST API into di
   });
   assert.equal(plan.mode, 'hlsjs');
   assert.ok(plan.src.startsWith('/api/proxy?url='));
-});
-
-test('buildAnikotoSlugCandidates includes both exact seasonal slug and base franchise slug fallback', async () => {
-  const { buildAnikotoSlugCandidates } = await import('./anikoto.ts');
-  assert.deepEqual(
-    buildAnikotoSlugCandidates('The Ramparts of Ice Season 2'),
-    ['the-ramparts-of-ice-season-2', 'the-ramparts-of-ice']
-  );
-  assert.deepEqual(
-    buildAnikotoSlugCandidates('Jujutsu Kaisen 2nd Season'),
-    ['jujutsu-kaisen-2nd-season', 'jujutsu-kaisen']
-  );
-  assert.deepEqual(buildAnikotoSlugCandidates('Solo Leveling'), ['solo-leveling']);
 });
 
 

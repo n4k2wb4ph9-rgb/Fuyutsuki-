@@ -1,23 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Link,
   useLocation,
   useNavigate,
   useParams,
   useSearchParams,
 } from 'react-router-dom';
+import { CheckCircle2, ChevronLeft, ListVideo } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { fetchAnimeById } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
-import type { AnimeEntry } from '../types/anime';
+import type { AnimeEntry } from '../data/mockData';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
 import { getSavedResumeTime } from '../utils/catalog';
-import {
-  getAnimeArtworkUrl,
-  getAnimeDisplayTitle,
-} from '../utils/animePresentation';
-import { useTrackerSync } from '../hooks/useTrackerSync';
-import { TrackerSyncStatus } from '../components/TrackerSyncStatus';
-import { toLocalWatchStatus } from '../services/tracking';
 import {
   AppleTVPlayer,
   STREAM_PROVIDER_OPTIONS,
@@ -34,23 +29,14 @@ export function WatchPage() {
     getAnimeById,
     registerEntries,
     settings,
-    updateSubtitles,
     watchHistory,
     recordWatchHistory,
     isEpisodeWatched,
     toggleEpisodeWatched,
-    isFavorite,
-    toggleFavorite,
     showToast,
-    getWatchStatus,
-    setWatchStatus,
   } = useAppState();
 
-  const rawSeasonNumber = searchParams.get('s');
-  const parsedSeasonNumber = rawSeasonNumber === null ? Number.NaN : Number(rawSeasonNumber);
-  const seasonNum = Number.isInteger(parsedSeasonNumber) && parsedSeasonNumber >= 0
-    ? parsedSeasonNumber
-    : 1;
+  const seasonNum = Math.max(1, Number(searchParams.get('s') || '1') || 1);
   const episodeNum = Math.max(1, Number(searchParams.get('e') || '1') || 1);
   const rawTimeParam = Number(searchParams.get('t') || '0');
   const rawKitsuParam = Number(searchParams.get('kitsuId') || '0');
@@ -65,11 +51,9 @@ export function WatchPage() {
   const [aioMeta, setAioMeta] = useState<AioMetaData | null>(null);
 
   const [audioMode, setAudioMode] = useState<'SUB' | 'DUB'>(settings.defaultAudio);
-  const [provider, setProvider] = useState<StreamProviderId>(() =>
-    settings.defaultAudio === 'DUB'
-      ? settings.preferredServerDub
-      : settings.preferredServerSub
-  );
+  const [provider, setProvider] = useState<StreamProviderId>('auto');
+  const [theaterMode, setTheaterMode] = useState(false);
+  const [episodesOpen, setEpisodesOpen] = useState(false);
 
   useEffect(() => {
     const base = routeAnime ?? getAnimeById(id);
@@ -122,9 +106,7 @@ export function WatchPage() {
   }, [aioMeta, anime]);
 
   const activeSeason =
-    seasons.find((s) => s.seasonNumber === seasonNum) ??
-    seasons.find((s) => s.seasonNumber === 1) ??
-    seasons.find((s) => s.seasonNumber > 0);
+    seasons.find((s) => s.seasonNumber === seasonNum) ?? seasons[0];
   const episodes = activeSeason?.episodes ?? [];
   const activeEpisode =
     episodes.find((ep) => ep.number === episodeNum) ?? episodes[0];
@@ -148,132 +130,161 @@ export function WatchPage() {
       next.delete('t');
       return next;
     });
+    setEpisodesOpen(false);
   };
 
-
-  const totalEps = anime.totalEpisodes ||
-    activeSeason?.episodes.length ||
-    anime.seasons?.find((season) => season.seasonNumber === 1)?.episodes.length;
-  const localStatus = getWatchStatus(anime.id);
-  const {
-    syncState,
-    onPlaybackProgress,
-    onMarkWatched,
-    onStartPlayback,
-  } = useTrackerSync({
-    anilistId: id ?? anime.anilistId ?? anime.id,
-    malId: anime.malId,
-    kitsuId: kitsuId ?? anime.kitsuId,
-    totalEpisodes: totalEps,
-    previousLocalStatus: localStatus,
-    showToast,
-    enableQueueFlush: true,
-  });
-
-  useEffect(() => {
-    onStartPlayback(episodeNum);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anime.id, episodeNum]);
-
-  const displayTitle = getAnimeDisplayTitle(anime, settings.titleLanguage);
-  const playerArtwork = getAnimeArtworkUrl(
-    anime,
-    settings.artworkStyle,
-    'hero',
-    activeEpisode?.imageUrl || anime.heroUrl || anime.posterUrl
-  );
-
   return (
-    <>
-    <AppleTVPlayer
-      variant="fullscreen"
-      kitsuId={kitsuId}
-      anilistId={id ?? anime.id}
-      malId={anime.malId}
-      title={displayTitle}
-      releaseYear={anime.releaseYear}
-      badges={anime.badges}
-      episodeNumber={episodeNum}
-      episodeLabel={
-        anime.mediaFormat === 'MOVIE'
-          ? anime.subtitle || 'Feature Film'
-          : `S${seasonNum} E${episodeNum} · ${activeEpisode?.title || `Episode ${episodeNum}`}`
-      }
-      posterUrl={playerArtwork}
-      audioMode={audioMode}
-      onAudioModeChange={(mode) => {
-        setAudioMode(mode);
-        showToast(`Audio switched to ${mode}`);
-      }}
-      provider={provider}
-      onProviderChange={(srv) => {
-        setProvider(srv);
-        const label =
-          STREAM_PROVIDER_OPTIONS.find((o) => o.id === srv)?.label ?? srv;
-        showToast(`Switched stream source to ${label}`);
-      }}
-      autoSkipIntro={settings.autoSkipIntro}
-      autoplayNext={settings.autoplayNext}
-      subtitlesEnabled={settings.subtitlesEnabled}
-      subtitleStyle={settings.subtitles}
-      subtitleAppearance={settings.subtitles.playerAppearance}
-      onSubtitleAppearanceChange={(nextAppearance) =>
-        updateSubtitles({ playerAppearance: nextAppearance })
-      }
-      volumeBoost={settings.volumeBoost}
-      seekStepSeconds={settings.seekStepSeconds || 10}
-      nextEpisodeLabel={
-        nextEpisode ? `Next: EP ${nextEpisode.number}` : undefined
-      }
-      onNextEpisode={
-        nextEpisode ? () => handleSwitchEpisode(nextEpisode.number) : undefined
-      }
-      onBack={() => navigate(id ? `/anime/${id}` : '/', { state: { anime } })}
-      backLabel={`Back`}
-      isFavorite={isFavorite(anime.id)}
-      onToggleFavorite={() => toggleFavorite(anime.id, displayTitle)}
-      isWatched={isEpisodeWatched(anime.id, seasonNum, episodeNum)}
-      onToggleWatched={() => {
-        toggleEpisodeWatched(anime.id, seasonNum, episodeNum);
-        void onMarkWatched(episodeNum).then((result) => {
-          if (result?.status) {
-            setWatchStatus(anime.id, toLocalWatchStatus(result.status), displayTitle);
-          }
-        });
-      }}
-      episodes={episodes}
-      onSelectEpisode={handleSwitchEpisode}
-      onOpenAnimeDetails={() =>
-        navigate(id ? `/anime/${id}` : '/', { state: { anime } })
-      }
-      initialTime={initialResumeTime}
-      onTimeProgress={(progressPercent, curTime, dur) => {
-        onPlaybackProgress(progressPercent, episodeNum);
-        if (anime?.id) {
-          recordWatchHistory({
-            animeId: anime.id,
-            season: seasonNum,
-            episode: episodeNum,
-            episodeNumber: episodeNum,
-            episodeTitle: activeEpisode?.title || `Episode ${episodeNum}`,
-            currentTime: curTime,
-            duration: dur > 0 ? dur : undefined,
-            progress: progressPercent,
-            title: anime.title,
-            heroUrl: anime.heroUrl || anime.bannerImage || anime.posterUrl,
-            posterUrl: anime.posterUrl,
-          });
-        }
-      }}
-      onNotify={(message) => showToast(message)}
-    />
-    <div className="pointer-events-none fixed bottom-20 left-1/2 z-[60] -translate-x-1/2 rounded-full bg-black/55 px-3 py-1.5 backdrop-blur-md">
-      <TrackerSyncStatus
-        anilist={syncState.anilist}
-        mal={syncState.mal}
-        kitsu={syncState.kitsu}
-      />
+    <div className="min-h-screen bg-black text-white">
+      <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4 pb-24">
+        <div className="flex items-center justify-between gap-3">
+          <Link
+            to={id ? `/anime/${id}` : '/'}
+            state={{ anime }}
+            className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-sm text-white/90 hover:bg-white/10"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            <span className="line-clamp-1">Back to {anime.title}</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() =>
+              toggleEpisodeWatched(anime.id, seasonNum, episodeNum)
+            }
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors ${
+              isEpisodeWatched(anime.id, seasonNum, episodeNum)
+                ? 'border-[#0A84FF]/60 bg-[#0A84FF]/20 text-[#0A84FF]'
+                : 'border-white/15 bg-white/5 text-white/90 hover:bg-white/10'
+            }`}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            <span>
+              {isEpisodeWatched(anime.id, seasonNum, episodeNum)
+                ? 'Watched'
+                : 'Mark Watched'}
+            </span>
+          </button>
+        </div>
+
+        <div aria-label={`Video Player: ${anime.title} Episode ${episodeNum}`}>
+          <AppleTVPlayer
+            kitsuId={kitsuId}
+            anilistId={id ?? anime.id}
+            malId={anime.malId}
+            title={anime.title}
+            episodeNumber={episodeNum}
+            episodeLabel={`S${seasonNum} E${episodeNum} · ${activeEpisode?.title || `Episode ${episodeNum}`}`}
+            posterUrl={activeEpisode?.imageUrl || anime.heroUrl || anime.posterUrl}
+            audioMode={audioMode}
+            onAudioModeChange={(mode) => {
+              setAudioMode(mode);
+              showToast(`Audio switched to ${mode}`);
+            }}
+            provider={provider}
+            onProviderChange={(srv) => {
+              setProvider(srv);
+              const label =
+                STREAM_PROVIDER_OPTIONS.find((o) => o.id === srv)?.label ?? srv;
+              showToast(`Switched stream source to ${label}`);
+            }}
+            autoSkipIntro={settings.autoSkipIntro}
+            autoplayNext={settings.autoplayNext}
+            subtitlesEnabled={settings.subtitlesEnabled}
+            nextEpisodeLabel={
+              nextEpisode ? `Next: EP ${nextEpisode.number}` : undefined
+            }
+            onNextEpisode={
+              nextEpisode
+                ? () => handleSwitchEpisode(nextEpisode.number)
+                : undefined
+            }
+            theaterMode={theaterMode}
+            onToggleTheater={() => setTheaterMode((t) => !t)}
+            initialTime={initialResumeTime}
+            onTimeProgress={(progressPercent, curTime, dur) => {
+              if (anime?.id) {
+                recordWatchHistory({
+                  animeId: anime.id,
+                  season: seasonNum,
+                  episode: episodeNum,
+                  episodeNumber: episodeNum,
+                  episodeTitle: activeEpisode?.title || `Episode ${episodeNum}`,
+                  currentTime: curTime,
+                  duration: dur > 0 ? dur : undefined,
+                  progress: progressPercent,
+                  title: anime.title,
+                  heroUrl: anime.heroUrl || anime.bannerImage || anime.posterUrl,
+                  posterUrl: anime.posterUrl,
+                });
+              }
+            }}
+            onNotify={(message) => showToast(message)}
+            variant={theaterMode ? 'fullscreen' : 'embedded'}
+          />
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-xs uppercase tracking-wide text-white/50">
+            Episode {episodeNum} · {anime.title}
+          </p>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {activeEpisode?.title || `Episode ${episodeNum}`}
+          </h1>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="inline-flex rounded-full border border-white/15 bg-white/5 p-0.5 text-sm">
+              <button
+                type="button"
+                onClick={() => setAudioMode('SUB')}
+                className={`rounded-full px-3 py-1.5 ${
+                  audioMode === 'SUB' ? 'bg-white text-black' : 'text-white/80'
+                }`}
+              >
+                Sub
+              </button>
+              <button
+                type="button"
+                onClick={() => setAudioMode('DUB')}
+                className={`rounded-full px-3 py-1.5 ${
+                  audioMode === 'DUB' ? 'bg-white text-black' : 'text-white/80'
+                }`}
+              >
+                Dub
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setEpisodesOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-sm text-white/90"
+            >
+              <ListVideo className="h-4 w-4" />
+              Episodes ({episodes.length})
+            </button>
+          </div>
+        </div>
+
+        {episodesOpen && (
+          <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
+            <div className="grid max-h-72 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">
+              {episodes.map((ep) => (
+                <button
+                  key={ep.number}
+                  type="button"
+                  onClick={() => handleSwitchEpisode(ep.number)}
+                  className={`rounded-xl px-3 py-2 text-left text-sm ${
+                    ep.number === episodeNum
+                      ? 'bg-white text-black'
+                      : 'bg-black/30 text-white/90 hover:bg-white/10'
+                  }`}
+                >
+                  <span className="font-medium">EP {ep.number}</span>
+                  <span className="ml-2 opacity-80">{ep.title}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
-    </>
   );
 }

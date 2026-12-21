@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search as SearchIcon,
@@ -7,16 +7,10 @@ import {
   X,
   MoreHorizontal,
   Delete,
-  User,
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
-import { fetchAnimePostersByIds } from '../api/anilist';
-import {
-  mergeAnimeSearchResults,
-  searchAnimeEverywhere as searchAnime,
-  searchLocalAnime,
-} from '../api/searchCatalog';
-import type { AnimeEntry } from '../types/anime';
+import { fetchAnimePostersByIds, searchAnime } from '../api/anilist';
+import type { AnimeEntry } from '../data/mockData';
 import { groupSequelsForSearch } from '../utils/searchGrouping';
 import {
   formatSearchResultMeta,
@@ -27,11 +21,6 @@ import {
   type RecentSearchItem,
 } from '../utils/searchHistory';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
-import { fetchAnikuraSearch } from '../services/anikuraCatalog';
-import {
-  AnimeTitleText,
-  useAnimeTitleResolver,
-} from '../components/AnimeTitleText';
 
 const KEYBOARD_ROWS = [
   ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
@@ -62,55 +51,37 @@ interface SpeechRecognitionInstanceLike {
 
 export function SearchPage() {
   const navigate = useNavigate();
-  const getAnimeTitle = useAnimeTitleResolver();
-  const [searchParams, setSearchParams] = useSearchParams();
   const {
     trendingAnime,
     catalogMap,
     registerEntries,
     userProfile,
-    isAuthenticated,
     setProfileOpen,
     isInLibrary,
     toggleLibrary,
     showToast,
   } = useAppState();
 
-  const [query, setQuery] = useState(() => searchParams.get('q')?.trim() || '');
+  const [query, setQuery] = useState('');
   const [isFocused, setIsFocused] = useState(false);
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [isListeningVoice, setIsListeningVoice] = useState(false);
   const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>(() =>
-    isAuthenticated ? readRecentSearches() : []
+    readRecentSearches()
   );
-  const [liveResults, setLiveResults] = useState<{
-    query: string;
-    entries: AnimeEntry[];
-  } | null>(null);
+  const [liveResults, setLiveResults] = useState<AnimeEntry[] | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const attemptedPosterIdsRef = useRef<Set<string>>(new Set());
 
-  // Clear or hydrate recent searches when authentication changes
+  // Sync recent searches to storage whenever modified
   useEffect(() => {
-    if (!isAuthenticated) {
-      setRecentSearches([]);
-      return;
-    }
-    setRecentSearches(readRecentSearches());
-  }, [isAuthenticated]);
+    writeRecentSearches(recentSearches);
+  }, [recentSearches]);
 
-  // Sync recent searches to storage only while signed in
+  // Hydrate missing posters for default or stored recent items from AniList once
   useEffect(() => {
-    if (isAuthenticated) {
-      writeRecentSearches(recentSearches);
-    }
-  }, [isAuthenticated, recentSearches]);
-
-  // Hydrate missing posters for stored recent items when signed in
-  useEffect(() => {
-    if (!isAuthenticated || recentSearches.length === 0) return;
     const missingNumericIds = recentSearches
       .filter(
         (item) =>
@@ -141,7 +112,7 @@ export function SearchPage() {
       });
 
     return () => controller.abort();
-  }, [isAuthenticated, recentSearches]);
+  }, [recentSearches]);
 
   // Close row action menus on outside click or Escape; also dismiss search focus on Escape
   useEffect(() => {
@@ -169,20 +140,7 @@ export function SearchPage() {
     };
   }, [openMenuKey]);
 
-
-  // Keep /search?q= in sync for shareable searches (no searchParams dep → avoids loops)
-  useEffect(() => {
-    const trimmed = query.trim();
-    const current = new URLSearchParams(window.location.search).get('q')?.trim() || '';
-    if (trimmed === current) return;
-    if (!trimmed) {
-      if (current) setSearchParams({}, { replace: true });
-      return;
-    }
-    setSearchParams({ q: trimmed }, { replace: true });
-  }, [query, setSearchParams]);
-
-  // Prefer the Anikura search index, retaining the multi-source catalog as fallback.
+  // Live AniList debounced query search
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -191,50 +149,21 @@ export function SearchPage() {
       return;
     }
 
-    // Keep local title matches available for short queries; remote search
-    // providers need at least two characters to return useful results.
-    if (trimmed.length < 2) {
-      setLiveResults({ query: trimmed, entries: [] });
-      setIsLoading(false);
-      return;
-    }
-
     const controller = new AbortController();
     setIsLoading(true);
     const timer = window.setTimeout(async () => {
       try {
-        let entries: AnimeEntry[] = [];
-        try {
-          entries = await fetchAnikuraSearch(trimmed, {
-            light: true,
-            signal: controller.signal,
-          });
-        } catch {
-          // Anikura is primary; the established search providers remain the fallback.
-        }
-        if (controller.signal.aborted) return;
-        if (entries.length === 0) {
-          entries = await searchAnime(trimmed, 50, controller.signal, (primary) => {
-            if (controller.signal.aborted) return;
-            registerEntries(primary);
-            setLiveResults({ query: trimmed, entries: primary });
-          });
-        }
-        if (controller.signal.aborted) return;
-        registerEntries(entries);
-        setLiveResults({ query: trimmed, entries });
-      } catch (err) {
+        const res = await searchAnime(trimmed, 24, controller.signal);
         if (!controller.signal.aborted) {
-          // Keep prior results if any; otherwise empty list (not null) so UI shows "No Results".
-          setLiveResults((prev) =>
-            prev?.query === trimmed ? prev : { query: trimmed, entries: [] }
-          );
-          console.warn('[search]', err);
+          registerEntries(res);
+          setLiveResults(res);
         }
+      } catch {
+        if (!controller.signal.aborted) setLiveResults(null);
       } finally {
         if (!controller.signal.aborted) setIsLoading(false);
       }
-    }, 300);
+    }, 220);
 
     return () => {
       window.clearTimeout(timer);
@@ -243,18 +172,19 @@ export function SearchPage() {
   }, [query, registerEntries]);
 
   const activeResults = useMemo(() => {
-    const trimmed = query.trim();
-    if (!trimmed) return [];
-    const localMatches = mergeAnimeSearchResults(
-      searchLocalAnime(Object.values(catalogMap), trimmed),
-      searchLocalAnime(trendingAnime, trimmed)
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    if (liveResults && liveResults.length > 0) {
+      return groupSequelsForSearch(liveResults);
+    }
+    const localMatches = trendingAnime.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.genre.toLowerCase().includes(q) ||
+        item.studio.toLowerCase().includes(q)
     );
-    const results =
-      liveResults?.query === trimmed
-        ? mergeAnimeSearchResults(liveResults.entries, localMatches)
-        : localMatches;
-    return groupSequelsForSearch(results).slice(0, 24);
-  }, [query, liveResults, trendingAnime, catalogMap]);
+    return groupSequelsForSearch(localMatches).slice(0, 12);
+  }, [query, liveResults, trendingAnime]);
 
   const handleDismissFocus = () => {
     setQuery('');
@@ -273,21 +203,17 @@ export function SearchPage() {
     posterUrl?: string;
     animeEntry?: AnimeEntry;
   }) => {
-    if (isAuthenticated) {
-      setRecentSearches((prev) =>
-        upsertRecentSearch(prev, {
-          id: entry.id,
-          title: entry.title,
-          mediaFormat:
-            entry.mediaFormat ||
-            (entry.rawFormat?.toUpperCase() === 'MOVIE' ? 'MOVIE' : 'TV'),
-          rawFormat: entry.rawFormat,
-          releaseYear: entry.releaseYear || '2025',
-          genre: entry.genre || 'Anime',
-          posterUrl: entry.posterUrl,
-        })
-      );
-    }
+    setRecentSearches((prev) =>
+      upsertRecentSearch(prev, {
+        id: entry.id,
+        title: entry.title,
+        mediaFormat: entry.mediaFormat,
+        rawFormat: entry.rawFormat,
+        releaseYear: entry.releaseYear || '2025',
+        genre: entry.genre || 'Anime',
+        posterUrl: entry.posterUrl,
+      })
+    );
     setShowKeyboard(false);
     setIsFocused(false);
     navigate(`/anime/${entry.id}`, {
@@ -379,14 +305,10 @@ export function SearchPage() {
           <button
             type="button"
             onClick={() => setProfileOpen(true)}
-            aria-label={isAuthenticated ? `Open ${userProfile.name} profile` : 'Sign in or open account menu'}
+            aria-label={`Open ${userProfile.name} profile`}
             className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-tr from-[#0A84FF] to-[#5E5CE6] text-xs font-bold tracking-wider text-white ring-1 ring-white/20 transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
           >
-            {isAuthenticated ? (
-              userProfile.name.slice(0, 2).toUpperCase()
-            ) : (
-              <User className="h-5 w-5" aria-hidden="true" />
-            )}
+            {userProfile.name.slice(0, 2).toUpperCase()}
           </button>
         </div>
       </div>
@@ -470,25 +392,6 @@ export function SearchPage() {
       <main className="relative z-30 mx-auto max-w-3xl px-5 pt-2 sm:px-8">
         <AnimatePresence mode="wait">
           {!hasQuery ? (
-            !isAuthenticated ? (
-              <motion.section
-                key="guest-search-empty"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                aria-label="Search Anime"
-              >
-                <div className="border-t border-white/10 py-14 text-center">
-                  <p className="text-base font-semibold text-white/80">
-                    Search anime series or movies
-                  </p>
-                  <p className="mt-1 text-sm text-[#8E8E93]">
-                    Log in to save your recent searches across sessions.
-                  </p>
-                </div>
-              </motion.section>
-            ) : (
             <motion.section
               key="recent-searched-list"
               initial={{ opacity: 0, y: 6 }}
@@ -556,9 +459,8 @@ export function SearchPage() {
                             <div className="relative aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-[10px] bg-[#1C1C1E] ring-1 ring-white/10 sm:w-16">
                               <ArtworkDisplay
                                 imageUrl={posterUrl}
-                                alt={getAnimeTitle(catalogMatch || item)}
+                                alt={item.title}
                                 title={posterUrl ? undefined : item.title}
-                                anime={catalogMatch || item}
                                 artTheme={catalogMatch?.artTheme}
                                 variant="poster"
                                 className="h-full w-full object-cover"
@@ -566,7 +468,7 @@ export function SearchPage() {
                             </div>
                             <div className="min-w-0 flex-1">
                               <p className="line-clamp-2 text-[16px] font-bold leading-snug tracking-tight text-white transition-colors group-hover:text-[#0A84FF] sm:text-[17px]">
-                                <AnimeTitleText anime={catalogMatch || item} />
+                                {item.title}
                               </p>
                               <p className="mt-0.5 truncate text-[13px] font-medium text-[#8E8E93] sm:text-sm">
                                 {metaLine}
@@ -582,7 +484,7 @@ export function SearchPage() {
                                 e.stopPropagation();
                                 setOpenMenuKey(menuOpen ? null : menuKey);
                               }}
-                              aria-label={`${getAnimeTitle(catalogMatch || item)} options`}
+                              aria-label={`${item.title} options`}
                               aria-expanded={menuOpen}
                               className="flex h-11 w-11 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                             >
@@ -608,7 +510,7 @@ export function SearchPage() {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    toggleLibrary(item.id, getAnimeTitle(catalogMatch || item));
+                                    toggleLibrary(item.id, item.title);
                                     setOpenMenuKey(null);
                                   }}
                                   className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/10"
@@ -637,7 +539,6 @@ export function SearchPage() {
                 </ul>
               )}
             </motion.section>
-            )
           ) : (
             <motion.section
               key="active-search-results"
@@ -708,9 +609,8 @@ export function SearchPage() {
                             <div className="relative aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-[10px] bg-[#1C1C1E] ring-1 ring-white/10 sm:w-16">
                               <ArtworkDisplay
                                 imageUrl={item.posterUrl}
-                                alt={getAnimeTitle(item)}
+                                alt={item.title}
                                 title={item.posterUrl ? undefined : item.title}
-                                anime={item}
                                 artTheme={item.artTheme}
                                 variant="poster"
                                 className="h-full w-full object-cover"
@@ -718,7 +618,7 @@ export function SearchPage() {
                             </div>
                             <div className="min-w-0 flex-1">
                               <p className="line-clamp-2 text-[16px] font-bold leading-snug tracking-tight text-white transition-colors group-hover:text-[#0A84FF] sm:text-[17px]">
-                                <AnimeTitleText anime={item} />
+                                {item.title}
                               </p>
                               <p className="mt-0.5 truncate text-[13px] font-medium text-[#8E8E93] sm:text-sm">
                                 {metaLine}
@@ -734,7 +634,7 @@ export function SearchPage() {
                                 e.stopPropagation();
                                 setOpenMenuKey(menuOpen ? null : menuKey);
                               }}
-                              aria-label={`${getAnimeTitle(item)} options`}
+                              aria-label={`${item.title} options`}
                               aria-expanded={menuOpen}
                               className="flex h-11 w-11 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                             >
@@ -765,7 +665,7 @@ export function SearchPage() {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    toggleLibrary(item.id, getAnimeTitle(item));
+                                    toggleLibrary(item.id, item.title);
                                     setOpenMenuKey(null);
                                   }}
                                   className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/10"

@@ -4,30 +4,19 @@ import { motion } from 'framer-motion';
 import { Play, Tv } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
-import { AnimeTitleText } from '../components/AnimeTitleText';
-import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { HeroTitle } from '../components/HeroTitle';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
-import { AmbientColorBackdrop } from '../components/AmbientColorBackdrop';
-import { useAnimeTitleLogo } from '../hooks/useAnimeTitleLogo';
 
 export function AppleTvPage() {
-  const {
-    trendingAnime,
-    openPlayer,
-    isLoadingTrending,
-    reloadTrending,
-    settings,
-  } = useAppState();
+  const { trendingAnime, openPlayer, isLoadingTrending, reloadTrending } =
+    useAppState();
   const tvShows = trendingAnime.filter((item) => item.mediaFormat !== 'MOVIE');
   const list = tvShows.length > 0 ? tvShows : trendingAnime;
   const featured = list[0];
-  const tmdbFeaturedLogo = useAnimeTitleLogo(featured);
 
   const [aioFeatured, setAioFeatured] = useState<AioMetaData | null>(null);
   const [aioFeaturedResolved, setAioFeaturedResolved] = useState(false);
   const [aioFeaturedLogoFailed, setAioFeaturedLogoFailed] = useState(false);
-  const [tmdbFeaturedLogoFailed, setTmdbFeaturedLogoFailed] = useState(false);
 
   useEffect(() => {
     if (!featured?.id) {
@@ -39,7 +28,6 @@ export function AppleTvPage() {
     setAioFeatured(null);
     setAioFeaturedResolved(false);
     setAioFeaturedLogoFailed(false);
-    setTmdbFeaturedLogoFailed(false);
     fetchAioMeta(featured.id, {
       title: featured.title,
       type: featured.mediaFormat === 'MOVIE' ? 'movie' : 'series',
@@ -58,35 +46,21 @@ export function AppleTvPage() {
   }, [featured?.id, featured?.title, featured?.mediaFormat]);
 
   const featuredPoster = featured?.posterUrl || aioFeatured?.poster || '';
-  const aioFeaturedLogoUrl =
+  const featuredLogoUrl =
     !aioFeaturedLogoFailed &&
     aioFeatured?.logo &&
     aioFeatured.logo.trim() &&
     aioFeatured.logo.trim() !== featuredPoster
       ? aioFeatured.logo.trim()
       : '';
-  const featuredLogoUrl =
-    (!tmdbFeaturedLogoFailed && tmdbFeaturedLogo) || aioFeaturedLogoUrl;
   const featuredBackdropUrl =
     aioFeatured?.background ||
-    featured?.anikuraBanner ||
     featured?.bannerImage ||
     featured?.heroUrl ||
     featured?.posterUrl;
-  const featuredDisplayTitle = featured
-    ? getAnimeDisplayTitle(featured, settings.titleLanguage)
-    : '';
 
   return (
-    <div className="relative isolate min-h-screen pb-16 text-white">
-      <AmbientColorBackdrop
-        enabled={settings.dynamicAmbientColors}
-        imageUrl={featuredBackdropUrl}
-        fullPage={settings.fullPageAmbientColors}
-        colorHex={featured?.coverColor || featured?.artTheme?.accent}
-        intensity={settings.ambientColorIntensity}
-        testId="tv-ambient-background"
-      />
+    <div className="min-h-screen pb-16">
       <header className="mx-auto flex max-w-7xl items-center justify-between pt-5 pr-5 pb-4 pl-[72px] sm:pt-6 sm:pr-8 min-[1400px]:pl-8">
         <div className="flex items-center gap-2.5">
           <Tv className="h-7 w-7 text-gray-900 dark:text-white" aria-hidden="true" />
@@ -109,8 +83,7 @@ export function AppleTvPage() {
                 featured.heroUrl ||
                 featured.posterUrl
               }
-              alt={featuredDisplayTitle}
-              anime={featured}
+              alt={featured.title}
               artTheme={featured.artTheme}
               variant="hero"
               className="absolute inset-0"
@@ -122,17 +95,13 @@ export function AppleTvPage() {
                 Featured TV Series
               </p>
               <HeroTitle
-                title={featuredDisplayTitle}
+                title={featured.title}
                 logoUrl={featuredLogoUrl}
-                mediaFormat="TV"
                 loading={!aioFeaturedResolved}
                 align="left"
                 maxHeightClassName="max-h-[76px] sm:max-h-[96px]"
                 textClassName="text-3xl sm:text-5xl"
-                onLogoError={() => {
-                  if (tmdbFeaturedLogo && !tmdbFeaturedLogoFailed) setTmdbFeaturedLogoFailed(true);
-                  else setAioFeaturedLogoFailed(true);
-                }}
+                onLogoError={() => setAioFeaturedLogoFailed(true)}
               />
               <p className="mt-2.5 max-w-xl line-clamp-2 text-sm text-gray-300">
                 {featured.synopsis}
@@ -204,13 +173,12 @@ export function AppleTvPage() {
                         imageUrl={item.posterUrl}
                         alt={item.title}
                         title={item.posterUrl ? undefined : item.title}
-                        anime={item}
                         artTheme={item.artTheme}
                         variant="poster"
                       />
                     </div>
                     <p className="mt-2 truncate text-sm font-bold tracking-tight text-gray-900 dark:text-white">
-                      <AnimeTitleText anime={item} />
+                      {item.title}
                     </p>
                     <p className="truncate text-xs text-gray-600 dark:text-gray-400">
                       {item.categoryLabel}

@@ -9,12 +9,8 @@ import {
 import { ChevronLeft, MoreHorizontal } from 'lucide-react';
 import { fetchStaffProfile } from '../api/anilist';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
-import {
-  AnimeTitleText,
-  useAnimeTitleResolver,
-} from '../components/AnimeTitleText';
 import { useAppState } from '../context/AppStateContext';
-import type { ArtTheme } from '../types/anime';
+import type { ArtTheme } from '../data/mockData';
 import {
   categorizeActorFilmography,
   type ActorFilmographyCategory,
@@ -41,7 +37,6 @@ interface CategoryLocationState {
 }
 
 export function PersonCategoryPage() {
-  const getAnimeTitle = useAnimeTitleResolver();
   const { id, category } = useParams<{ id: string; category: string }>();
   const [searchParams] = useSearchParams();
   const location = useLocation();
@@ -135,9 +130,9 @@ export function PersonCategoryPage() {
       if (navigator.clipboard) {
         await navigator.clipboard.writeText(url);
       }
-      showToast(`Copied link to ${getAnimeTitle(work)}`);
+      showToast(`Copied link to ${work.title}`);
     } catch {
-      showToast(`Ready to share ${getAnimeTitle(work)}`);
+      showToast(`Ready to share ${work.title}`);
     }
   };
 
@@ -199,15 +194,14 @@ export function PersonCategoryPage() {
                   <div className="flex items-center gap-4 pt-2.5 sm:gap-5">
                     <Link
                       to={`/anime/${work.id}`}
-                      aria-label={getAnimeTitle(work)}
+                      aria-label={work.title}
                       className="pb-2.5 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                     >
                       <div className="relative aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-[10px] bg-[#1C1C1E] sm:w-16">
                         <ArtworkDisplay
                           imageUrl={work.posterUrl}
-                          alt={getAnimeTitle(work)}
-                          title={work.posterUrl ? undefined : getAnimeTitle(work)}
-                          anime={work}
+                          alt={work.title}
+                          title={work.posterUrl ? undefined : work.title}
                           artTheme={DEFAULT_THEME}
                           variant="poster"
                           className="h-full w-full object-cover"
@@ -221,7 +215,7 @@ export function PersonCategoryPage() {
                         className="group min-w-0 flex-1 py-2 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                       >
                         <p className="truncate text-[16px] font-bold tracking-tight text-white transition-colors group-hover:text-[#0A84FF] sm:text-[17px]">
-                          <AnimeTitleText anime={work} />
+                          {work.title}
                         </p>
                         <p className="mt-0.5 truncate text-sm font-medium text-[#8E8E93] sm:text-[15px]">
                           {work.subtitle}
@@ -236,7 +230,7 @@ export function PersonCategoryPage() {
                             e.stopPropagation();
                             setOpenMenuId(menuOpen ? null : work.id);
                           }}
-                          aria-label={`${getAnimeTitle(work)} options`}
+                          aria-label={`${work.title} options`}
                           aria-expanded={menuOpen}
                           className="flex h-11 w-11 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                         >
@@ -255,7 +249,7 @@ export function PersonCategoryPage() {
                             <button
                               type="button"
                               onClick={() => {
-                                toggleLibrary(work.id, getAnimeTitle(work));
+                                toggleLibrary(work.id, work.title);
                                 setOpenMenuId(null);
                               }}
                               className="w-full px-3.5 py-2 text-left text-xs font-semibold text-white hover:bg-white/10"

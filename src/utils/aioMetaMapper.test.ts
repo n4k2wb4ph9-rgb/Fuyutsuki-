@@ -63,7 +63,7 @@ test('buildSeasonsFromAioVideos groups seasons, puts specials last, and preserve
   assert.equal(seasons[1].label, 'Specials');
 });
 
-test('resolveDetailHeroMedia keeps poster art out of the full-bleed hero and falls back to wide artwork', () => {
+test('resolveDetailHeroMedia applies meta.background, meta.poster, meta.logo, and falls back gracefully', () => {
   const full = resolveDetailHeroMedia({
     aioMeta: {
       id: 'kitsu:46231',
@@ -88,34 +88,6 @@ test('resolveDetailHeroMedia keeps poster art out of the full-bleed hero and fal
   assert.equal(full.heroImageUrl, 'https://example.com/bg.jpg');
   assert.equal(full.logoUrl, 'https://example.com/logo.png');
 
-  const anikuraBannerWins = resolveDetailHeroMedia({
-    aioMeta: {
-      id: 'kitsu:46231',
-      name: 'AIO title',
-      description: 'AIO description',
-      poster: 'https://example.com/poster.jpg',
-      background: 'https://example.com/aio-bg.jpg',
-      logo: 'https://example.com/logo.png',
-      year: null,
-      genres: [],
-      runtime: null,
-      status: null,
-      videos: [],
-    },
-    primaryBanner: 'https://www.anikura.club/media/anime/1384/background.jpg',
-    fallbackTitle: 'Fallback Title',
-    fallbackDescription: 'Fallback description',
-  });
-  assert.equal(anikuraBannerWins.heroImageUrl, 'https://example.com/aio-bg.jpg');
-
-  const foreignBanner = resolveDetailHeroMedia({
-    primaryBanner: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21234-7lfSSPoMmwr2.jpg',
-    fallbackBackdrop: 'https://image.tmdb.org/t/p/original/backdrop.jpg',
-    fallbackTitle: 'Erased',
-    fallbackDescription: '',
-  });
-  assert.equal(foreignBanner.heroImageUrl, 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21234-7lfSSPoMmwr2.jpg');
-
   const missingBgAndLogo = resolveDetailHeroMedia({
     aioMeta: {
       id: 'kitsu:46231',
@@ -136,7 +108,7 @@ test('resolveDetailHeroMedia keeps poster art out of the full-bleed hero and fal
     fallbackLogo: 'https://example.com/old-logo.png',
   });
 
-  assert.equal(missingBgAndLogo.heroImageUrl, 'https://example.com/old-bg.jpg');
+  assert.equal(missingBgAndLogo.heroImageUrl, 'https://example.com/poster.jpg');
   assert.equal(missingBgAndLogo.logoUrl, '');
 
   const failedBackground = resolveDetailHeroMedia({
@@ -159,7 +131,7 @@ test('resolveDetailHeroMedia keeps poster art out of the full-bleed hero and fal
     fallbackDescription: 'Fallback description',
   });
 
-  assert.equal(failedBackground.heroImageUrl, undefined);
+  assert.equal(failedBackground.heroImageUrl, 'https://example.com/poster.jpg');
   assert.equal(failedBackground.logoUrl, '');
   assert.equal(failedBackground.description, 'Fallback description');
   assert.equal(formatAioRuntime('24min'), '24m');

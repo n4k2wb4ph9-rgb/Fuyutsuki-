@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_ANIME_LIST } from '../types/anime';
+import { ALL_ANIME_LIST } from '../data/mockData';
 import {
   buildNavigationGenreShelves,
   formatSearchResultMeta,

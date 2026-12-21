@@ -15,9 +15,9 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
         manifest: {
           id: '/',
-          name: 'Fuyu — Anime',
-          short_name: 'Fuyu',
-          description: 'Fuyu anime streaming and community club built with AniList and Liquid Glass.',
+          name: 'Anikura — Apple TV Anime',
+          short_name: 'Anikura',
+          description: 'Apple TV style anime streaming and community club built with AniList and Liquid Glass.',
           theme_color: '#000000',
           background_color: '#000000',
           display: 'standalone',
@@ -40,14 +40,11 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          // The player loads HLS.js on demand; streaming is unavailable offline,
-          // so avoid downloading its 580 KB bundle during PWA installation.
-          globIgnores: ['**/hls-*.js'],
           // Never serve the SPA shell for API routes (OAuth redirects, auth, etc.)
           navigateFallbackDenylist: [/^\/api\//],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
           type: 'module',
         },
       }),
@@ -71,35 +68,11 @@ export default defineConfig(() => {
       },
     ],
     resolve: {
-      dedupe: [
-        'react',
-        'react-dom',
-        'react/jsx-runtime',
-        'react/jsx-dev-runtime',
-        'react-router-dom',
-        'framer-motion',
-      ],
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
     },
-    optimizeDeps: {
-      include: [
-        'react',
-        'react-dom',
-        'react-dom/client',
-        'react/jsx-runtime',
-        'react/jsx-dev-runtime',
-        'react-router-dom',
-        'framer-motion',
-        'lucide-react',
-        'hls.js',
-      ],
-    },
     server: {
-      host: '0.0.0.0',
-      port: 3000,
-      allowedHosts: true as const,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
