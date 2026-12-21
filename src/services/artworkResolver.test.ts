@@ -107,20 +107,35 @@ test('resolveSeasonFallbackArtwork keeps backgrounds season-specific and falls b
   assert.equal(s1.logoUrl, 'https://tmdb.org/s1-logo.png');
 });
 
-test('resolveCardThumbnailUrl prefers the primary poster and excludes banners', () => {
+test('resolveCardThumbnailUrl preserves AniList covers ahead of provider-imported posters', () => {
   assert.equal(
     resolveCardThumbnailUrl({
       anilistPoster: 'https://s4.anilist.co/cover.jpg',
-      posterUrl: 'https://image.tmdb.org/t/p/original/hero.jpg',
+      posterUrl: 'https://www.anikura.club/imported-blue-box.jpg',
+      anikuraPoster: 'https://www.anikura.club/imported-blue-box.jpg',
     }),
-    'https://image.tmdb.org/t/p/original/hero.jpg'
+    'https://s4.anilist.co/cover.jpg'
   );
   assert.equal(
     resolveCardThumbnailUrl({
-      posterUrl: 'https://image.tmdb.org/t/p/original/hero.jpg',
-      anikuraPoster: 'https://www.anikura.club/poster.jpg',
+      posterUrl: 'https://image.tmdb.org/t/p/original/incorrect-black-clover.jpg',
+      anikuraPoster: 'https://www.anikura.club/black-clover-poster.jpg',
     }),
-    'https://www.anikura.club/poster.jpg'
+    'https://www.anikura.club/black-clover-poster.jpg'
+  );
+  assert.equal(
+    resolveCardThumbnailUrl({
+      posterUrl: 'https://image.tmdb.org/t/p/original/fallback.jpg',
+      bannerImage: 'https://cdn.example/banner.jpg',
+    }),
+    'https://image.tmdb.org/t/p/original/fallback.jpg'
+  );
+  assert.equal(
+    resolveCardThumbnailUrl({
+      preferredPosterUrl: 'https://cdn.example/season-2-poster.jpg',
+      anilistPoster: 'https://s4.anilist.co/season-1-cover.jpg',
+    }),
+    'https://cdn.example/season-2-poster.jpg'
   );
 });
 

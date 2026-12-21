@@ -1102,16 +1102,31 @@ export function DetailPage() {
     (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? undefined
       : seasonFallbackBackdrop || activeTmdbPosterUrl || resolvedDetailArtwork.heroUrl || seasonFallbackPoster;
-  const originalTitleLogoUrl = !aioLogoFailed
+  const originalTitleLogoCandidate = !aioLogoFailed
     ? aioMeta?.logo || anime.logoUrl || undefined
     : undefined;
-  const detailTitleLogoUrl =
-    (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
+  const originalTitleLogoUrl =
+    originalTitleLogoCandidate &&
+    ![
+      aioMeta?.poster,
+      anime.posterUrl,
+      anime.anikuraPoster,
+      activeSeasonMedia.posterUrl,
+    ].includes(originalTitleLogoCandidate)
+      ? originalTitleLogoCandidate
+      : undefined;
+  const detailTitleLogoUrl: string | undefined =
+    ((resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? ''
-      : activeTmdbLogoUrl ||
-        resolvedDetailArtwork.logoUrl ||
-        activeSeasonMedia.logoUrl ||
-        originalTitleLogoUrl;
+      : isNonBaseSeason
+        ? activeTmdbLogoUrl ||
+          activeSeasonMedia.logoUrl ||
+          originalTitleLogoUrl ||
+          resolvedDetailArtwork.logoUrl
+        : activeSeasonMedia.logoUrl ||
+          originalTitleLogoUrl ||
+          activeTmdbLogoUrl ||
+          resolvedDetailArtwork.logoUrl) || undefined;
   const seasonLibraryId =
     activeSeasonAnime.id !== anime.id
       ? activeSeasonAnime.id
