@@ -28,7 +28,7 @@ function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
     <motion.div
       whileHover={{ scale: 1.015 }}
       whileTap={{ scale: 0.985 }}
-      className="w-[300px] shrink-0 sm:w-[340px]"
+      className="min-w-0"
     >
       <Link
         to={`/anime/${anime.id}`}
@@ -81,7 +81,7 @@ function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
   );
 }
 
-interface HomeSpotlightCarouselProps {
+interface HomeSpotlightGridProps {
   id: string;
   title: string;
   categoryLabel: string;
@@ -89,18 +89,18 @@ interface HomeSpotlightCarouselProps {
   items: AnimeEntry[];
 }
 
-export function HomeSpotlightCarousel({
+export function HomeSpotlightGrid({
   id,
   title,
   categoryLabel,
   seeAllTo,
   items,
-}: HomeSpotlightCarouselProps) {
+}: HomeSpotlightGridProps) {
   if (items.length === 0) return null;
 
   return (
     <section aria-labelledby={id}>
-      <div className="px-5 sm:px-8">
+      <div>
         {seeAllTo ? (
           <Link
             to={seeAllTo}
@@ -127,7 +127,7 @@ export function HomeSpotlightCarousel({
         )}
       </div>
 
-      <div className="scrollbar-hide flex gap-3.5 overflow-x-auto px-5 pb-2 sm:gap-4 sm:px-8">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
         {items.map((anime, index) => (
           <SpotlightCard
             key={`${id}-${anime.id}`}

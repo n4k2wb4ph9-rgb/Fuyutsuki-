@@ -69,6 +69,20 @@ import {
   type AboutSheetKind,
 } from '../components/AboutSheetModal';
 
+const HUNTER_X_HUNTER_TMDB_ID = 46298;
+const HUNTER_X_HUNTER_NEUTRAL_POSTER_URL =
+  'https://image.tmdb.org/t/p/original/ueUhynUVf0JoKTB9qmay6hBaMU3.jpg';
+
+function isHunterXHunter(anime: AnimeEntry): boolean {
+  if (anime.tmdbId === HUNTER_X_HUNTER_TMDB_ID || anime.anilistId === 11061) return true;
+  return [anime.title, anime.englishTitle, anime.romajiTitle, anime.nativeTitle]
+    .filter((title): title is string => Boolean(title))
+    .some((title) => {
+      const normalized = title.toLowerCase().replace(/×/g, 'x').replace(/[^a-z0-9]/g, '');
+      return normalized === 'hunterxhunter' || normalized === 'hunterxhunter2011';
+    });
+}
+
 function logSeasonSwitch(
   season: SeasonData | undefined,
   anime: AnimeEntry,
@@ -1098,13 +1112,19 @@ export function DetailPage() {
     activeTmdbArtwork?.logoUrl && activeTmdbArtwork.logoUrl !== failedTmdbLogoUrl
       ? activeTmdbArtwork.logoUrl
       : undefined;
+  const hunterXHunterPosterUrl =
+    isHunterXHunter(anime) || isHunterXHunter(activeSeasonAnime)
+      ? HUNTER_X_HUNTER_NEUTRAL_POSTER_URL
+      : undefined;
   const detailHeroUrl =
     (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? undefined
-      : activeTmdbPosterUrl ||
-        resolvedDetailArtwork.heroUrl ||
-        seasonFallbackBackdrop ||
-        seasonFallbackPoster;
+      : hunterXHunterPosterUrl && hunterXHunterPosterUrl !== failedTmdbPosterUrl
+        ? hunterXHunterPosterUrl
+        : activeTmdbPosterUrl ||
+          resolvedDetailArtwork.heroUrl ||
+          seasonFallbackBackdrop ||
+          seasonFallbackPoster;
   const originalTitleLogoCandidate = !aioLogoFailed
     ? aioMeta?.logo || anime.logoUrl || undefined
     : undefined;
@@ -1197,7 +1217,9 @@ export function DetailPage() {
           hideTopNav={stickyHeaderVisible}
           onReport={() => showToast(`Reported an issue with ${displayTitle}`)}
           onBackgroundError={() => {
-            if (activeTmdbPosterUrl) {
+            if (detailHeroUrl === HUNTER_X_HUNTER_NEUTRAL_POSTER_URL) {
+              setFailedTmdbPosterUrl(HUNTER_X_HUNTER_NEUTRAL_POSTER_URL);
+            } else if (activeTmdbPosterUrl) {
               setFailedTmdbPosterUrl(activeTmdbPosterUrl);
             } else if (resolvedDetailArtwork.heroUrl) {
               resolvedDetailArtwork.reportHeroError();
