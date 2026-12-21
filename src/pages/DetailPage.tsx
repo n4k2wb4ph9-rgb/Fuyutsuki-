@@ -1101,7 +1101,10 @@ export function DetailPage() {
   const detailHeroUrl =
     (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? undefined
-      : seasonFallbackBackdrop || activeTmdbPosterUrl || resolvedDetailArtwork.heroUrl || seasonFallbackPoster;
+      : activeTmdbPosterUrl ||
+        resolvedDetailArtwork.heroUrl ||
+        seasonFallbackBackdrop ||
+        seasonFallbackPoster;
   const originalTitleLogoCandidate = !aioLogoFailed
     ? aioMeta?.logo || anime.logoUrl || undefined
     : undefined;
@@ -1119,14 +1122,11 @@ export function DetailPage() {
     ((resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? ''
       : isNonBaseSeason
-        ? activeTmdbLogoUrl ||
+        ? activeSeasonMedia.logoUrl || undefined
+        : activeTmdbLogoUrl ||
+          resolvedDetailArtwork.logoUrl ||
           activeSeasonMedia.logoUrl ||
-          originalTitleLogoUrl ||
-          resolvedDetailArtwork.logoUrl
-        : activeSeasonMedia.logoUrl ||
-          originalTitleLogoUrl ||
-          activeTmdbLogoUrl ||
-          resolvedDetailArtwork.logoUrl) || undefined;
+          originalTitleLogoUrl) || undefined;
   const seasonLibraryId =
     activeSeasonAnime.id !== anime.id
       ? activeSeasonAnime.id
@@ -1191,6 +1191,7 @@ export function DetailPage() {
           isHeroLoading={(resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason}
           runtimeLabel={runtimeLabel}
           currentSeasonNumber={activeSeasonNumber}
+          isSpecialsSeason={Boolean(currentSeason?.isSpecials || activeSeasonNumber === 0)}
           firstEpisodeNumber={finalDisplayedEpisodes[0]?.number ?? 1}
           seasonEpisodeNumbers={finalDisplayedEpisodes.map((ep) => ep.number)}
           hideTopNav={stickyHeaderVisible}

@@ -360,12 +360,14 @@ export function buildExternalAnimeUrls(params: {
 export function formatPlayButtonLabel(
   mediaFormat?: string | null,
   currentSeasonNumber: number = 1,
-  firstEpisodeNumber: number = 1
+  firstEpisodeNumber: number = 1,
+  isSpecialsSelected = false
 ): string {
   if ((mediaFormat ?? '').trim().toUpperCase() === 'MOVIE') {
     return 'Play';
   }
-  const safeSeason = Number.isFinite(currentSeasonNumber) ? Math.max(0, Math.floor(currentSeasonNumber)) : 1;
+  const rawSeason = Number.isFinite(currentSeasonNumber) ? Math.floor(currentSeasonNumber) : 1;
+  const safeSeason = isSpecialsSelected && rawSeason === 0 ? 0 : Math.max(1, rawSeason);
   const safeEpisode = Number.isFinite(firstEpisodeNumber) && firstEpisodeNumber > 0
     ? Math.floor(firstEpisodeNumber)
     : 1;

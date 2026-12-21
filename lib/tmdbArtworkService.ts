@@ -205,14 +205,14 @@ export function buildSeasonCacheKey(
   seasonNumber: number,
   identity: { anilistId?: number; malId?: number } = {},
 ): string {
-  return `tmdb_metadata_v6_tv_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}_s${seasonNumber}`;
+  return `tmdb_metadata_v7_tv_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}_s${seasonNumber}`;
 }
 
 export function buildMovieCacheKey(
   tmdbId: number,
   identity: { anilistId?: number; malId?: number } = {},
 ): string {
-  return `tmdb_metadata_v6_movie_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}`;
+  return `tmdb_metadata_v7_movie_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}`;
 }
 
 function buildRequestUrl(path: string, params: Record<string, string> = {}): URL {
@@ -275,7 +275,9 @@ export function selectBestNoLangPoster(params: {
   seasonNumber?: number | null;
 }): { poster: TmdbPosterCandidate | null; noLangCount: number; posterUrl: string | null } {
   const seasonNum = params.seasonNumber ?? 1;
-  const allowSeriesPool = seasonNum !== 0;
+  // Only Season 1 is allowed to borrow the series poster pool. Later seasons and
+  // Specials must stay season-scoped and fall back to their own catalog artwork.
+  const allowSeriesPool = seasonNum === 1;
 
   const merged = new Map<string, TmdbPosterCandidate>();
   for (const raw of params.seasonPosters) {
@@ -656,9 +658,7 @@ export async function fetchSeasonArtwork(
           { include_image_language: 'ja,en,null' },
           signal,
         ),
-        seasonNumber === 0
-          ? Promise.resolve({ status: 200, json: { posters: [] } })
-          : tmdbFetchJson(`/tv/${tmdbId}/images`, { include_image_language: 'ja,en,null' }, signal),
+        tmdbFetchJson(`/tv/${tmdbId}/images`, { include_image_language: 'ja,en,null' }, signal),
         tmdbFetchJson(`/tv/${tmdbId}/season/${seasonNumber}/videos`, { include_video_language: 'en,ja,null' }, signal),
         tmdbFetchJson(`/tv/${tmdbId}/videos`, { include_video_language: 'en,ja,null' }, signal),
       ]);
@@ -673,7 +673,7 @@ export async function fetchSeasonArtwork(
     const nativeDetails = asRecord(seasonNativeDetailsRes.json);
     const seasonPostersRaw = asRecord(seasonImagesRes.json)?.posters;
     const seriesPostersRaw = asRecord(seriesImagesRes.json)?.posters;
-    const seasonLogosRaw = asRecord(seasonImagesRes.json)?.logos;
+    const seriesLogosRaw = asRecord(seriesImagesRes.json)?.logos;
 
     const seasonPosters = (Array.isArray(seasonPostersRaw) ? seasonPostersRaw : [])
       .map((item) => asRecord(item) as TmdbPosterCandidate | undefined)
@@ -697,8 +697,9 @@ export async function fetchSeasonArtwork(
       iso_639_1: posterSelection.poster?.iso_639_1 ?? null,
     });
 
-    // Strictly use ONLY this season's logo array — never inherit Season 1's logo.
-    const logoUrl = selectSeasonTitleLogo(seasonLogosRaw);
+    // TMDB logos are series-level assets. Use that original-series logo for Season 1
+    // only; a later season without its own catalog logo should render its text title.
+    const logoUrl = seasonNumber === 1 ? selectSeasonTitleLogo(seriesLogosRaw) : null;
 
     const rawEpisodes = Array.isArray(details?.episodes) ? details!.episodes : [];
     const episodes: TmdbArtworkEpisode[] = [];

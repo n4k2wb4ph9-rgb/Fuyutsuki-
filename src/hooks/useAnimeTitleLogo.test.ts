@@ -20,13 +20,13 @@ function anime(overrides: Partial<AnimeEntry>): AnimeEntry {
   };
 }
 
-test('keeps the existing title artwork ahead of a fuzzy external match', () => {
+test('uses the TMDB series logo before a local fallback', () => {
   assert.equal(
     resolveAnimeTitleLogo(
       anime({ logoUrl: 'https://assets.example/apothecary-diaries-original-logo.png' }),
       'https://image.tmdb.org/t/p/original/unrelated-logo.png'
     ),
-    'https://assets.example/apothecary-diaries-original-logo.png'
+    'https://image.tmdb.org/t/p/original/unrelated-logo.png'
   );
 });
 

@@ -69,8 +69,8 @@ test('ERASED selects the high-resolution language-neutral 2:3 poster and request
   assert.equal(new URL(detailsUrl).searchParams.get('append_to_response'), 'images');
   assert.equal(new URL(detailsUrl).searchParams.get('include_image_language'), 'ja,en,null');
   assert.equal(result.logoPath, '/erased-en-logo.png');
-  assert.equal(result.posterPath, '/neutral-2000-lower.jpg');
-  assert.equal(result.heroUrl, 'https://image.tmdb.org/t/p/original/neutral-2000-lower.jpg');
+  assert.equal(result.posterPath, '/neutral-2000-winner.jpg');
+  assert.equal(result.heroUrl, 'https://image.tmdb.org/t/p/original/neutral-2000-winner.jpg');
   assert.equal(result.width, 2000);
   assert.equal(result.height, 3000);
   assert.equal(result.iso_639_1, null);
@@ -453,13 +453,28 @@ test('ERASED Season 1 merges series/season posters and falls back to the origina
         },
       }), { status: 200 });
     }
+    if (url.pathname === '/3/tv/65250/season/1/images') {
+      return new Response(JSON.stringify({ posters: [
+        { file_path: '/erased-season-950.jpg', iso_639_1: null, width: 950, height: 1425 },
+        { file_path: '/erased-red-2000.jpg', iso_639_1: null, width: 2000, height: 3000 },
+      ] }), { status: 200 });
+    }
+    if (url.pathname === '/3/tv/65250/images') {
+      return new Response(JSON.stringify({
+        posters: [
+          { file_path: '/erased-red-2000.jpg', iso_639_1: null, width: 2000, height: 3000 },
+          { file_path: '/erased-series-950.jpg', iso_639_1: null, width: 950, height: 1425 },
+        ],
+        logos: [
+          { file_path: '/erased-ja-series.png', iso_639_1: 'ja', width: 1200, height: 180 },
+          { file_path: '/erased-en-series.png', iso_639_1: 'en', width: 1200, height: 180 },
+        ],
+      }), { status: 200 });
+    }
     if (url.pathname === '/3/tv/65250/season/1') {
       return new Response(JSON.stringify({
         poster_path: '/erased-season-one.jpg',
-        images: { posters: [
-          { file_path: '/erased-season-950.jpg', iso_639_1: null, width: 950, height: 1425 },
-          { file_path: '/erased-red-2000.jpg', iso_639_1: null, width: 2000, height: 3000 },
-        ] },
+        episodes: [{ episode_number: 1, name: 'The Day It Began' }],
       }), { status: 200 });
     }
     return new Response(JSON.stringify({}), { status: 404 });
@@ -476,8 +491,8 @@ test('ERASED Season 1 merges series/season posters and falls back to the origina
   assert.equal(result.posterPath, '/erased-red-2000.jpg');
   assert.equal(result.heroUrl, 'https://image.tmdb.org/t/p/original/erased-red-2000.jpg');
   assert.equal(result.logoPath, '/erased-en-series.png');
-  assert.ok(requested.some((request) => request.startsWith('/3/tv/65250?language=en-US&append_to_response=images')));
-  assert.ok(requested.some((request) => request.startsWith('/3/tv/65250/season/1?language=en-US&append_to_response=images')));
+  assert.ok(requested.some((request) => request.startsWith('/3/tv/65250/images?include_image_language=ja%2Cen%2Cnull')));
+  assert.ok(requested.some((request) => request.startsWith('/3/tv/65250/season/1/images?include_image_language=ja%2Cen%2Cnull')));
 });
 
 test('uses the matched TMDB season image, resolves AniList/TMDB numbering mismatches, and caches by season', async () => {
@@ -492,6 +507,26 @@ test('uses the matched TMDB season image, resolves AniList/TMDB numbering mismat
         { season_number: 1, name: 'Season 1' },
         { season_number: 5, name: 'My Hero Academia Season 6' },
         { season_number: 8, name: 'Season 8' },
+      ] }), { status: 200 });
+    }
+    if (url.pathname === '/3/tv/99001/season/0/images') {
+      return new Response(JSON.stringify({ posters: [
+        { file_path: '/mha-special-tmdb.jpg', iso_639_1: null, width: 2000, height: 3000 },
+      ] }), { status: 200 });
+    }
+    if (url.pathname === '/3/tv/99001/season/5/images') {
+      return new Response(JSON.stringify({ posters: [
+        { file_path: '/mha-s6-tmdb.jpg', iso_639_1: null, width: 2000, height: 3000 },
+      ] }), { status: 200 });
+    }
+    if (url.pathname === '/3/tv/99001/season/8/images') {
+      return new Response(JSON.stringify({ posters: [
+        { file_path: '/mha-s8-tmdb.jpg', iso_639_1: null, width: 2000, height: 3000 },
+      ] }), { status: 200 });
+    }
+    if (url.pathname === '/3/tv/99001/images') {
+      return new Response(JSON.stringify({ posters: [
+        { file_path: '/mha-series-warm.jpg', iso_639_1: null, width: 2000, height: 3000 },
       ] }), { status: 200 });
     }
     if (url.pathname === '/3/tv/99001/season/0') {
@@ -542,10 +577,13 @@ test('uses the matched TMDB season image, resolves AniList/TMDB numbering mismat
   assert.equal(specials.resolvedSeasonNumber, 0);
   assert.equal(specials.posterPath, '/mha-special-tmdb.jpg');
   assert.equal(specials.logoPath, undefined);
-  assert.deepEqual(requested.filter((path) => path.includes('/season/')), [
+  assert.deepEqual(requested.filter((path) => path.includes('/season/') && !path.includes('/images')), [
     '/3/tv/99001/season/5', '/3/tv/99001/season/8', '/3/tv/99001/season/0',
   ]);
-  assert.equal(requested.filter((path) => path === '/3/tv/99001').length, 3);
+  assert.deepEqual(requested.filter((path) => path.includes('/season/') && path.includes('/images')), [
+    '/3/tv/99001/season/5/images', '/3/tv/99001/season/8/images', '/3/tv/99001/season/0/images',
+  ]);
+  assert.equal(requested.filter((path) => path === '/3/tv/99001').length, 6);
 });
 
 test('movie title logos prefer English over language-neutral candidates', async () => {

@@ -162,7 +162,8 @@ test('deriveExternalRatingMetrics omits missing scores without dashes and comput
 
   assert.equal(formatPlayButtonLabel('MOVIE', 1, 1), 'Play');
   assert.equal(formatPlayButtonLabel('TV', 2, 1), 'Play S2 E1');
-  assert.equal(formatPlayButtonLabel('TV', 0, 1), 'Play S0 E1');
+  assert.equal(formatPlayButtonLabel('TV', 0, 1), 'Play S1 E1');
+  assert.equal(formatPlayButtonLabel('TV', 0, 1, true), 'Play S0 E1');
 
   assert.equal(parseJikanScore({ data: { score: 7.74 } }), '7.74');
   assert.equal(parseJikanScore({ data: { score: 7.7 } }), '7.7');
