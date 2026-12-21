@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAppState } from '../context/AppStateContext';
-import { HomeHeroSection } from '../components/HomeHeroSection';
-import { HomeSpotlightGrid } from '../components/HomeSpotlightGrid';
+import { HomeSpotlightCarousel } from '../components/HomeSpotlightCarousel';
 import {
   HomeContinueWatchingSection,
   HomePosterGrid,
   HomeTop10Grid,
 } from '../components/HomeGridSections';
 import {
-  buildAniListHeroDeck,
   buildHomeCarouselCollections,
   HOME_HERO_FEED_REFRESH_INTERVAL_MS,
 } from '../utils/homeCarousels';
@@ -32,7 +30,6 @@ export function HomePage() {
 
   const {
     trendingAnime,
-    heroAnime,
     reloadTrending,
     registerEntries,
   } = useAppState();
@@ -107,9 +104,11 @@ export function HomePage() {
         allToRegister.push(...moviesResult.value);
       }
 
+      const nextGenres: Record<string, AnimeEntry[]> = {};
       HOME_GENRES.forEach((genre, idx) => {
         const res = genreResults[idx];
         if (res?.status === 'fulfilled') {
+          nextGenres[genre] = res.value;
           allToRegister.push(...res.value);
         }
       });
@@ -137,11 +136,6 @@ export function HomePage() {
   }, [homeFeedRefreshKey, registerEntries]);
 
   const homeTrending = anikuraTrending.length > 0 ? anikuraTrending : trendingAnime;
-  const heroSlides = useMemo(
-    () => buildAniListHeroDeck(homeTrending.length > 0 ? homeTrending : heroAnime, 5),
-    [homeTrending, heroAnime]
-  );
-
   const collections = useMemo(
     () =>
       buildHomeCarouselCollections({
@@ -154,10 +148,15 @@ export function HomePage() {
   );
 
   return (
-    <div className="min-h-screen bg-black pb-28 text-white">
-      <HomeHeroSection slides={heroSlides} />
+    <div className="min-h-screen overflow-x-clip bg-black pb-28 text-white">
+      <main className="mx-auto min-w-0 max-w-7xl space-y-10 px-5 pt-9 sm:space-y-12 sm:px-8 sm:pt-12">
+        <header className="space-y-2">
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Discover anime</h1>
+          <p className="max-w-2xl text-sm text-white/60 sm:text-base">
+            Browse series and films by what you want to watch.
+          </p>
+        </header>
 
-      <main className="mx-auto max-w-7xl space-y-9 pt-4 sm:space-y-11 sm:pt-6">
         <HomeContinueWatchingSection />
 
         <HomeTop10Grid items={anikuraTop.length > 0 ? anikuraTop.slice(0, 10) : collections.top10} />
@@ -169,7 +168,7 @@ export function HomePage() {
           items={collections.tvShows}
         />
 
-        <HomeSpotlightGrid
+        <HomeSpotlightCarousel
           id="heading-anime-comedies"
           title="Anime Comedies"
           categoryLabel="Comedy"
@@ -212,7 +211,7 @@ export function HomePage() {
           items={collections.comedy}
         />
 
-        <HomeSpotlightGrid
+        <HomeSpotlightCarousel
           id="heading-action-spotlights"
           title="Action Spotlights"
           categoryLabel="Action"

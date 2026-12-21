@@ -11,7 +11,7 @@ interface TmdbPosterArtworkProps {
   className?: string;
 }
 
-/** Load TMDB poster art only as carousel cards approach the viewport. */
+/** Load TMDB poster art only as cards approach the viewport. */
 export function TmdbPosterArtwork({
   anime,
   alt,

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { AnimeEntry } from '../types/anime';
 import { ArtworkDisplay } from './ArtworkDisplay';
+import { TmdbPosterArtwork } from './TmdbPosterArtwork';
 import {
   AnimeTitleText,
   useAnimeTitleResolver,
@@ -28,7 +29,6 @@ interface ContinueItemCardModel {
   title: string;
   episodeLabel: string;
   imageUrl?: string;
-  logoUrl?: string;
   artTheme: AnimeEntry['artTheme'];
   progressPct: number;
   resumeTime?: number;
@@ -41,6 +41,7 @@ export function HomeContinueWatchingSection() {
   const getAnimeTitle = useAnimeTitleResolver();
   const {
     isAuthenticated,
+    requestAuth,
     watchHistory,
     catalogMap,
     trendingAnime,
@@ -50,7 +51,6 @@ export function HomeContinueWatchingSection() {
     toggleLibrary,
   } = useAppState();
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
-  const [failedLogos, setFailedLogos] = useState<Record<string, boolean>>({});
   const menuContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -78,15 +78,6 @@ export function HomeContinueWatchingSection() {
     if (!isAuthenticated) {
       return [];
     }
-
-    const resolveValidLogo = (anime?: AnimeEntry): string | undefined => {
-      const logo = anime?.logoUrl?.trim();
-      if (!logo) return undefined;
-      const posters = [anime?.posterUrl, anime?.anikuraPoster, anime?.anilistPoster]
-        .map((u) => u?.trim())
-        .filter((u): u is string => Boolean(u));
-      return posters.includes(logo) ? undefined : logo;
-    };
 
     if (watchHistory.length > 0) {
       const seenAnime = new Set<string>();
@@ -128,14 +119,12 @@ export function HomeContinueWatchingSection() {
             catalogAnime?.episodeDurationMinutes ?? 24
           ),
           imageUrl:
-            catalogAnime?.anikuraBanner ||
-            catalogAnime?.bannerImage ||
-            catalogAnime?.heroUrl ||
-            rec.heroUrl ||
             catalogAnime?.anikuraPoster ||
             catalogAnime?.posterUrl ||
-            rec.posterUrl,
-          logoUrl: resolveValidLogo(catalogAnime),
+            rec.posterUrl ||
+            catalogAnime?.heroUrl ||
+            catalogAnime?.bannerImage ||
+            rec.heroUrl,
           artTheme: catalogAnime?.artTheme ?? {
             from: '#111827',
             via: '#1f2937',
@@ -170,12 +159,7 @@ export function HomeContinueWatchingSection() {
         { season: 1, episodeNumber: 1 },
         anime.episodeDurationMinutes ?? 24
       ),
-      imageUrl:
-        anime.anikuraBanner ||
-        anime.bannerImage ||
-        anime.heroUrl ||
-        anime.posterUrl,
-      logoUrl: resolveValidLogo(anime),
+      imageUrl: anime.bannerImage || anime.heroUrl || anime.posterUrl,
       artTheme: anime.artTheme,
       progressPct: 0,
       isHistoryRecord: false,
@@ -183,45 +167,69 @@ export function HomeContinueWatchingSection() {
     }));
   })();
 
+  if (!isAuthenticated) {
+    return (
+      <section aria-labelledby="heading-continue-watching">
+        <div className="px-5 sm:px-8">
+          <h2
+            id="heading-continue-watching"
+            className="mb-3.5 text-[22px] font-bold tracking-tight text-white sm:text-2xl"
+          >
+            Continue Watching
+          </h2>
+          <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-5 sm:flex-row sm:items-center">
+            <div>
+              <p className="text-sm font-semibold text-white">
+                Log in to save your watch progress.
+              </p>
+              <p className="mt-0.5 text-xs text-white/60">
+                Sign in to sync watched episodes and resume right where you left off.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => requestAuth('/')}
+              className="min-h-[40px] shrink-0 rounded-full bg-white px-5 py-2 text-xs font-bold text-black transition hover:bg-neutral-200 active:scale-[0.98]"
+            >
+              Log In
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   if (cards.length === 0) return null;
 
   return (
     <section aria-labelledby="heading-continue-watching" ref={menuContainerRef}>
-      <div className="px-4 sm:px-6">
+      <div>
         <Link
           to="/continue-watching"
-          className="group mb-3 inline-flex items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+          className="group mb-3.5 inline-flex items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
         >
           <h2
             id="heading-continue-watching"
-            className="text-[28px] leading-tight font-bold tracking-tight text-white"
+            className="text-[22px] font-bold tracking-tight text-gray-900 sm:text-2xl dark:text-white"
           >
             Continue Watching
           </h2>
           <ChevronRight
-            className="h-6 w-6 text-white/60 transition-transform group-hover:translate-x-0.5 group-hover:text-white"
+            className="h-5 w-5 text-gray-500 transition-transform group-hover:translate-x-0.5 group-hover:text-gray-900 dark:text-gray-400 dark:group-hover:text-white"
             aria-hidden="true"
           />
         </Link>
       </div>
 
-      <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory scrollbar-hidden px-4 pb-2 sm:px-6">
-        {cards.map((card, index) => {
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
+        {cards.map((card) => {
           const isMenuOpen = openMenuKey === card.key;
-          const displayTitle = card.catalogAnime
-            ? getAnimeTitle(card.catalogAnime)
-            : card.title;
-          const showLogo = Boolean(card.logoUrl && !failedLogos[card.logoUrl]);
-
           return (
-            <motion.div
+            <div
               key={card.key}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, delay: Math.min(index * 0.04, 0.24) }}
-              className="relative w-[72vw] max-w-[360px] shrink-0 snap-start"
+              className="relative min-w-0"
             >
-              <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-zinc-900">
+              <div className="relative aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E]">
                 <button
                   type="button"
                   onClick={() =>
@@ -232,64 +240,49 @@ export function HomeContinueWatchingSection() {
                       card.resumeTime
                     )
                   }
-                  aria-label={`Continue watching ${displayTitle} ${card.episodeLabel}`}
+                  aria-label={`Continue watching ${card.catalogAnime ? getAnimeTitle(card.catalogAnime) : card.title} ${card.episodeLabel}`}
                   className="group block h-full w-full text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                 >
-                  <ArtworkDisplay
-                    imageUrl={card.imageUrl}
-                    alt={displayTitle}
-                    anime={card.catalogAnime}
-                    artTheme={card.artTheme}
-                    variant="landscape"
-                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
+                  {card.catalogAnime ? (
+                    <TmdbPosterArtwork
+                      anime={card.catalogAnime}
+                      fallbackImageUrl={card.imageUrl}
+                      alt={getAnimeTitle(card.catalogAnime)}
+                      className="transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  ) : (
+                    <ArtworkDisplay
+                      imageUrl={card.imageUrl}
+                      alt={card.title}
+                      artTheme={card.artTheme}
+                      variant="poster"
+                      className="transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  )}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/95 via-black/35 to-transparent"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-transparent"
                   />
 
-                  {showLogo && card.logoUrl ? (
-                    <div className="pointer-events-none absolute inset-x-4 bottom-10 flex justify-center">
-                      <img
-                        src={card.logoUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedLogos((prev) => ({
-                            ...prev,
-                            [card.logoUrl!]: true,
-                          }))
-                        }
-                        className="max-h-12 max-w-[70%] object-contain drop-shadow-lg"
-                      />
+                  <div className="absolute right-11 bottom-3.5 left-3.5 text-left">
+                    <div className="mt-1 flex items-center gap-1.5 text-[12px] font-semibold text-white/90">
+                      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] bg-white text-black">
+                        <ArrowUpRight className="h-3 w-3 stroke-[2.7]" aria-hidden="true" />
+                      </span>
+                      <span className="truncate tabular-nums">{card.episodeLabel}</span>
                     </div>
-                  ) : (
-                    <p className="pointer-events-none absolute right-11 bottom-9 left-3.5 truncate text-left text-[15px] font-extrabold tracking-tight text-white drop-shadow">
-                      {card.catalogAnime ? (
-                        <AnimeTitleText anime={card.catalogAnime} />
-                      ) : (
-                        card.title
-                      )}
-                    </p>
-                  )}
-
-                  <div className="pointer-events-none absolute right-11 bottom-2.5 left-3.5 flex items-center gap-1.5 text-[13px] font-semibold text-white/90">
-                    <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] bg-white/90 text-black">
-                      <ArrowUpRight className="h-3 w-3 stroke-[2.7]" aria-hidden="true" />
-                    </span>
-                    <span className="truncate tabular-nums">{card.episodeLabel}</span>
                   </div>
                 </button>
 
                 {/* Options trigger button */}
                 <button
                   type="button"
-                  aria-label={`Options for ${displayTitle}`}
+                  aria-label={`Options for ${card.catalogAnime ? getAnimeTitle(card.catalogAnime) : card.title}`}
                   aria-expanded={isMenuOpen}
                   onClick={() =>
                     setOpenMenuKey((prev) => (prev === card.key ? null : card.key))
                   }
-                  className="absolute right-2 bottom-1.5 z-20 flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                  className="absolute right-2.5 bottom-2.5 flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                 >
                   <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -297,16 +290,23 @@ export function HomeContinueWatchingSection() {
                 {card.progressPct > 0 && (
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute right-3.5 bottom-1 left-3.5 h-[2.5px] overflow-hidden rounded-full bg-white/20"
+                    className="pointer-events-none absolute right-3.5 bottom-1.5 left-3.5 h-[3px] overflow-hidden rounded-full bg-white/25"
                   >
                     <div
-                      className="h-full rounded-full bg-white/90"
+                      className="h-full rounded-full bg-white"
                       style={{ width: `${card.progressPct}%` }}
                     />
                   </div>
                 )}
               </div>
 
+              <p className="mt-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-white">
+                {card.catalogAnime ? (
+                  <AnimeTitleText anime={card.catalogAnime} />
+                ) : (
+                  card.title
+                )}
+              </p>
               <AnimatePresence>
                 {isMenuOpen && (
                   <motion.div
@@ -315,7 +315,7 @@ export function HomeContinueWatchingSection() {
                     exit={{ opacity: 0, y: 6, scale: 0.96 }}
                     transition={{ duration: 0.14 }}
                     role="menu"
-                    className="liquid-glass-surface absolute right-2 bottom-11 z-40 w-52 overflow-hidden rounded-2xl py-1.5 shadow-2xl"
+                    className="liquid-glass-surface absolute right-2 bottom-12 z-40 w-52 overflow-hidden rounded-2xl py-1.5 shadow-2xl"
                   >
                     <button
                       type="button"
@@ -369,7 +369,10 @@ export function HomeContinueWatchingSection() {
                         type="button"
                         onClick={() => {
                           setOpenMenuKey(null);
-                          toggleLibrary(card.animeId, displayTitle);
+                          toggleLibrary(
+                            card.animeId,
+                            card.catalogAnime ? getAnimeTitle(card.catalogAnime) : card.title
+                          );
                         }}
                         className="flex w-full items-center gap-2.5 border-t border-white/10 px-4 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/10"
                       >
@@ -380,7 +383,7 @@ export function HomeContinueWatchingSection() {
                   </motion.div>
                 )}
               </AnimatePresence>
-            </motion.div>
+            </div>
           );
         })}
       </div>
@@ -394,80 +397,66 @@ export function HomeTop10Grid({ items }: { items: AnimeEntry[] }) {
 
   return (
     <section aria-labelledby="heading-top-10">
-      <div className="px-4 sm:px-6">
+      <div>
         <Link
           to="/category?type=top10&title=Top+10"
-          className="group mb-3 inline-flex items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+          className="group mb-3.5 inline-flex items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
         >
           <h2
             id="heading-top-10"
-            className="text-[28px] leading-tight font-bold tracking-tight text-white"
+            className="text-[22px] font-bold tracking-tight text-gray-900 sm:text-2xl dark:text-white"
           >
             Top 10
           </h2>
           <ChevronRight
-            className="h-6 w-6 text-white/60 transition-transform group-hover:translate-x-0.5 group-hover:text-white"
+            className="h-5 w-5 text-gray-500 transition-transform group-hover:translate-x-0.5 group-hover:text-gray-900 dark:text-gray-400 dark:group-hover:text-white"
             aria-hidden="true"
           />
         </Link>
       </div>
 
-      <div className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory scrollbar-hidden px-4 pt-1 pb-2 sm:px-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {items.slice(0, 10).map((show, idx) => {
           const rank = idx + 1;
-          const posterSrc = show.anikuraPoster || show.posterUrl || show.anilistPoster;
-          const displayTitle = getAnimeTitle(show);
-
           return (
             <motion.div
               key={`top10-${show.id}`}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, delay: Math.min(idx * 0.035, 0.28) }}
+              whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.96 }}
-              className="w-[150px] shrink-0 snap-start"
+              className="min-w-0"
             >
               <Link
                 to={`/anime/${show.id}`}
                 state={{ anime: show }}
-                aria-label={`#${rank} ${displayTitle}, ${show.genre}`}
-                className="group relative block aspect-[2/3] w-full focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                aria-label={`#${rank} ${getAnimeTitle(show)}, ${show.genre}`}
+                className="group relative block aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E] focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
               >
-                <div className="relative h-full w-full overflow-hidden rounded-xl bg-zinc-900">
-                  <ArtworkDisplay
-                    imageUrl={posterSrc}
-                    alt={displayTitle}
-                    title={posterSrc ? undefined : displayTitle}
-                    anime={show}
-                    artTheme={show.artTheme}
-                    variant="poster"
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
+                <TmdbPosterArtwork
+                  anime={show}
+                  fallbackImageUrl={show.posterUrl}
+                  alt={getAnimeTitle(show)}
+                  className="transition-transform duration-300 group-hover:scale-[1.03]"
+                />
 
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-0 left-0 h-20 w-24 bg-[radial-gradient(circle_at_top_left,rgba(0,0,0,0.65),transparent_72%)]"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 via-black/30 to-transparent"
-                  />
-
-                  <p className="pointer-events-none absolute inset-x-2 bottom-2.5 text-center text-sm font-semibold text-white drop-shadow">
-                    Anime
-                  </p>
-                </div>
-
-                {/* Large rank number sitting slightly over the top-left poster edge */}
+                {/* Top-left contrast scrim & bold solid rank numeral */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-0 left-0 h-20 w-20 bg-[radial-gradient(circle_at_top_left,rgba(0,0,0,0.68),transparent_72%)]"
+                />
                 <span
                   aria-hidden="true"
-                  className={`pointer-events-none absolute -top-2 -left-1.5 z-10 leading-[0.82] font-black tracking-tighter text-white drop-shadow-2xl select-none tabular-nums ${
-                    rank >= 10 ? 'text-[56px]' : 'text-[64px]'
-                  }`}
+                  className="pointer-events-none absolute top-2 left-2.5 text-[34px] leading-none font-black tracking-tighter text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] sm:text-[40px]"
                 >
                   {rank}
                 </span>
+
               </Link>
+              <p className="mt-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-white">
+                <AnimeTitleText anime={show} />
+              </p>
+              <p className="mt-0.5 truncate text-[11px] font-medium text-white/60">
+                {show.genre}
+              </p>
             </motion.div>
           );
         })}
@@ -492,85 +481,62 @@ export function HomePosterGrid({
   const getAnimeTitle = useAnimeTitleResolver();
   if (items.length === 0) return null;
 
-  const typeParam = id.includes('tv')
-    ? 'tv'
-    : id.includes('movies')
-      ? 'movies'
-      : id.includes('genre') ||
-          id.includes('comedy') ||
-          id.includes('fantasy') ||
-          id.includes('action') ||
-          id.includes('drama') ||
-          id.includes('sci-fi')
-        ? 'genre'
-        : 'all';
-  const genreName = id.includes('comedy')
-    ? 'Comedy'
-    : id.includes('fantasy')
-      ? 'Fantasy'
-      : id.includes('action')
-        ? 'Action'
-        : id.includes('drama')
-          ? 'Drama'
-          : id.includes('sci-fi')
-            ? 'Sci-Fi'
-            : title;
-  const targetPath =
-    to ||
-    `/category?type=${typeParam}&title=${encodeURIComponent(title)}&genre=${encodeURIComponent(genreName)}`;
+  const typeParam = id.includes('tv') ? 'tv' : id.includes('movies') ? 'movies' : id.includes('genre') || id.includes('comedy') || id.includes('fantasy') || id.includes('action') || id.includes('drama') || id.includes('sci-fi') ? 'genre' : 'all';
+  const genreName = id.includes('comedy') ? 'Comedy' : id.includes('fantasy') ? 'Fantasy' : id.includes('action') ? 'Action' : id.includes('drama') ? 'Drama' : id.includes('sci-fi') ? 'Sci-Fi' : title;
+  const targetPath = to || `/category?type=${typeParam}&title=${encodeURIComponent(title)}&genre=${encodeURIComponent(genreName)}`;
 
   return (
     <section aria-labelledby={id}>
-      <div className="px-4 sm:px-6">
+      <div>
         <Link
           to={targetPath}
-          className="group mb-3 inline-flex items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+          className="group mb-3.5 inline-flex items-center gap-1 text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
         >
           <h2
             id={id}
-            className="text-[28px] leading-tight font-bold tracking-tight text-white"
+            className="text-[22px] font-bold tracking-tight text-gray-900 sm:text-2xl dark:text-white"
           >
             {title}
           </h2>
           <ChevronRight
-            className="h-6 w-6 text-white/60 transition-transform group-hover:translate-x-0.5 group-hover:text-white"
+            className="h-5 w-5 text-gray-500 transition-transform group-hover:translate-x-0.5 group-hover:text-gray-900 dark:text-gray-400 dark:group-hover:text-white"
             aria-hidden="true"
           />
         </Link>
       </div>
 
-      <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory scrollbar-hidden px-4 pb-2 sm:px-6">
-        {items.map((item, idx) => {
-          const posterSrc = item.anikuraPoster || item.posterUrl || item.anilistPoster;
-          const displayTitle = getAnimeTitle(item);
-          return (
-            <motion.div
-              key={`${id}-${item.id}`}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, delay: Math.min(idx * 0.03, 0.24) }}
-              whileTap={{ scale: 0.96 }}
-              className="w-[135px] shrink-0 snap-start"
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-3.5 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+        {items.map((item) => (
+          <motion.div
+            key={`${id}-${item.id}`}
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.96 }}
+            className="min-w-0"
+          >
+            <Link
+              to={`/anime/${item.id}`}
+              state={{ anime: item }}
+              aria-label={getAnimeTitle(item)}
+              className="group block text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
             >
-              <Link
-                to={`/anime/${item.id}`}
-                state={{ anime: item }}
-                aria-label={displayTitle}
-                className="group block aspect-[2/3] w-full overflow-hidden rounded-xl bg-zinc-900 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-              >
-                <ArtworkDisplay
-                  imageUrl={posterSrc}
-                  alt={displayTitle}
-                  title={posterSrc ? undefined : displayTitle}
+              <div className="aspect-[2/3] w-full overflow-hidden rounded-[14px] border border-white/10 bg-[#1C1C1E] sm:rounded-2xl">
+                <TmdbPosterArtwork
                   anime={item}
-                  artTheme={item.artTheme}
-                  variant="poster"
-                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                  fallbackImageUrl={item.posterUrl}
+                  alt={getAnimeTitle(item)}
+                  title={item.posterUrl ? undefined : getAnimeTitle(item)}
+                  className="transition-transform duration-300 group-hover:scale-[1.03]"
                 />
-              </Link>
-            </motion.div>
-          );
-        })}
+              </div>
+              <p className="mt-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-white">
+                <AnimeTitleText anime={item} />
+              </p>
+              <p className="truncate text-[11px] font-medium text-white/60">
+                {item.genre || item.categoryLabel || 'Anime'}
+              </p>
+            </Link>
+          </motion.div>
+        ))}
       </div>
     </section>
   );

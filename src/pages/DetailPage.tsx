@@ -1141,12 +1141,10 @@ export function DetailPage() {
   const detailTitleLogoUrl: string | undefined =
     ((resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? ''
-      : isNonBaseSeason
-        ? activeSeasonMedia.logoUrl || undefined
-        : activeTmdbLogoUrl ||
-          resolvedDetailArtwork.logoUrl ||
-          activeSeasonMedia.logoUrl ||
-          originalTitleLogoUrl) || undefined;
+      : activeTmdbLogoUrl ||
+        resolvedDetailArtwork.logoUrl ||
+        activeSeasonMedia.logoUrl ||
+        originalTitleLogoUrl) || undefined;
   const seasonLibraryId =
     activeSeasonAnime.id !== anime.id
       ? activeSeasonAnime.id
