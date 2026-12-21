@@ -18,6 +18,8 @@ const DEFAULT_ART_THEME: ArtTheme = {
 
 interface ArtworkDisplayProps {
   imageUrl?: string;
+  /** Explicit TMDB poster when resolved for the active carousel entry. */
+  preferredPosterUrl?: string;
   alt: string;
   title?: string;
   anime?: AnimePresentationSource;
@@ -32,6 +34,7 @@ interface ArtworkDisplayProps {
 
 export function ArtworkDisplay({
   imageUrl,
+  preferredPosterUrl,
   alt,
   title,
   anime,
@@ -50,6 +53,7 @@ export function ArtworkDisplay({
   const selectedImageUrl =
     variant === 'poster'
       ? resolveCardThumbnailUrl({
+          preferredPosterUrl,
           anilistPoster: anime?.anilistPoster,
           posterUrl: imageIsLandscapeFallback ? anime?.posterUrl : imageUrl || anime?.posterUrl,
           anikuraPoster: anime?.anikuraPoster,
