@@ -121,6 +121,8 @@ export function buildHeroCrossfadeKey(
 }
 
 export function resolveCardThumbnailUrl(source?: {
+  /** Explicit season-scoped poster supplied by the active carousel item. */
+  preferredPosterUrl?: string;
   anilistPoster?: string;
   posterUrl?: string;
   anikuraPoster?: string;
@@ -132,6 +134,9 @@ export function resolveCardThumbnailUrl(source?: {
     const trimmed = typeof value === 'string' ? value.trim() : '';
     return trimmed || undefined;
   };
+  const preferredPoster = clean(source.preferredPosterUrl);
+  if (preferredPoster) return preferredPoster;
+
   const isTmdbUrl = (value?: string) => Boolean(value && /image\.tmdb\.org\/t\/p\//i.test(value));
   const anilistPoster = clean(source.anilistPoster);
   if (anilistPoster) return anilistPoster;

@@ -9,7 +9,12 @@ import {
   HomeTop10Carousel,
 } from '../components/HomePosterCarousel';
 import { getNextHeroIndex } from '../utils/catalog';
-import { buildHomeCarouselCollections } from '../utils/homeCarousels';
+import {
+  buildAniListHeroDeck,
+  buildHomeCarouselCollections,
+  HOME_HERO_FEED_REFRESH_INTERVAL_MS,
+  HOME_HERO_ROTATION_INTERVAL_MS,
+} from '../utils/homeCarousels';
 import {
   browseAniListAnime,
   fetchAnimeMovies,
@@ -17,7 +22,6 @@ import {
 } from '../api/anilist';
 import type { AioMetaData } from '../api/aioMeta';
 import type { AnimeEntry } from '../types/anime';
-import { ALL_ANIME_LIST } from '../types/anime';
 import {
   normalizeMediaType,
   useResolvedArtwork,
@@ -47,12 +51,22 @@ export function HomePage() {
 
   const {
     trendingAnime,
-    heroAnime,
+    isLiveAniList,
     isLoadingTrending,
     reloadTrending,
     registerEntries,
     settings,
   } = useAppState();
+
+  // Refresh the live AniList rankings periodically so new and newly-trending
+  // titles enter the featured carousel without requiring a full page reload.
+  useEffect(() => {
+    const refreshId = window.setInterval(
+      reloadTrending,
+      HOME_HERO_FEED_REFRESH_INTERVAL_MS
+    );
+    return () => window.clearInterval(refreshId);
+  }, [reloadTrending]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -131,35 +145,12 @@ export function HomePage() {
     return () => controller.abort();
   }, [registerEntries]);
 
-  // Curated hero deck — banners first, then heroUrl fallbacks, then ALL_ANIME_LIST fallback
-  const heroItems = useMemo(() => {
-    const source =
-      anikuraTrending.length > 0
-        ? anikuraTrending
-        : heroAnime.length > 0
-          ? heroAnime
-          : trendingAnime.length > 0
-            ? trendingAnime
-            : ALL_ANIME_LIST;
-    const withBanner = source.filter(
-      (a) => typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0
-    );
-    const withHero = source.filter(
-      (a) =>
-        !(typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0) &&
-        typeof a.heroUrl === 'string' &&
-        a.heroUrl.trim().length > 0
-    );
-    const withPoster = source.filter(
-      (a) =>
-        !(typeof a.bannerImage === 'string' && a.bannerImage.trim().length > 0) &&
-        !(typeof a.heroUrl === 'string' && a.heroUrl.trim().length > 0) &&
-        typeof a.posterUrl === 'string' &&
-        a.posterUrl.trim().length > 0
-    );
-    const pool = [...withBanner, ...withHero, ...withPoster, ...source].slice(0, 12);
-    return pool.length > 0 ? pool.slice(0, Math.min(7, pool.length)) : ALL_ANIME_LIST.slice(0, 5);
-  }, [anikuraTrending, heroAnime, trendingAnime]);
+  // The featured carousel is sourced only from AniList's live trending feed;
+  // don't fall back to old catalog/demo titles while that feed is unavailable.
+  const heroItems = useMemo(
+    () => buildAniListHeroDeck(isLiveAniList ? trendingAnime : []),
+    [isLiveAniList, trendingAnime]
+  );
 
   const safeHeroIndex =
     heroItems.length > 0 ? currentHeroIndex % heroItems.length : 0;
@@ -241,14 +232,14 @@ export function HomePage() {
     return () => controller.abort();
   }, [activeAnime?.id, activeAnime?.title, activeAnime?.mediaFormat, activeAnime?.anilistId, activeAnime?.malId, activeAnime?.kitsuId, activeAnime?.tmdbId, registerEntries]);
 
-  // Auto-rotate hero slides every 7s; pause while user is interacting
+  // Cycle through live AniList titles frequently; pause while the user interacts.
   useEffect(() => {
     if (heroItems.length <= 1 || isHeroPaused) return;
     const intervalId = window.setInterval(() => {
       setCurrentHeroIndex((prev) => (prev + 1) % heroItems.length);
-    }, 7000);
+    }, HOME_HERO_ROTATION_INTERVAL_MS);
     return () => window.clearInterval(intervalId);
-  }, [heroItems.length, currentHeroIndex, isHeroPaused]);
+  }, [heroItems.length, isHeroPaused]);
 
   const aioLogo =
     !aioHeroLogoFailed && aioHeroMeta?.logo && aioHeroMeta.logo.trim()
