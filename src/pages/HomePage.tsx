@@ -16,17 +16,19 @@ import {
   fetchSimulcasts,
 } from '../api/anilist';
 import type { AioMetaData } from '../api/aioMeta';
-import type { AnimeEntry } from '../data/mockData';
-import { fetchTmdbHero } from '../api/tmdbHero';
-import { ALL_ANIME_LIST } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
+import { ALL_ANIME_LIST } from '../types/anime';
+import {
+  normalizeMediaType,
+  useResolvedArtwork,
+  type ArtworkResolveRequest,
+} from '../services/artworkResolver';
 import {
   fetchAnikuraTop,
   fetchAnikuraTrending,
   fetchMergedAnimeMetadata,
   type AnikuraMetadata,
 } from '../services/anikuraCatalog';
-
-const homeTmdbHeroCache = new Map<string, string | null>();
 
 const HOME_GENRES = ['Comedy', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
@@ -42,7 +44,6 @@ export function HomePage() {
   const [anikuraHeroMeta, setAnikuraHeroMeta] = useState<AnikuraMetadata | null>(null);
   const [aioHeroResolved, setAioHeroResolved] = useState(false);
   const [aioHeroLogoFailed, setAioHeroLogoFailed] = useState(false);
-  const [tmdbHomeHero, setTmdbHomeHero] = useState<string | null>(null);
 
   const {
     trendingAnime,
@@ -171,35 +172,40 @@ export function HomePage() {
     );
   };
 
-  // Resolve and retain TMDB key art per anime so returning to a slide is instant.
-  useEffect(() => {
-    if (!activeAnime?.id) { setTmdbHomeHero(null); return; }
-    if (homeTmdbHeroCache.has(activeAnime.id)) {
-      setTmdbHomeHero(homeTmdbHeroCache.get(activeAnime.id) || null);
-      return;
-    }
-    const controller = new AbortController();
-    setTmdbHomeHero(null);
+  const homeArtworkRequest = useMemo<ArtworkResolveRequest | null>(() => {
+    if (!activeAnime?.id) return null;
     const numericId = Number(activeAnime.id);
-    fetchTmdbHero({
+    const selectedMediaType = normalizeMediaType(activeAnime.mediaFormat || activeAnime.rawFormat);
+    return {
+      selectedAnimeId: activeAnime.id,
+      selectedSeasonNumber: 1,
+      selectedMediaType,
       tmdbId: activeAnime.tmdbId,
       kitsuId: activeAnime.kitsuId,
       malId: activeAnime.malId,
-      anilistId: activeAnime.anilistId || (Number.isSafeInteger(numericId) && numericId > 0 ? numericId : undefined),
+      anilistId:
+        activeAnime.anilistId ||
+        (Number.isSafeInteger(numericId) && numericId > 0 ? numericId : undefined),
       anikuraId: activeAnime.anikuraId,
-      mediaFormat: activeAnime.mediaFormat || activeAnime.rawFormat,
+      format: activeAnime.mediaFormat || activeAnime.rawFormat,
       title: activeAnime.title,
       nativeTitle: activeAnime.nativeTitle,
       year: activeAnime.releaseYear,
-      signal: controller.signal,
-    }).then((result) => {
-      if (controller.signal.aborted) return;
-      const art = result?.ok ? result.posterUrl || result.heroUrl || null : null;
-      homeTmdbHeroCache.set(activeAnime.id, art);
-      setTmdbHomeHero(art);
-    });
-    return () => controller.abort();
-  }, [activeAnime?.id]);
+    };
+  }, [
+    activeAnime?.id,
+    activeAnime?.tmdbId,
+    activeAnime?.kitsuId,
+    activeAnime?.malId,
+    activeAnime?.anilistId,
+    activeAnime?.anikuraId,
+    activeAnime?.mediaFormat,
+    activeAnime?.rawFormat,
+    activeAnime?.title,
+    activeAnime?.nativeTitle,
+    activeAnime?.releaseYear,
+  ]);
+  const resolvedHomeArtwork = useResolvedArtwork(homeArtworkRequest);
 
   // Fetch clear transparent logo & backdrop for active hero item
   useEffect(() => {
@@ -251,10 +257,11 @@ export function HomePage() {
   const posterUrl =
     activeAnime?.anikuraPoster || anikuraHeroMeta?.poster || activeAnime?.posterUrl || aioHeroMeta?.poster || '';
   const effectiveHeroLogoUrl =
-    aioLogo && aioLogo !== posterUrl ? aioLogo : '';
+    resolvedHomeArtwork.logoUrl ||
+    (aioLogo && aioLogo !== posterUrl ? aioLogo : '');
 
   const effectiveHeroBackdropUrl =
-    tmdbHomeHero ||
+    resolvedHomeArtwork.heroUrl ||
     anikuraHeroMeta?.banner ||
     activeAnime?.anikuraBanner ||
     aioHeroMeta?.background ||
@@ -310,12 +317,16 @@ export function HomePage() {
         activeAnime={activeAnime}
         effectiveHeroBackdropUrl={effectiveHeroBackdropUrl}
         effectiveHeroLogoUrl={effectiveHeroLogoUrl}
-        aioHeroResolved={aioHeroResolved}
+        logoAspectRatio={resolvedHomeArtwork.logoAspectRatio}
+        aioHeroResolved={aioHeroResolved && !resolvedHomeArtwork.isLoading}
         isLoadingTrending={isLoadingTrending}
         onSelectIndex={setCurrentHeroIndex}
         onSwipe={handleHeroSwipe}
         onPauseChange={setIsHeroPaused}
-        onLogoError={() => setAioHeroLogoFailed(true)}
+        onLogoError={() => {
+          if (resolvedHomeArtwork.logoUrl) resolvedHomeArtwork.reportLogoError();
+          else setAioHeroLogoFailed(true);
+        }}
         onRetryCatalog={reloadTrending}
       />
 

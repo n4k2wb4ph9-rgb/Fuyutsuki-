@@ -6,21 +6,6 @@ import {
   type ArtworkResolveRequest,
 } from '../services/artworkResolver';
 
-export function resolveAnimeTitleLogo(
-  anime: AnimeEntry | undefined,
-  resolvedLogoUrl: string | null | undefined
-): string | null {
-  const localLogo = anime?.logoUrl?.trim();
-  const knownPosterUrls = [anime?.posterUrl, anime?.anikuraPoster]
-    .map((url) => url?.trim())
-    .filter((url): url is string => Boolean(url));
-  const validLocalLogo = localLogo && !knownPosterUrls.includes(localLogo) ? localLogo : null;
-
-  // Use the series-level TMDB logo selected in original provider order first;
-  // keep the entry's established logo only as an offline/failure fallback.
-  return resolvedLogoUrl || validLocalLogo || null;
-}
-
 /** Resolve a show or movie title logo through the unified artworkResolver service. */
 export function useAnimeTitleLogo(anime?: AnimeEntry, seasonNumber = 1): string | null {
   const request = useMemo<ArtworkResolveRequest | null>(() => {
@@ -59,5 +44,5 @@ export function useAnimeTitleLogo(anime?: AnimeEntry, seasonNumber = 1): string 
   ]);
 
   const resolved = useResolvedArtwork(request);
-  return resolveAnimeTitleLogo(anime, resolved.logoUrl);
+  return resolved.logoUrl;
 }
