@@ -327,7 +327,7 @@ test('catalog exports both named catalog and default catalog object', async () =
 
 test('createFallbackAnimeEntry returns safe defaults for uncached IDs', async () => {
   const { createFallbackAnimeEntry, ANIME_CATALOG, catalog } = await import(
-    '../data/mockData'
+    '../types/anime'
   );
   const entry = createFallbackAnimeEntry('151807');
   assert.equal(entry.id, '151807');

@@ -9,28 +9,108 @@ import {
 import { MotionConfig, AnimatePresence, motion } from 'framer-motion';
 import { AppStateProvider, useAppState } from './context/AppStateContext';
 import { AppSidebar } from './components/AppSidebar';
-import { LiquidGlassVideoPlayer } from './components/LiquidGlassVideoPlayer';
+import { AppleMusicTabBar } from './components/AppleMusicTabBar';
+import { ContinuePlayingMiniPlayer } from './components/ContinuePlayingMiniPlayer';
 import { ProfileSheet } from './components/ProfileSheet';
 import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { HomePage } from './pages/HomePage';
-import { DetailPage } from './pages/DetailPage';
-import { DiscoverPage } from './pages/DiscoverPage';
-import { BrowsePage } from './pages/BrowsePage';
-import { GenrePage } from './pages/GenrePage';
-import { SchedulePage } from './pages/SchedulePage';
-import { MyLibraryPage } from './pages/MyLibraryPage';
-import { WatchPage } from './pages/WatchPage';
-import { RandomPage } from './pages/RandomPage';
-import { AppleTvPage } from './pages/AppleTvPage';
-import { MoviesPage } from './pages/MoviesPage';
-import { CategoryListPage } from './pages/CategoryListPage';
-import { SearchPage } from './pages/SearchPage';
-import { CastCrewPage } from './pages/CastCrewPage';
-import { PersonProfilePage } from './pages/PersonProfilePage';
-import { PersonCategoryPage } from './pages/PersonCategoryPage';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { clearLazyReloadGuard, lazyWithRetry } from './utils/lazyRetry';
+
+const LiquidGlassVideoPlayer = lazyWithRetry(() =>
+  import('./components/LiquidGlassVideoPlayer').then((module) => ({
+    default: module.LiquidGlassVideoPlayer,
+  }))
+);
+const HomePage = lazyWithRetry(() =>
+  import('./pages/HomePage').then((page) => ({ default: page.HomePage }))
+);
+const DetailPage = lazyWithRetry(() =>
+  import('./pages/DetailPage').then((page) => ({ default: page.DetailPage }))
+);
+const DiscoverPage = lazyWithRetry(() =>
+  import('./pages/DiscoverPage').then((page) => ({ default: page.DiscoverPage }))
+);
+const BrowsePage = lazyWithRetry(() =>
+  import('./pages/BrowsePage').then((page) => ({ default: page.BrowsePage }))
+);
+const GenrePage = lazyWithRetry(() =>
+  import('./pages/GenrePage').then((page) => ({ default: page.GenrePage }))
+);
+const SchedulePage = lazyWithRetry(() =>
+  import('./pages/SchedulePage').then((page) => ({ default: page.SchedulePage }))
+);
+const MyLibraryPage = lazyWithRetry(() =>
+  import('./pages/MyLibraryPage').then((page) => ({ default: page.MyLibraryPage }))
+);
+const LibraryListsPage = lazyWithRetry(() =>
+  import('./pages/LibraryListsPage').then((page) => ({ default: page.LibraryListsPage }))
+);
+const LibraryStudiosPage = lazyWithRetry(() =>
+  import('./pages/LibraryStudiosPage').then((page) => ({ default: page.LibraryStudiosPage }))
+);
+const LibrarySeriesPage = lazyWithRetry(() =>
+  import('./pages/LibrarySeriesPage').then((page) => ({ default: page.LibrarySeriesPage }))
+);
+const LibraryEpisodesPage = lazyWithRetry(() =>
+  import('./pages/LibraryEpisodesPage').then((page) => ({ default: page.LibraryEpisodesPage }))
+);
+const LibraryDownloadedPage = lazyWithRetry(() =>
+  import('./pages/LibraryDownloadedPage').then((page) => ({ default: page.LibraryDownloadedPage }))
+);
+const WatchPage = lazyWithRetry(() =>
+  import('./pages/WatchPage').then((page) => ({ default: page.WatchPage }))
+);
+const RandomPage = lazyWithRetry(() =>
+  import('./pages/RandomPage').then((page) => ({ default: page.RandomPage }))
+);
+const AppleTvPage = lazyWithRetry(() =>
+  import('./pages/AppleTvPage').then((page) => ({ default: page.AppleTvPage }))
+);
+const MoviesPage = lazyWithRetry(() =>
+  import('./pages/MoviesPage').then((page) => ({ default: page.MoviesPage }))
+);
+const CategoryListPage = lazyWithRetry(() =>
+  import('./pages/CategoryListPage').then((page) => ({ default: page.CategoryListPage }))
+);
+const SearchPage = lazyWithRetry(() =>
+  import('./pages/SearchPage').then((page) => ({ default: page.SearchPage }))
+);
+const CastCrewPage = lazyWithRetry(() =>
+  import('./pages/CastCrewPage').then((page) => ({ default: page.CastCrewPage }))
+);
+const PersonProfilePage = lazyWithRetry(() =>
+  import('./pages/PersonProfilePage').then((page) => ({ default: page.PersonProfilePage }))
+);
+const PersonCategoryPage = lazyWithRetry(() =>
+  import('./pages/PersonCategoryPage').then((page) => ({ default: page.PersonCategoryPage }))
+);
+const Profile = lazyWithRetry(() =>
+  import('./pages/Profile').then((page) => ({ default: page.Profile }))
+);
+const CommunityProfilePage = lazyWithRetry(() =>
+  import('./pages/CommunityProfilePage').then((page) => ({ default: page.CommunityProfilePage }))
+);
+const ProfileStatsPage = lazyWithRetry(() =>
+  import('./pages/ProfileStatsPage').then((page) => ({ default: page.ProfileStatsPage }))
+);
+const ProfileBioPage = lazyWithRetry(() =>
+  import('./pages/ProfileBioPage').then((page) => ({ default: page.ProfileBioPage }))
+);
+const TopAnimePage = lazyWithRetry(() =>
+  import('./pages/TopAnimePage').then((page) => ({ default: page.TopAnimePage }))
+);
+const PlaylistDetailPage = lazyWithRetry(() =>
+  import('./pages/PlaylistDetailPage').then((page) => ({ default: page.PlaylistDetailPage }))
+);
+const ContinueWatchingPage = lazyWithRetry(() =>
+  import('./pages/ContinueWatchingPage').then((page) => ({ default: page.ContinueWatchingPage }))
+);
+const SettingsPage = lazyWithRetry(() =>
+  import('./pages/SettingsPage').then((page) => ({ default: page.SettingsPage }))
+);
 
 function ToastBanner() {
   const { toastMessage } = useAppState();
@@ -45,7 +125,7 @@ function ToastBanner() {
           transition={{ duration: 0.18 }}
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed inset-x-0 top-5 z-50 flex justify-center px-4"
+          className="pointer-events-none fixed inset-x-0 top-5 z-[80] flex justify-center px-4"
         >
           <div className="liquid-glass-surface rounded-full px-5 py-2.5 text-xs font-semibold tracking-tight shadow-2xl">
             {toastMessage}
@@ -64,7 +144,15 @@ function PageTransition({ children }: { children: React.ReactNode }) {
       exit={{ opacity: 0, scale: 0.985, y: -10 }}
       transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
     >
-      {children}
+      <React.Suspense
+        fallback={
+          <div role="status" className="min-h-[50vh] px-6 py-16 text-center text-sm text-white/65">
+            Loading…
+          </div>
+        }
+      >
+        {children}
+      </React.Suspense>
     </motion.div>
   );
 }
@@ -104,7 +192,7 @@ function AnimatedRoutes() {
           }
         />
         <Route
-          path="/genre/:genre"
+          path="/genre/:genreName"
           element={
             <PageTransition>
               <GenrePage />
@@ -112,7 +200,7 @@ function AnimatedRoutes() {
           }
         />
         <Route
-          path="/browse/genre/:genre"
+          path="/browse/genre/:genreName"
           element={
             <PageTransition>
               <GenrePage />
@@ -139,16 +227,161 @@ function AnimatedRoutes() {
         <Route
           path="/my"
           element={
-            <PageTransition>
-              <MyLibraryPage />
-            </PageTransition>
+            <ProtectedRoute sectionName="saved library">
+              <PageTransition>
+                <MyLibraryPage />
+              </PageTransition>
+            </ProtectedRoute>
           }
         />
         <Route
           path="/library"
           element={
+            <ProtectedRoute sectionName="saved library">
+              <PageTransition>
+                <MyLibraryPage />
+              </PageTransition>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/library/lists"
+          element={
+            <ProtectedRoute sectionName="library lists">
+              <PageTransition>
+                <LibraryListsPage />
+              </PageTransition>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/library/playlists"
+          element={<Navigate to="/library/lists" replace />}
+        />
+        <Route
+          path="/library/studios"
+          element={
+            <ProtectedRoute sectionName="library studios">
+              <PageTransition>
+                <LibraryStudiosPage />
+              </PageTransition>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/library/artists"
+          element={<Navigate to="/library/studios" replace />}
+        />
+        <Route
+          path="/library/series"
+          element={
+            <ProtectedRoute sectionName="library series">
+              <PageTransition>
+                <LibrarySeriesPage />
+              </PageTransition>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/library/albums"
+          element={<Navigate to="/library/series" replace />}
+        />
+        <Route
+          path="/library/episodes"
+          element={
+            <ProtectedRoute sectionName="library episodes">
+              <PageTransition>
+                <LibraryEpisodesPage />
+              </PageTransition>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/library/songs"
+          element={<Navigate to="/library/episodes" replace />}
+        />
+        <Route
+          path="/library/downloaded"
+          element={
+            <ProtectedRoute sectionName="downloaded anime">
+              <PageTransition>
+                <LibraryDownloadedPage />
+              </PageTransition>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/u/:username"
+          element={
             <PageTransition>
-              <MyLibraryPage />
+              <CommunityProfilePage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/profile"
+          element={
+            <ProtectedRoute sectionName="profile">
+              <PageTransition>
+                <Profile />
+              </PageTransition>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/profile/stats"
+          element={
+            <ProtectedRoute sectionName="watch statistics">
+              <PageTransition>
+                <ProfileStatsPage />
+              </PageTransition>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/profile/bio"
+          element={
+            <ProtectedRoute sectionName="profile bio">
+              <PageTransition>
+                <ProfileBioPage />
+              </PageTransition>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/profile/top-anime"
+          element={
+            <ProtectedRoute sectionName="top anime">
+              <PageTransition>
+                <TopAnimePage />
+              </PageTransition>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/profile/playlist/:id"
+          element={
+            <ProtectedRoute sectionName="playlist">
+              <PageTransition>
+                <PlaylistDetailPage />
+              </PageTransition>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/continue-watching"
+          element={
+            <PageTransition>
+              <ContinueWatchingPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            <PageTransition>
+              <SettingsPage />
             </PageTransition>
           }
         />
@@ -249,13 +482,29 @@ function AnimatedRoutes() {
 }
 
 function AppShell() {
+  const { activePlayer } = useAppState();
   return (
     <div className="app-shell-root min-h-screen bg-black text-white">
       <AppSidebar />
-      <div>
+      <div
+        aria-hidden={Boolean(activePlayer)}
+        className={activePlayer ? 'invisible pointer-events-none select-none' : undefined}
+      >
         <AnimatedRoutes />
       </div>
-      <LiquidGlassVideoPlayer />
+      {activePlayer && (
+        <React.Suspense
+          fallback={
+            <div role="status" className="fixed inset-0 z-50 grid place-items-center bg-black text-sm text-white/70">
+              Loading player…
+            </div>
+          }
+        >
+          <LiquidGlassVideoPlayer />
+        </React.Suspense>
+      )}
+      <ContinuePlayingMiniPlayer />
+      <AppleMusicTabBar />
       <ProfileSheet />
       <AuthModal />
       <SettingsModal />
@@ -267,6 +516,10 @@ function AppShell() {
 }
 
 export default function App() {
+  React.useEffect(() => {
+    clearLazyReloadGuard();
+  }, []);
+
   return (
     <MotionConfig reducedMotion="user">
       <BrowserRouter>

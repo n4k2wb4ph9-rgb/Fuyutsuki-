@@ -1,12 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, X, ArrowRight } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
-import { searchAnime } from '../api/anilist';
-import type { AnimeEntry } from '../data/mockData';
+import {
+  mergeAnimeSearchResults,
+  searchAnimeEverywhere as searchAnime,
+  searchLocalAnime,
+} from '../api/searchCatalog';
+import type { AnimeEntry } from '../types/anime';
 import { groupSequelsForSearch } from '../utils/searchGrouping';
 import { ArtworkDisplay } from './ArtworkDisplay';
+import { AnimeTitleText } from './AnimeTitleText';
 
 export function QuickSearchModal() {
   const navigate = useNavigate();
@@ -14,10 +19,16 @@ export function QuickSearchModal() {
     isQuickSearchOpen,
     setQuickSearchOpen,
     trendingAnime,
+    catalogMap,
     registerEntries,
   } = useAppState();
   const [query, setQuery] = useState('');
-  const [liveResults, setLiveResults] = useState<AnimeEntry[] | null>(null);
+  const [liveResults, setLiveResults] = useState<{
+    query: string;
+    entries: AnimeEntry[];
+  } | null>(null);
+  const localEntriesRef = useRef({ catalogMap, trendingAnime });
+  localEntriesRef.current = { catalogMap, trendingAnime };
 
   useEffect(() => {
     if (!isQuickSearchOpen) return;
@@ -37,13 +48,43 @@ export function QuickSearchModal() {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const res = await searchAnime(trimmed, 16, controller.signal);
+        const res = await searchAnime(trimmed, 50, controller.signal, (primary) => {
+          if (controller.signal.aborted) return;
+          registerEntries(primary);
+          const localEntries = localEntriesRef.current;
+          setLiveResults({
+            query: trimmed,
+            entries: mergeAnimeSearchResults(
+              primary,
+              searchLocalAnime(Object.values(localEntries.catalogMap), trimmed),
+              searchLocalAnime(localEntries.trendingAnime, trimmed)
+            ),
+          });
+        });
+        if (controller.signal.aborted) return;
         registerEntries(res);
-        setLiveResults(res);
+        const localEntries = localEntriesRef.current;
+        setLiveResults({
+          query: trimmed,
+          entries: mergeAnimeSearchResults(
+            res,
+            searchLocalAnime(Object.values(localEntries.catalogMap), trimmed),
+            searchLocalAnime(localEntries.trendingAnime, trimmed)
+          ),
+        });
       } catch {
-        setLiveResults(null);
+        if (!controller.signal.aborted) {
+          const localEntries = localEntriesRef.current;
+          setLiveResults({
+            query: trimmed,
+            entries: mergeAnimeSearchResults(
+              searchLocalAnime(Object.values(localEntries.catalogMap), trimmed),
+              searchLocalAnime(localEntries.trendingAnime, trimmed)
+            ),
+          });
+        }
       }
-    }, 220);
+    }, 120);
 
     return () => {
       window.clearTimeout(timer);
@@ -52,17 +93,18 @@ export function QuickSearchModal() {
   }, [query, registerEntries]);
 
   const animeMatches = useMemo(() => {
-    if (liveResults) return groupSequelsForSearch(liveResults).slice(0, 6);
-    const q = query.trim().toLowerCase();
-    if (!q) return groupSequelsForSearch(trendingAnime).slice(0, 6);
-    const localMatches = trendingAnime.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.genre.toLowerCase().includes(q) ||
-        item.studio.toLowerCase().includes(q)
+    const trimmed = query.trim();
+    if (!trimmed) return groupSequelsForSearch(trendingAnime).slice(0, 6);
+    const localMatches = mergeAnimeSearchResults(
+      searchLocalAnime(Object.values(catalogMap), trimmed),
+      searchLocalAnime(trendingAnime, trimmed)
     );
-    return groupSequelsForSearch(localMatches).slice(0, 6);
-  }, [liveResults, query, trendingAnime]);
+    const results =
+      liveResults?.query === trimmed
+        ? mergeAnimeSearchResults(liveResults.entries, localMatches)
+        : localMatches;
+    return groupSequelsForSearch(results).slice(0, 6);
+  }, [liveResults, query, trendingAnime, catalogMap]);
 
   return (
     <AnimatePresence>
@@ -122,17 +164,18 @@ export function QuickSearchModal() {
                     }}
                     className="flex w-full items-center gap-3 rounded-2xl p-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
                   >
-                    <div className="h-12 w-9 shrink-0 overflow-hidden rounded-lg bg-[#1C1C1E]">
+                    <div className="aspect-[2/3] h-12 shrink-0 overflow-hidden rounded-lg bg-[#1C1C1E]">
                       <ArtworkDisplay
                         imageUrl={item.posterUrl}
                         alt={item.title}
+                        anime={item}
                         artTheme={item.artTheme}
                         variant="poster"
                       />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold">
-                        {item.title}
+                        <AnimeTitleText anime={item} />
                       </p>
                       <p className="truncate text-xs text-gray-600 dark:text-gray-400">
                         {item.genre} · {item.releaseYear} · {item.studio}

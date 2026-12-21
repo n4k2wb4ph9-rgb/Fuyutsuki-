@@ -1,10 +1,22 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@property --anikura-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #F472B6;
+}
+
 @layer base {
   :root {
     color-scheme: dark;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', system-ui, sans-serif;
+    --anikura-accent: #F472B6;
+    --anikura-palette-tint: rgba(255, 255, 255, 0.08);
+    --anikura-sub-color: #ffffff;
+    --anikura-sub-bg: rgba(0, 0, 0, 0.72);
+    --anikura-sub-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    --anikura-sub-font: inherit;
   }
 
   html,
@@ -15,19 +27,144 @@
   }
 
   video::cue {
-    color: #ffffff;
-    background-color: rgba(0, 0, 0, 0.72);
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    color: var(--anikura-sub-color, #ffffff);
+    background-color: var(--anikura-sub-bg, rgba(0, 0, 0, 0.72));
+    text-shadow: var(--anikura-sub-shadow, 0 1px 3px rgba(0, 0, 0, 0.9));
+    font-family: var(--anikura-sub-font, inherit);
   }
 }
 
-.scrollbar-hide {
+.anikura-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 9999px;
+  outline: none;
+  cursor: pointer;
+}
+
+.anikura-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.anikura-range::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+.anikura-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+}
+
+.scrollbar-hide,
+.scrollbar-hidden {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
 
-.scrollbar-hide::-webkit-scrollbar {
+.scrollbar-hide::-webkit-scrollbar,
+.scrollbar-hidden::-webkit-scrollbar {
   display: none;
+}
+
+.liquid-glass-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.34) rgba(255, 255, 255, 0.05);
+}
+
+.liquid-glass-scrollbar::-webkit-scrollbar {
+  width: 7px;
+}
+
+.liquid-glass-scrollbar::-webkit-scrollbar-track {
+  margin: 8px 0;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.liquid-glass-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.44) 0%,
+    rgba(255, 255, 255, 0.22) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.liquid-glass-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.58) 0%,
+    rgba(255, 255, 255, 0.32) 100%
+  );
+}
+
+.liquid-glass-scrollbar-track {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.liquid-glass-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.52) 0%,
+    rgba(255, 255, 255, 0.28) 55%,
+    rgba(255, 255, 255, 0.36) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.14),
+    0 2px 6px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+}
+
+.liquid-glass-scrollbar-thumb:hover,
+.liquid-glass-scrollbar-thumb[data-dragging='true'] {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.68) 0%,
+    rgba(255, 255, 255, 0.38) 55%,
+    rgba(255, 255, 255, 0.48) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+html.theme-light .liquid-glass-scrollbar-track {
+  background: rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+
+html.theme-light .liquid-glass-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    rgba(15, 23, 42, 0.38) 0%,
+    rgba(15, 23, 42, 0.24) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.55);
 }
 
 .liquid-glass {
@@ -164,6 +301,131 @@ html.theme-light .top10-rank-numeral {
   -webkit-text-stroke: 2.5px rgba(15, 23, 42, 0.42);
 }
 
+/* User-selected palette subtly tints shared glass surfaces while preserving contrast. */
+.liquid-glass {
+  background-color: color-mix(in srgb, rgba(0, 0, 0, 0.4) 86%, var(--anikura-palette-color, #F472B6) 14%);
+}
+
+.liquid-glass-surface {
+  background-color: color-mix(in srgb, rgba(18, 18, 20, 0.62) 90%, var(--anikura-palette-color, #F472B6) 10%);
+}
+
+html.theme-light .liquid-glass {
+  background-color: color-mix(in srgb, rgba(255, 255, 255, 0.84) 94%, var(--anikura-palette-color, #F472B6) 6%);
+}
+
+html.theme-light .liquid-glass-surface {
+  background-color: color-mix(in srgb, rgba(255, 255, 255, 0.94) 96%, var(--anikura-palette-color, #F472B6) 4%);
+}
+
+.profile-sheet-clear-glass {
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.17) 0%,
+    rgba(255, 255, 255, 0.075) 48%,
+    rgba(255, 255, 255, 0.12) 100%
+  );
+  -webkit-backdrop-filter: blur(38px) saturate(185%);
+  backdrop-filter: blur(38px) saturate(185%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 24px 72px rgba(0, 0, 0, 0.42);
+}
+
+html.theme-light .profile-sheet-clear-glass {
+  border-color: rgba(15, 23, 42, 0.16);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.78) 0%,
+    rgba(255, 255, 255, 0.48) 48%,
+    rgba(255, 255, 255, 0.68) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.84),
+    0 24px 72px rgba(15, 23, 42, 0.16);
+}
+
+.profile-sheet-glass-tile {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.065);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+html.theme-light .profile-sheet-glass-tile {
+  border-color: rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.36);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.62);
+}
+
+.profile-sheet-glass-control {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.11);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.profile-sheet-glass-control:hover {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.19);
+}
+
+html.theme-light .profile-sheet-glass-control {
+  border-color: rgba(15, 23, 42, 0.15);
+  color: #111827;
+  background: rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+html.theme-light .profile-sheet-glass-control:hover {
+  border-color: rgba(15, 23, 42, 0.22);
+  background: rgba(255, 255, 255, 0.62);
+}
+
+/* Existing default-blue utility tokens now use the active user accent. */
+:where([class~="text-[#0A84FF]"], [class~="focus:text-[#0A84FF]"], [class~="group-hover:text-[#0A84FF]"]) {
+  color: var(--anikura-accent, #0A84FF) !important;
+}
+:where([class~="bg-[#0A84FF]"]) {
+  background-color: var(--anikura-accent, #0A84FF) !important;
+}
+:where([class~="bg-[#0A84FF]/25"]) {
+  background-color: color-mix(in srgb, var(--anikura-accent, #0A84FF) 25%, transparent) !important;
+}
+:where([class~="border-[#0A84FF]"], [class~="focus:border-[#0A84FF]"]) {
+  border-color: var(--anikura-accent, #0A84FF) !important;
+}
+:where([class~="outline-[#0A84FF]"], [class~="focus-visible:outline-[#0A84FF]"]) {
+  outline-color: var(--anikura-accent, #0A84FF) !important;
+}
+:where([class~="caret-[#0A84FF]"]) {
+  caret-color: var(--anikura-accent, #0A84FF) !important;
+}
+:where([class~="ring-[#0A84FF]/50"]) {
+  --tw-ring-color: color-mix(in srgb, var(--anikura-accent, #0A84FF) 50%, transparent) !important;
+}
+:where([class~="from-[#0A84FF]"]) {
+  --tw-gradient-from: var(--anikura-accent, #0A84FF) var(--tw-gradient-from-position) !important;
+}
+
+/* Temporary color-only transition window applied only after user appearance changes. */
+html.color-transitioning body,
+html.color-transitioning :where(body *):not(.player-dark-scope):not(.player-dark-scope *):not([data-color-transition-ignore]):not([style*="transform"]):not([style*="opacity"]) {
+  transition-property: background-color, color, border-color, outline-color, text-decoration-color, fill, stroke, box-shadow, filter, transform, opacity;
+  transition-duration: 520ms, 520ms, 520ms, 520ms, 520ms, 520ms, 520ms, 520ms, 520ms, 160ms, 180ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1), ease-out, ease-out;
+}
+
+html.color-transitioning {
+  transition: --anikura-accent 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* Video player stays dark cinematic glass even when app theme is light */
 .player-dark-scope .liquid-glass,
 html.theme-light .player-dark-scope .liquid-glass {
@@ -234,4 +496,99 @@ button:not(:disabled),
 a,
 [role="button"] {
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Custom styling for react-fontpicker-ts inside dark Liquid Glass modal */
+.anikura-fontpicker-wrap .fontpicker {
+  background: rgba(0, 0, 0, 0.52) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 0.75rem !important;
+  color: #ffffff !important;
+  overflow: visible !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__preview {
+  -webkit-filter: invert(100%) !important;
+  filter: invert(100%) !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__search {
+  background-color: #16161a !important;
+  color: #ffffff !important;
+  border-radius: 0.75rem !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__popout {
+  background: #18181d !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: 0.75rem !important;
+  margin-top: 4px !important;
+  z-index: 60 !important;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.75) !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__listbox {
+  background: #18181d !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__option {
+  -webkit-filter: invert(100%) !important;
+  filter: invert(100%) !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__option.current,
+.anikura-fontpicker-wrap .fontpicker__option:hover {
+  background: #dadada !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__option.selected {
+  background: #c8d8f0 !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker__nomatches {
+  background: #18181d !important;
+  color: rgba(255, 255, 255, 0.7) !important;
+}
+
+
+/* Clear glass keeps the profile visible beneath the statistics sheet. */
+.community-stats-glass {
+  background: linear-gradient(145deg, rgba(45, 52, 59, 0.38), rgba(15, 21, 26, 0.48));
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 24px 70px rgba(0, 0, 0, 0.45);
+}
+
+.community-stats-glass::backdrop {
+  background: rgba(0, 0, 0, 0.32);
+}
+
+.community-stats-glass-header {
+  background: rgba(23, 29, 34, 0.36);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .community-stats-glass, .community-stats-glass-header {
+    background: rgba(23, 29, 34, 0.94);
+  }
+}
+
+/* Opaline liquid glass tokens (deepraj21/opaline) */
+:root {
+  --glass-tint: oklch(1 0 0 / 14%);
+  --glass-tint-frosted: oklch(1 0 0 / 42%);
+  --glass-rim: inset 1px 1px 0 -0.5px oklch(1 0 0 / 85%), inset -1px -1px 0 -0.5px oklch(1 0 0 / 55%), inset 0 0 0 0.5px oklch(1 0 0 / 40%), inset 0 0 12px -4px oklch(1 0 0 / 60%);
+  --glass-shadow: 0 1px 2px oklch(0 0 0 / 6%), 0 10px 32px -8px oklch(0 0 0 / 22%);
+  --glass-foreground: oklch(0.97 0.002 286);
+  --glass-highlight: oklch(1 0 0 / 62%);
+}
+html.dark, html:not(.theme-light) {
+  --glass-tint: oklch(0.2 0.004 286 / 22%);
+  --glass-tint-frosted: oklch(0.2 0.004 286 / 50%);
+  --glass-rim: inset 1px 1px 0 -0.5px oklch(1 0 0 / 45%), inset -1px -1px 0 -0.5px oklch(1 0 0 / 22%), inset 0 0 0 0.5px oklch(1 0 0 / 16%), inset 0 0 12px -4px oklch(1 0 0 / 22%);
+  --glass-shadow: 0 1px 2px oklch(0 0 0 / 35%), 0 16px 40px -10px oklch(0 0 0 / 55%);
+  --glass-foreground: oklch(0.97 0.002 286);
+  --glass-highlight: oklch(1 0 0 / 28%);
 }

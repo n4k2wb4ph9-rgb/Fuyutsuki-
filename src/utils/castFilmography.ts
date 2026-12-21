@@ -1,8 +1,11 @@
-import type { CastMember } from '../data/mockData';
+import type { CastMember } from '../types/anime';
 
 export interface ActorFilmographyItem {
   id: string;
   title: string;
+  englishTitle?: string;
+  romajiTitle?: string;
+  nativeTitle?: string;
   subtitle: string;
   format: string;
   genres: string[];

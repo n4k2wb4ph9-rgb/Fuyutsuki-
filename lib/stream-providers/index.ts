@@ -1,4 +1,5 @@
 import { resolveNumericAniListId } from './aniListMap.ts';
+import { AnikotoProvider } from './anikoto.ts';
 import { AcuAnimeProvider } from './acuanime.ts';
 import { AnimeeProvider } from './animee.ts';
 import { resolveKitsuId } from './kitsuMap.ts';
@@ -16,6 +17,7 @@ import {
 } from './types.ts';
 
 export * from './types.ts';
+export * from './anikoto.ts';
 export * from './acuanime.ts';
 export * from './animee.ts';
 export * from './stremio.ts';
@@ -55,11 +57,13 @@ export function getFallbackStream(): StreamResult {
 }
 
 export function getProviderStatuses() {
+  const anikoto = new AnikotoProvider();
   const animee = new AnimeeProvider();
   const acuanime = new AcuAnimeProvider();
   const stremio = new StremioProvider();
   const torrentio = new TorrentioProvider();
   return [
+    { id: anikoto.id, name: anikoto.name, configured: anikoto.isConfigured() },
     { id: animee.id, name: animee.name, configured: animee.isConfigured() },
     { id: acuanime.id, name: acuanime.name, configured: acuanime.isConfigured() },
     { id: stremio.id, name: stremio.name, configured: stremio.isConfigured() },
@@ -69,10 +73,18 @@ export function getProviderStatuses() {
 }
 
 export async function warmupProviders(): Promise<void> {
+  const anikoto = new AnikotoProvider();
+  const animee = new AnimeeProvider();
   const acuanime = new AcuAnimeProvider();
   const stremio = new StremioProvider();
   const torrentio = new TorrentioProvider();
-  await Promise.allSettled([acuanime.warmup(), stremio.warmup(), torrentio.warmup()]);
+  await Promise.allSettled([
+    anikoto.warmup(),
+    animee.warmup(),
+    acuanime.warmup(),
+    stremio.warmup(),
+    torrentio.warmup(),
+  ]);
 }
 
 export async function runProviderDiagnostics() {
@@ -152,11 +164,14 @@ export async function resolveStream(
     title: options.title,
   });
 
-  // 1. Primary Source: AcuAnime -> 2. Fallback Source: PenguPlay (Stremio)
+  // Prefer providers that currently return playable HLS.
+  // Live probes (2026-12): PenguPlay/Stremio works; Anikoto/Animee/AcuAnime often 404/empty;
+  // Torrentio needs BitPlay/Webtor bridge for browser playback.
   const defaultProviders: StreamProvider[] = [
+    new StremioProvider(),
+    new AnikotoProvider(),
     new AnimeeProvider(),
     new AcuAnimeProvider(),
-    new StremioProvider(),
     ...(isTorrentioEnabled() ? [new TorrentioProvider()] : []),
   ];
   const allProviders = options.providersOverride ?? defaultProviders;
@@ -194,11 +209,32 @@ export async function resolveStream(
   const ordered =
     params.skipFirst && candidates.length > 1 ? candidates.slice(1) : candidates;
 
+  // Keep total wait reasonable across the chain (Render free-tier cold starts).
+  const chainBudgetMs = Math.min(params.timeoutMs ?? 45_000, 55_000);
+  const startedAt = Date.now();
+  const providerCount = Math.max(ordered.length, 1);
+
   for (const provider of ordered) {
+    const elapsed = Date.now() - startedAt;
+    const remaining = chainBudgetMs - elapsed;
+    if (remaining < 2_500) {
+      details[provider.id] = 'Skipped — chain time budget exhausted';
+      break;
+    }
+    const perProviderTimeout = Math.min(
+      Math.max(3_500, Math.floor(remaining / Math.max(providerCount - attemptedProviders.length, 1))),
+      provider.id === 'stremio'
+        ? 22_000
+        : provider.id === 'torrentio'
+          ? 25_000
+          : provider.id === 'anikoto'
+            ? 8_000
+            : 7_000
+    );
     attemptedProviders.push(provider.id);
     try {
-      console.log('[resolveStream] trying', provider.id, provider.name);
-      const result = await provider.resolve(params);
+      console.log('[resolveStream] trying', provider.id, provider.name, 'timeout', perProviderTimeout);
+      const result = await provider.resolve({ ...params, timeoutMs: perProviderTimeout });
       console.log('[resolveStream] success', provider.id, result.providerName);
       return result;
     } catch (error) {
@@ -213,17 +249,26 @@ export async function resolveStream(
     }
   }
 
-  // 3. Final Failure: if both AcuAnime and PenguPlay fail, return clean error
-  const allFailedNoStream = lastError?.code === 'NO_HLS_STREAM' || !lastError;
+  // Auto mode: never leave the player empty — deliver demo HLS so UI still works.
+  // Explicit provider selection still surfaces the error so the user can switch source.
   const tried = attemptedProviders.join(' → ') || 'none';
   const detailBits = Object.entries(details)
     .map(([id, msg]) => `${id}: ${msg}`)
     .join(' | ');
+
+  if (!options.provider || options.provider === 'auto') {
+    console.warn('[resolveStream] all providers failed; using fallback HLS', tried, detailBits);
+    const fallback = getFallbackStream();
+    return {
+      ...fallback,
+      providerName: `Fallback HLS (after ${tried})`,
+    };
+  }
+
   throw new StreamResolutionError({
-    message: allFailedNoStream
-      ? `Stream providers are currently down (tried ${tried}). Try another episode or source.`
-      : lastError?.message ||
-        `Stream providers are currently down (tried ${tried}).`,
+    message:
+      lastError?.message ||
+      `Stream providers are currently down (tried ${tried}). Try another source.`,
     code: lastError?.code ?? 'ALL_FAILED',
     attemptedProviders,
     canRetrySkipFirst:

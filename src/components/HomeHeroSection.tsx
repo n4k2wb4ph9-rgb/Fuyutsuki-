@@ -1,469 +1,356 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  motion,
-  AnimatePresence,
-  useScroll,
-  useTransform,
-  useReducedMotion,
-  type PanInfo,
-} from 'framer-motion';
-import {
-  Play,
-  Plus,
-  Check,
-  Heart,
-  Bell,
-} from 'lucide-react';
-import type { AnimeEntry } from '../data/mockData';
+import { motion, AnimatePresence, type PanInfo } from 'framer-motion';
+import { Check, ChevronLeft, Film, Play, Plus, Share, Tv } from 'lucide-react';
+import type { AnimeEntry } from '../types/anime';
 import { useAppState } from '../context/AppStateContext';
-import { ArtworkDisplay } from './ArtworkDisplay';
-import { HeroTitle } from './HeroTitle';
-import { WATCH_STATUS_LABELS, type WatchStatus } from '../utils/catalog';
-import { splitDetailTitle } from '../utils/detailFormatters';
-import { formatHomeHeroMeta } from '../utils/homeCarousels';
-
-const STATUS_OPTIONS: WatchStatus[] = [
-  'watching',
-  'planToWatch',
-  'completed',
-  'paused',
-  'dropped',
-];
+import { getNextHeroIndex } from '../utils/catalog';
+import { getAnimeArtworkUrl, getAnimeDisplayTitle } from '../utils/animePresentation';
+import { deriveRatingBoxLabel } from '../utils/detailFormatters';
+import { HOME_HERO_ROTATION_INTERVAL_MS } from '../utils/homeCarousels';
 
 interface HomeHeroSectionProps {
-  heroItems: AnimeEntry[];
-  safeHeroIndex: number;
-  activeAnime?: AnimeEntry;
-  effectiveHeroBackdropUrl?: string;
-  effectiveHeroLogoUrl: string;
-  aioHeroResolved: boolean;
-  isLoadingTrending: boolean;
-  onSelectIndex: (index: number) => void;
-  onSwipe: (direction: 'next' | 'prev') => void;
-  onPauseChange: (paused: boolean) => void;
-  onLogoError: () => void;
-  onRetryCatalog: () => void;
+  slides: AnimeEntry[];
 }
 
-export function HomeHeroSection({
-  heroItems,
-  safeHeroIndex,
-  activeAnime,
-  effectiveHeroBackdropUrl,
-  effectiveHeroLogoUrl,
-  aioHeroResolved,
-  isLoadingTrending,
-  onSelectIndex,
-  onSwipe,
-  onPauseChange,
-  onLogoError,
-  onRetryCatalog,
-}: HomeHeroSectionProps) {
+export function HomeHeroSection({ slides }: HomeHeroSectionProps) {
   const navigate = useNavigate();
   const {
-    userProfile,
-    setProfileOpen,
+    watchHistory,
     openPlayer,
     isInLibrary,
     toggleLibrary,
-    isFavorite,
-    toggleFavorite,
-    isFollowing,
-    toggleFollow,
-    getWatchStatus,
-    setWatchStatus,
+    setSidebarOpen,
+    showToast,
+    settings,
   } = useAppState();
 
-  const [watchlistOpen, setWatchlistOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const heroSlides = slides.slice(0, 5);
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [failedLogos, setFailedLogos] = useState<Record<string, boolean>>({});
 
-  const shouldReduceMotion = useReducedMotion();
-  const { scrollY } = useScroll();
-  const bgParallaxY = useTransform(scrollY, [0, 700], [0, shouldReduceMotion ? 0 : 210]);
-  const bgParallaxScale = useTransform(
-    scrollY,
-    [0, 700],
-    [1, shouldReduceMotion ? 1 : 1.08]
-  );
-  const bgParallaxOpacity = useTransform(
-    scrollY,
-    [0, 640],
-    [1, shouldReduceMotion ? 1 : 0.45]
-  );
+  const safeIndex = heroSlides.length > 0 ? heroIndex % heroSlides.length : 0;
+  const activeHero = heroSlides[safeIndex];
 
   useEffect(() => {
-    setWatchlistOpen(false);
-  }, [activeAnime?.id]);
+    if (heroSlides.length <= 1 || isPaused) return;
+    const timer = window.setInterval(() => {
+      setHeroIndex((prev) => getNextHeroIndex(prev, heroSlides.length, 'next'));
+    }, HOME_HERO_ROTATION_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [heroSlides.length, isPaused, safeIndex]);
 
-  useEffect(() => {
-    if (!watchlistOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setWatchlistOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setWatchlistOpen(false);
-    };
-    window.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [watchlistOpen]);
-
-  const handleHeroDragEnd = (
+  const handleDragEnd = (
     _event: MouseEvent | TouchEvent | PointerEvent,
     info: PanInfo
   ) => {
-    onPauseChange(false);
-    if (info.offset.x < -60 || info.velocity.x < -400) {
-      onSwipe('next');
-    } else if (info.offset.x > 60 || info.velocity.x > 400) {
-      onSwipe('prev');
+    setIsPaused(false);
+    if (heroSlides.length <= 1) return;
+    if (info.offset.x < -55 || info.velocity.x < -380) {
+      setHeroIndex((prev) => getNextHeroIndex(prev, heroSlides.length, 'next'));
+    } else if (info.offset.x > 55 || info.velocity.x > 380) {
+      setHeroIndex((prev) => getNextHeroIndex(prev, heroSlides.length, 'prev'));
     }
   };
 
-  const heroMeta = activeAnime
-    ? formatHomeHeroMeta(activeAnime)
-    : { genreLine: 'Series · Anime', ratingLabel: 'TV-14' };
-  const splitTitle = activeAnime
-    ? splitDetailTitle(activeAnime.title, activeAnime.subtitle, activeAnime.mediaFormat)
-    : { mainTitle: '', subtitle: undefined };
+  if (!activeHero) {
+    return (
+      <section
+        aria-label="Featured"
+        className="relative w-full h-[78dvh] min-h-[620px] max-h-[860px] overflow-hidden bg-black"
+      >
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-[linear-gradient(to_top,#000_0%,rgba(0,0,0,0.78)_28%,rgba(0,0,0,0.18)_62%,transparent_100%)]"
+        />
+      </section>
+    );
+  }
 
-  const inLibrary = activeAnime ? isInLibrary(activeAnime.id) : false;
-  const fav = activeAnime ? isFavorite(activeAnime.id) : false;
-  const following = activeAnime ? isFollowing(activeAnime.id) : false;
-  const watchStatus = activeAnime ? getWatchStatus(activeAnime.id) : undefined;
-  const hasSavedState = inLibrary || Boolean(watchStatus);
+  const displayTitle = getAnimeDisplayTitle(activeHero, settings.titleLanguage);
+  const nativeTitle = activeHero.nativeTitle?.trim();
+  const showNativeSubtitle =
+    Boolean(nativeTitle) &&
+    nativeTitle!.toLowerCase() !== displayTitle.toLowerCase();
+
+  const rawBackdrop =
+    activeHero.anikuraBanner ||
+    activeHero.bannerImage ||
+    activeHero.heroUrl ||
+    activeHero.posterUrl;
+  const heroImageUrl = getAnimeArtworkUrl(
+    activeHero,
+    settings.artworkStyle,
+    'hero',
+    rawBackdrop
+  );
+  const showHeroImage = Boolean(heroImageUrl && !failedImages[heroImageUrl]);
+
+  const knownPosterUrls = [
+    activeHero.posterUrl,
+    activeHero.anikuraPoster,
+    activeHero.anilistPoster,
+  ]
+    .map((u) => u?.trim())
+    .filter((u): u is string => Boolean(u));
+  const rawLogo = activeHero.logoUrl?.trim();
+  const validLogoUrl =
+    rawLogo && !knownPosterUrls.includes(rawLogo) && !failedLogos[rawLogo]
+      ? rawLogo
+      : undefined;
+
+  const isMovie =
+    activeHero.mediaFormat === 'MOVIE' ||
+    activeHero.rawFormat?.toUpperCase() === 'MOVIE';
+  const primaryGenre = (activeHero.genres ?? [])
+    .map((g) => g.trim())
+    .find(
+      (g) =>
+        Boolean(g) &&
+        g.toLowerCase() !== 'anime' &&
+        g.toLowerCase() !== 'animation'
+    );
+  const metaText = [
+    isMovie ? 'Movie' : 'TV Show',
+    'Anime',
+    primaryGenre,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const ratingLabel = deriveRatingBoxLabel(activeHero.rating);
+  const showRatingPill =
+    Boolean(ratingLabel) && ratingLabel !== 'UNRATED' && ratingLabel !== 'NR';
+
+  const historyRec = watchHistory.find((rec) => rec.animeId === activeHero.id);
+  const saved = isInLibrary(activeHero.id);
+
+  const handleBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      setSidebarOpen(true);
+    }
+  };
+
+  const handleShare = async () => {
+    const shareUrl = `${window.location.origin}/anime/${activeHero.id}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: displayTitle, url: shareUrl });
+        return;
+      } catch {
+        // Ignore cancelled share sheets and fall back to clipboard.
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast(`Copied link for ${displayTitle}`);
+    } catch {
+      showToast(`Ready to share ${displayTitle}`);
+    }
+  };
+
+  const openDetail = () => {
+    navigate(`/anime/${activeHero.id}`, { state: { anime: activeHero } });
+  };
 
   return (
-    <section aria-label="Featured Showcase" className="relative w-full overflow-hidden bg-black">
-      <h1 className="sr-only">Home</h1>
-
-      {/* Floating Top-Right Profile Control (paired cleanly with AppSidebar top-left button) */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 mx-auto flex max-w-7xl items-center justify-end px-4 pt-4 sm:px-8 sm:pt-5">
+    <section
+      aria-label={`Featured: ${displayTitle}`}
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+      className="relative w-full h-[78dvh] min-h-[620px] max-h-[860px] overflow-hidden bg-black"
+    >
+      {/* Top Floating Glass Controls */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 pt-[max(env(safe-area-inset-top),1rem)] sm:px-6">
         <motion.button
           type="button"
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => setProfileOpen(true)}
-          aria-label={`Open ${userProfile.name} profile`}
-          className="pointer-events-auto liquid-glass-ios26-button flex h-11 w-11 items-center justify-center rounded-full text-sm font-bold tracking-tight text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+          whileTap={{ scale: 0.92 }}
+          onClick={handleBack}
+          aria-label="Go back or open menu"
+          className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white shadow-lg backdrop-blur-xl transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
         >
-          {userProfile.name.slice(0, 2).toUpperCase()}
+          <ChevronLeft className="h-6 w-6 -translate-x-[1px] stroke-[2.3]" aria-hidden="true" />
+        </motion.button>
+
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.92 }}
+          onClick={() => void handleShare()}
+          aria-label={`Share ${displayTitle}`}
+          className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white shadow-lg backdrop-blur-xl transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+        >
+          <Share className="h-[18px] w-[18px] stroke-[2.2]" aria-hidden="true" />
         </motion.button>
       </div>
 
-      <div className="relative min-h-[590px] w-full overflow-hidden bg-black sm:min-h-[640px] lg:min-h-[680px]">
-        {activeAnime ? (
-          <>
-            {/* Scroll-Parallax Edge-to-Edge Hero Key Artwork */}
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-              <motion.div
-                data-testid="home-hero-parallax"
-                style={{
-                  y: bgParallaxY,
-                  scale: bgParallaxScale,
-                  opacity: bgParallaxOpacity,
-                  willChange: 'transform, opacity',
-                }}
-                className="pointer-events-auto absolute inset-x-0 -top-6 bottom-0 origin-center"
-              >
-                <AnimatePresence mode="sync">
-                  <motion.div
-                    key={activeAnime.id}
-                    initial={{ opacity: 0, x: 24 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -24 }}
-                    transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-                    drag="x"
-                    dragConstraints={{ left: 0, right: 0 }}
-                    dragElastic={0.18}
-                    onDragStart={() => onPauseChange(true)}
-                    onDragEnd={handleHeroDragEnd}
-                    onClick={() =>
-                      navigate(`/anime/${activeAnime.id}`, {
-                        state: { anime: activeAnime },
-                      })
-                    }
-                    className="absolute inset-0 cursor-grab active:cursor-grabbing touch-pan-y"
-                    style={{ touchAction: 'pan-y' }}
-                  >
-                    {/* Mobile portrait key art (1-to-1 with Apple TV iOS vertical framing) */}
-                    <div className="h-full w-full sm:hidden">
-                      <ArtworkDisplay
-                        imageUrl={activeAnime.posterUrl || effectiveHeroBackdropUrl}
-                        alt={activeAnime.title}
-                        artTheme={activeAnime.artTheme}
-                        variant="hero"
-                        className="h-full w-full object-cover object-top"
-                      />
-                    </div>
+      {/* Full-Bleed Swipeable Background Image */}
+      <AnimatePresence mode="sync" initial={false}>
+        <motion.div
+          key={activeHero.id}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+          drag={heroSlides.length > 1 ? 'x' : false}
+          dragConstraints={{ left: 0, right: 0 }}
+          dragElastic={0.16}
+          onDragStart={() => setIsPaused(true)}
+          onDragEnd={handleDragEnd}
+          onClick={openDetail}
+          className="absolute inset-0 cursor-pointer touch-pan-y bg-black"
+          style={{ touchAction: 'pan-y' }}
+        >
+          {showHeroImage && heroImageUrl && (
+            <img
+              src={heroImageUrl}
+              alt={displayTitle}
+              referrerPolicy="no-referrer"
+              onError={() =>
+                setFailedImages((prev) => ({ ...prev, [heroImageUrl]: true }))
+              }
+              className="absolute inset-0 h-full w-full object-cover object-[center_20%]"
+            />
+          )}
+        </motion.div>
+      </AnimatePresence>
 
-                    {/* Desktop & tablet widescreen framing */}
-                    <div className="hidden h-full w-full sm:block">
-                      <ArtworkDisplay
-                        imageUrl={effectiveHeroBackdropUrl}
-                        alt={activeAnime.title}
-                        artTheme={activeAnime.artTheme}
-                        variant="hero"
-                        className="h-full w-full object-cover object-[50%_22%]"
-                      />
-                    </div>
-                  </motion.div>
-                </AnimatePresence>
-              </motion.div>
+      {/* Apple TV+ Bottom Scrim */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,#000_0%,rgba(0,0,0,0.78)_28%,rgba(0,0,0,0.18)_62%,transparent_100%)]"
+      />
 
-              {/* Top safe-area scrim + progressive in-depth optical blur & fade to black */}
-              <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/45 via-black/10 to-transparent" />
-              <div className="apple-tv-in-depth-blur absolute inset-x-0 bottom-0 h-[50%]" />
-              <div className="apple-tv-in-depth-scrim absolute inset-0" />
-            </div>
-
-            {/* Centered Apple TV Hero Content Stack */}
-            <div className="pointer-events-none relative z-10 mx-auto flex min-h-[590px] max-w-2xl flex-col items-center justify-end px-5 pt-72 pb-6 text-center sm:min-h-[640px] sm:px-8 sm:pb-8 lg:min-h-[680px]">
-              <motion.div
-                key={activeAnime.id}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                className="flex w-full flex-col items-center text-center"
-              >
-                {/* Centered Transparent Logo / Clean Display Title */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate(`/anime/${activeAnime.id}`, {
-                      state: { anime: activeAnime },
-                    })
-                  }
-                  aria-label={`Open ${activeAnime.title}`}
-                  className="pointer-events-auto flex w-full flex-col items-center focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-                >
-                  {effectiveHeroLogoUrl ? (
-                    <HeroTitle
-                      title={splitTitle.mainTitle}
-                      logoUrl={effectiveHeroLogoUrl}
-                      loading={!aioHeroResolved}
-                      align="center"
-                      maxHeightClassName="max-h-[92px] sm:max-h-[120px]"
-                      onLogoError={onLogoError}
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center text-center">
-                      <span className="font-display-cinematic block max-w-xl text-balance text-4xl leading-[1.02] font-semibold tracking-tight text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.88)] sm:text-5xl md:text-6xl">
-                        {splitTitle.mainTitle}
-                      </span>
-                      {splitTitle.subtitle && (
-                        <span className="font-display-cinematic mt-1 block text-sm font-semibold tracking-[0.18em] text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] sm:text-base">
-                          {splitTitle.subtitle}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </button>
-
-                {/* Clean Metadata Row + Rating Box (no Crunchyroll circle) */}
-                <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 text-[14px] font-semibold tracking-tight text-white/95 sm:text-[15px]">
-                  <span>{heroMeta.genreLine}</span>
-                  <span className="inline-flex items-center rounded-[4px] border border-white/45 px-1.5 py-[1px] text-[10px] leading-tight font-bold tracking-wider text-white/90 uppercase">
-                    {heroMeta.ratingLabel}
-                  </span>
-                </div>
-
-                {/* Primary Play Pill + Single Circular Watchlist (+) Button */}
-                <div className="pointer-events-auto mt-5 flex items-center justify-center gap-3">
-                  <motion.button
-                    type="button"
-                    whileHover={{ scale: 1.03 }}
-                    whileTap={{ scale: 0.96 }}
-                    onClick={() => openPlayer(activeAnime.id, 1, 1)}
-                    className="flex h-12 min-w-[186px] items-center justify-center gap-2 rounded-full bg-white px-8 text-[16px] font-bold tracking-tight text-black shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-colors hover:bg-white/92 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:min-w-[214px]"
-                  >
-                    <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-                    <span>Play</span>
-                  </motion.button>
-
-                  <div ref={menuRef} className="relative">
-                    <motion.button
-                      type="button"
-                      whileHover={{ scale: 1.06 }}
-                      whileTap={{ scale: 0.94 }}
-                      onClick={() => setWatchlistOpen((prev) => !prev)}
-                      aria-expanded={watchlistOpen}
-                      aria-label={
-                        hasSavedState
-                          ? `Manage ${activeAnime.title} in Watch List`
-                          : `Add ${activeAnime.title} to Watch List`
-                      }
-                      className={`liquid-glass-ios26-button flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white transition-colors focus-visible:outline-2 focus-visible:outline-[#0A84FF] ${
-                        hasSavedState ? 'ring-1 ring-[#0A84FF]/70' : ''
-                      }`}
-                    >
-                      {hasSavedState ? (
-                        <Check className="h-5 w-5 stroke-[2.5] text-white" aria-hidden="true" />
-                      ) : (
-                        <Plus className="h-5 w-5 stroke-[2.4]" aria-hidden="true" />
-                      )}
-                    </motion.button>
-
-                    <AnimatePresence>
-                      {watchlistOpen && (
-                        <motion.div
-                          initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                          role="menu"
-                          aria-label={`Watch list options for ${activeAnime.title}`}
-                          className="liquid-glass-surface absolute bottom-14 right-0 z-40 w-56 overflow-hidden rounded-2xl py-1.5 text-left shadow-2xl sm:left-1/2 sm:right-auto sm:-translate-x-1/2"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              toggleLibrary(activeAnime.id, activeAnime.title);
-                              setWatchlistOpen(false);
-                            }}
-                            className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
-                          >
-                            <span>{inLibrary ? 'In Library' : 'Add to Library'}</span>
-                            {inLibrary ? (
-                              <Check className="h-4 w-4 text-[#0A84FF]" />
-                            ) : (
-                              <Plus className="h-4 w-4 opacity-75" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              toggleFavorite(activeAnime.id, activeAnime.title);
-                              setWatchlistOpen(false);
-                            }}
-                            className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
-                          >
-                            <span>{fav ? 'Favorited' : 'Add to Favorites'}</span>
-                            <Heart
-                              className={`h-4 w-4 ${
-                                fav ? 'fill-[#FF2D55] text-[#FF2D55]' : 'opacity-75'
-                              }`}
-                            />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              toggleFollow(activeAnime.id, activeAnime.title);
-                              setWatchlistOpen(false);
-                            }}
-                            className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
-                          >
-                            <span>{following ? 'Following Updates' : 'Follow Updates'}</span>
-                            <Bell
-                              className={`h-4 w-4 ${
-                                following ? 'fill-[#0A84FF] text-[#0A84FF]' : 'opacity-75'
-                              }`}
-                            />
-                          </button>
-
-                          <div className="my-1 border-t border-white/10 pt-1">
-                            <p className="px-4 py-1 text-[10px] font-bold tracking-wider text-gray-400 uppercase">
-                              Watch Status
-                            </p>
-                            {STATUS_OPTIONS.map((status) => {
-                              const selected = watchStatus === status;
-                              return (
-                                <button
-                                  key={status}
-                                  type="button"
-                                  role="menuitemradio"
-                                  aria-checked={selected}
-                                  onClick={() => {
-                                    setWatchStatus(activeAnime.id, status, activeAnime.title);
-                                    setWatchlistOpen(false);
-                                  }}
-                                  className={`flex w-full items-center justify-between px-4 py-2 text-xs font-semibold transition-colors hover:bg-white/10 ${
-                                    selected ? 'text-[#0A84FF]' : 'text-white/90'
-                                  }`}
-                                >
-                                  <span>{WATCH_STATUS_LABELS[status]}</span>
-                                  {selected && <Check className="h-3.5 w-3.5" />}
-                                </button>
-                              );
-                            })}
-                            {watchStatus && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setWatchStatus(activeAnime.id, null, activeAnime.title);
-                                  setWatchlistOpen(false);
-                                }}
-                                className="mt-1 w-full border-t border-white/10 px-4 py-2 text-left text-xs font-semibold text-red-400 hover:bg-white/10"
-                              >
-                                Remove from List
-                              </button>
-                            )}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                </div>
-              </motion.div>
-
-              {/* Interactive Pill Pagination Dots */}
-              <div
-                className="pointer-events-auto mt-6 flex items-center justify-center gap-2"
-                role="tablist"
-                aria-label="Featured slides"
-              >
-                {heroItems.map((item, idx) => {
-                  const isCurrent = idx === safeHeroIndex;
-                  return (
-                    <motion.button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isCurrent}
-                      aria-label={`Show slide ${idx + 1}: ${item.title}`}
-                      onClick={() => onSelectIndex(idx)}
-                      whileTap={{ scale: 0.95 }}
-                      animate={{
-                        width: isCurrent ? 22 : 7,
-                        backgroundColor: isCurrent
-                          ? 'rgba(255, 255, 255, 1)'
-                          : 'rgba(255, 255, 255, 0.35)',
-                      }}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 380,
-                        damping: 28,
-                      }}
-                      className="h-[7px] rounded-full"
-                    />
-                  );
-                })}
-              </div>
-            </div>
-          </>
-        ) : isLoadingTrending ? (
-          <div className="h-[590px] w-full animate-pulse bg-[#1C1C1E] sm:h-[640px]" />
-        ) : (
-          <div className="flex h-[590px] w-full flex-col items-center justify-center gap-4 px-6 text-center text-white sm:h-[640px]">
-            <h2 className="text-2xl font-bold tracking-tight">
-              Unable to load featured anime
-            </h2>
-            <p className="max-w-md text-sm text-gray-400">
-              Check your connection or retry loading the live AniList catalog.
-            </p>
+      {/* Bottom-Aligned Center Content Stack */}
+      <div className="pointer-events-none relative z-20 mx-auto flex h-full max-w-2xl flex-col items-center justify-end px-5 pb-7 text-center sm:pb-9">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeHero.id}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            className="flex w-full flex-col items-center"
+          >
             <button
               type="button"
-              onClick={onRetryCatalog}
-              className="rounded-full bg-[#0A84FF] px-6 py-2.5 text-sm font-bold text-white transition hover:brightness-110"
+              onClick={openDetail}
+              aria-label={`Open ${displayTitle}`}
+              className="pointer-events-auto flex w-full flex-col items-center focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
             >
-              Retry Catalog
+              {validLogoUrl ? (
+                <img
+                  src={validLogoUrl}
+                  alt={displayTitle}
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setFailedLogos((prev) => ({ ...prev, [validLogoUrl]: true }))
+                  }
+                  className="max-h-[150px] max-w-[80%] object-contain drop-shadow-2xl"
+                />
+              ) : (
+                <h1 className="max-w-[90%] text-balance text-4xl leading-[0.98] font-black tracking-tight text-white drop-shadow-2xl sm:text-6xl">
+                  {displayTitle}
+                </h1>
+              )}
+
+              {showNativeSubtitle && (
+                <span className="mt-1.5 text-xs font-semibold tracking-wide text-white/80 drop-shadow sm:text-sm">
+                  {nativeTitle}
+                </span>
+              )}
             </button>
+
+            {/* Metadata Row */}
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-sm font-semibold text-white/95 sm:text-base">
+              <span
+                aria-hidden="true"
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/15 text-white"
+              >
+                {isMovie ? (
+                  <Film className="h-3 w-3" />
+                ) : (
+                  <Tv className="h-3 w-3" />
+                )}
+              </span>
+              <span>{metaText}</span>
+              {showRatingPill && (
+                <span className="rounded-[4px] border border-white/55 px-1.5 py-[1px] text-[10px] leading-tight font-bold tracking-wider text-white/90 uppercase">
+                  {ratingLabel}
+                </span>
+              )}
+            </div>
+          </motion.div>
+        </AnimatePresence>
+
+        {/* Action Row: White Pill Play + Circular Glass '+' */}
+        <div className="pointer-events-auto mt-4 flex items-center justify-center gap-3">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.96 }}
+            onClick={() =>
+              openPlayer(
+                activeHero.id,
+                historyRec?.season || 1,
+                historyRec?.episodeNumber ?? historyRec?.episode ?? 1,
+                historyRec?.currentTime
+              )
+            }
+            className="flex items-center justify-center gap-2.5 rounded-full bg-white px-8 py-3.5 text-[16px] font-bold text-black shadow-xl transition-colors hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+          >
+            <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+            <span>Play</span>
+          </motion.button>
+
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.92 }}
+            onClick={() => toggleLibrary(activeHero.id, displayTitle)}
+            aria-pressed={saved}
+            aria-label={
+              saved
+                ? `Remove ${displayTitle} from Library`
+                : `Add ${displayTitle} to Library`
+            }
+            className="flex h-[52px] w-[52px] items-center justify-center rounded-full border border-white/15 bg-white/10 text-white shadow-lg backdrop-blur-xl transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+          >
+            {saved ? (
+              <Check className="h-6 w-6 stroke-[2.4]" aria-hidden="true" />
+            ) : (
+              <Plus className="h-6 w-6 stroke-[2.3]" aria-hidden="true" />
+            )}
+          </motion.button>
+        </div>
+
+        {/* Pager Dots (max 5) */}
+        {heroSlides.length > 1 && (
+          <div
+            role="tablist"
+            aria-label="Featured slides"
+            className="pointer-events-auto mt-4 flex items-center justify-center gap-1.5"
+          >
+            {heroSlides.map((slide, idx) => {
+              const active = idx === safeIndex;
+              return (
+                <button
+                  key={slide.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-label={`Slide ${idx + 1}: ${getAnimeDisplayTitle(slide, settings.titleLanguage)}`}
+                  onClick={() => setHeroIndex(idx)}
+                  className="flex h-5 items-center justify-center px-0.5 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                >
+                  <span
+                    className={`block h-[6px] rounded-full transition-all duration-300 ${
+                      active ? 'w-[22px] bg-white' : 'w-[6px] bg-white/35'
+                    }`}
+                  />
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

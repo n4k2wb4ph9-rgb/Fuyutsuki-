@@ -4,8 +4,9 @@ import { motion } from 'framer-motion';
 import { Compass, ChevronRight, Flame, Radio } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { AnimeTitleText } from '../components/AnimeTitleText';
 import { fetchSimulcasts } from '../api/anilist';
-import type { AnimeEntry } from '../data/mockData';
+import type { AnimeEntry } from '../types/anime';
 
 export function DiscoverPage() {
   const { trendingAnime, registerEntries, isLoadingTrending, reloadTrending } =
@@ -95,12 +96,13 @@ export function DiscoverPage() {
                         imageUrl={item.posterUrl}
                         alt={item.title}
                         title={item.posterUrl ? undefined : item.title}
+                        anime={item}
                         artTheme={item.artTheme}
                         variant="poster"
                       />
                     </div>
                     <p className="mt-2.5 truncate text-sm font-bold text-gray-900 dark:text-white">
-                      {item.title}
+                      <AnimeTitleText anime={item} />
                     </p>
                     <p className="truncate text-xs text-gray-600 dark:text-gray-400">
                       {item.genre}
@@ -147,12 +149,13 @@ export function DiscoverPage() {
                         imageUrl={item.posterUrl}
                         alt={item.title}
                         title={item.posterUrl ? undefined : item.title}
+                        anime={item}
                         artTheme={item.artTheme}
                         variant="poster"
                       />
                     </div>
                     <p className="mt-2.5 truncate text-sm font-bold text-gray-900 dark:text-white">
-                      {item.title}
+                      <AnimeTitleText anime={item} />
                     </p>
                     <p className="truncate text-xs text-gray-600 dark:text-gray-400">
                       {item.nativeTitle || item.genre}

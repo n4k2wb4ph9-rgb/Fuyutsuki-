@@ -3,8 +3,16 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { CalendarDays, Search as SearchIcon, SlidersHorizontal } from 'lucide-react';
 import { fetchAiringSchedule, type AiringScheduleEntry } from '../api/anilist';
+import {
+  fetchAnikuraSchedule,
+  mapAnikuraScheduleEntry,
+} from '../services/anikuraCatalog';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import {
+  AnimeTitleText,
+  useAnimeTitleResolver,
+} from '../components/AnimeTitleText';
 import {
   formatScheduleClock,
   formatScheduleCountdown,
@@ -13,32 +21,59 @@ import {
 
 export function SchedulePage() {
   const { registerEntries } = useAppState();
+  const getAnimeTitle = useAnimeTitleResolver();
   const [entries, setEntries] = useState<AiringScheduleEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [hideAired, setHideAired] = useState(false);
   const [selectedDay, setSelectedDay] = useState('Today');
+  const [clockNowMs, setClockNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     let mounted = true;
     setIsLoading(true);
 
-    fetchAiringSchedule(7, controller.signal)
-      .then((list) => {
-        if (!mounted) return;
-        if (list.length > 0) {
-          setEntries(list);
-          registerEntries(list.map((e) => e.media));
-        }
-      })
-      .catch(() => {
-        if (!mounted) return;
-        setEntries([]);
-      })
-      .finally(() => {
-        if (mounted) setIsLoading(false);
-      });
+    const dayKeys = Array.from({ length: 7 }, (_, offset) => {
+      const date = new Date();
+      date.setUTCDate(date.getUTCDate() + offset);
+      return date.toISOString().slice(0, 10);
+    });
+
+    async function loadSchedule() {
+      const anikuraDays = await Promise.allSettled(
+        dayKeys.map((date) => fetchAnikuraSchedule(date, { signal: controller.signal }))
+      );
+      if (!mounted || controller.signal.aborted) return;
+      const anikuraEntries = anikuraDays.flatMap((result) =>
+        result.status === 'fulfilled' ? result.value : []
+      );
+      if (anikuraEntries.length > 0) {
+        const list = anikuraEntries.map((entry, index) => mapAnikuraScheduleEntry(entry, index));
+        setEntries(list);
+        registerEntries(list.map((entry) => entry.media));
+        setIsLoading(false);
+        return;
+      }
+
+      try {
+        const fallback = await fetchAiringSchedule(7, controller.signal);
+        if (!mounted || controller.signal.aborted) return;
+        setEntries(fallback);
+        if (fallback.length > 0) registerEntries(fallback.map((entry) => entry.media));
+      } catch {
+        if (mounted && !controller.signal.aborted) setEntries([]);
+      } finally {
+        if (mounted && !controller.signal.aborted) setIsLoading(false);
+      }
+    }
+
+    void loadSchedule();
 
     return () => {
       mounted = false;
@@ -46,8 +81,8 @@ export function SchedulePage() {
     };
   }, [registerEntries]);
 
-  const nowSec = Math.floor(Date.now() / 1000);
-  const nowMs = Date.now();
+  const nowSec = Math.floor(clockNowMs / 1000);
+  const nowMs = clockNowMs;
 
   const groupedByDay = useMemo(() => {
     const map = new Map<string, AiringScheduleEntry[]>();
@@ -56,7 +91,13 @@ export function SchedulePage() {
     for (const entry of entries) {
       const countdown = formatScheduleCountdown(entry.airingAt, nowSec);
       if (hideAired && countdown.isAired) continue;
-      if (q && !entry.media.title.toLowerCase().includes(q)) continue;
+      const titles = [
+        getAnimeTitle(entry.media),
+        entry.media.englishTitle,
+        entry.media.romajiTitle,
+        entry.media.nativeTitle,
+      ];
+      if (q && !titles.some((title) => title?.toLowerCase().includes(q))) continue;
 
       const dayKey = getScheduleDayKey(entry.airingAt, nowMs);
       const list = map.get(dayKey) ?? [];
@@ -65,7 +106,7 @@ export function SchedulePage() {
     }
 
     return map;
-  }, [entries, hideAired, searchQuery, nowSec, nowMs]);
+  }, [entries, getAnimeTitle, hideAired, searchQuery, nowSec, nowMs]);
 
   const orderedDays = useMemo(() => {
     const keys = Array.from(groupedByDay.keys());
@@ -213,8 +254,9 @@ export function SchedulePage() {
                     >
                       <ArtworkDisplay
                         imageUrl={item.media.posterUrl}
-                        alt={item.media.title}
-                        title={item.media.posterUrl ? undefined : item.media.title}
+                        alt={getAnimeTitle(item.media)}
+                        title={item.media.posterUrl ? undefined : getAnimeTitle(item.media)}
+                        anime={item.media}
                         artTheme={item.media.artTheme}
                         variant="poster"
                       />
@@ -229,7 +271,7 @@ export function SchedulePage() {
                       </span>
                     </div>
                     <p className="mt-2 truncate text-sm font-bold tracking-tight">
-                      {item.media.title}
+                      <AnimeTitleText anime={item.media} />
                     </p>
                     <p className="truncate text-xs tabular-nums text-gray-400">
                       {clock} · Ep {item.episode}

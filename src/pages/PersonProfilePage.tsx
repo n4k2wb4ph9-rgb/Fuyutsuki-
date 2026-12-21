@@ -10,8 +10,9 @@ import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { fetchStaffProfile } from '../api/anilist';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { useAnimeTitleResolver } from '../components/AnimeTitleText';
 import { useAppState } from '../context/AppStateContext';
-import type { ArtTheme, CastMember } from '../data/mockData';
+import type { ArtTheme, CastMember } from '../types/anime';
 import {
   categorizeActorFilmography,
   type ActorFilmographyItem,
@@ -33,6 +34,7 @@ interface PersonLocationState {
 }
 
 export function PersonProfilePage() {
+  const getAnimeTitle = useAnimeTitleResolver();
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const location = useLocation();
@@ -74,7 +76,7 @@ export function PersonProfilePage() {
         const pool = [...trendingAnime, ...Object.values(catalogMap)];
         const matchedWorks: ActorFilmographyItem[] = [];
         for (const entry of pool) {
-          const hit = entry.cast.find(
+          const hit = (entry.cast ?? []).find(
             (c) =>
               (numericId && c.staffId === numericId) ||
               (targetLower && c.name.trim().toLowerCase() === targetLower)
@@ -214,19 +216,23 @@ export function PersonProfilePage() {
                       >
                         <Link
                           to={`/anime/${work.id}`}
-                          aria-label={work.title}
+                          aria-label={getAnimeTitle(work)}
                           className="block focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                         >
                           <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[14px] bg-[#1C1C1E]">
                             <ArtworkDisplay
                               imageUrl={work.posterUrl}
-                              alt={work.title}
-                              title={work.posterUrl ? undefined : work.title}
+                              alt={getAnimeTitle(work)}
+                              title={work.posterUrl ? undefined : getAnimeTitle(work)}
+                              anime={work}
                               artTheme={DEFAULT_THEME}
                               variant="poster"
                               className="h-full w-full object-cover"
                             />
                           </div>
+                          <p className="mt-2 line-clamp-2 text-xs font-semibold text-white/85">
+                            {getAnimeTitle(work)}
+                          </p>
                         </Link>
                       </motion.div>
                     ))}

@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { ArtTheme } from '../data/mockData';
+import type { ArtTheme } from '../types/anime';
+import { useAppState } from '../context/AppStateContext';
+import { resolveCardThumbnailUrl } from '../services/artworkResolver';
+import {
+  getAnimeArtworkUrl,
+  getAnimeDisplayTitle,
+  type AnimePresentationSource,
+} from '../utils/animePresentation';
 
 const DEFAULT_ART_THEME: ArtTheme = {
   from: '#0f172a',
@@ -11,41 +18,101 @@ const DEFAULT_ART_THEME: ArtTheme = {
 
 interface ArtworkDisplayProps {
   imageUrl?: string;
+  /** Explicit TMDB poster when resolved for the active carousel entry. */
+  preferredPosterUrl?: string;
   alt: string;
   title?: string;
+  anime?: AnimePresentationSource;
   artTheme?: ArtTheme;
   className?: string;
   variant?: 'poster' | 'landscape' | 'hero';
+  /** Prevent a poster from ever being promoted into the full-bleed detail backdrop. */
+  strictWideArtwork?: boolean;
   onError?: () => void;
+  onLoad?: () => void;
 }
 
 export function ArtworkDisplay({
   imageUrl,
+  preferredPosterUrl,
   alt,
   title,
+  anime,
   artTheme = DEFAULT_ART_THEME,
   className = '',
   variant = 'poster',
+  strictWideArtwork = false,
   onError,
+  onLoad,
 }: ArtworkDisplayProps) {
+  const { settings } = useAppState();
   const safeTheme = artTheme ?? DEFAULT_ART_THEME;
+  const imageIsLandscapeFallback = Boolean(
+    imageUrl && (imageUrl === anime?.bannerImage || imageUrl === anime?.heroUrl)
+  );
+  const selectedImageUrl =
+    variant === 'poster'
+      ? resolveCardThumbnailUrl({
+          preferredPosterUrl,
+          anilistPoster: anime?.anilistPoster,
+          posterUrl: imageIsLandscapeFallback ? anime?.posterUrl : imageUrl || anime?.posterUrl,
+          anikuraPoster: anime?.anikuraPoster,
+        }) ||
+        getAnimeArtworkUrl(
+          anime,
+          settings.artworkStyle,
+          'poster',
+          imageIsLandscapeFallback ? undefined : imageUrl
+        )
+      : strictWideArtwork && variant === 'hero'
+        ? imageUrl?.trim() || undefined
+        : getAnimeArtworkUrl(anime, settings.artworkStyle, variant, imageUrl);
+
+  const displayTitle = anime
+    ? getAnimeDisplayTitle(anime, settings.titleLanguage)
+    : title;
+  const knownAnimeTitles = [
+    anime?.title,
+    anime?.englishTitle,
+    anime?.romajiTitle,
+    anime?.nativeTitle,
+  ].filter((value): value is string => Boolean(value?.trim()));
+  const isAnimeTitle = (value?: string) =>
+    Boolean(value && knownAnimeTitles.some((known) => known.trim() === value.trim()));
+  const displayAlt = isAnimeTitle(alt) ? displayTitle || alt : alt;
+  const fallbackTitle = isAnimeTitle(title) ? displayTitle : title || displayTitle;
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     setImgFailed(false);
-  }, [imageUrl]);
+  }, [selectedImageUrl]);
 
-  if (imageUrl && !imgFailed) {
+  if (selectedImageUrl && !imgFailed) {
     return (
       <img
-        src={imageUrl}
-        alt={alt}
+        src={selectedImageUrl}
+        alt={displayAlt}
         referrerPolicy="no-referrer"
+        onLoad={(event) => {
+          if (
+            strictWideArtwork &&
+            variant === 'hero' &&
+            event.currentTarget.naturalWidth > 0 &&
+            event.currentTarget.naturalHeight > 0 &&
+            event.currentTarget.naturalWidth < 64 &&
+            event.currentTarget.naturalHeight < 64
+          ) {
+            setImgFailed(true);
+            onError?.();
+            return;
+          }
+          onLoad?.();
+        }}
         onError={() => {
           setImgFailed(true);
           onError?.();
         }}
-        className={`h-full w-full object-cover ${className}`}
+        className={`${variant === 'poster' ? 'aspect-[2/3] object-cover' : 'object-cover'} h-full w-full ${className}`}
       />
     );
   }
@@ -54,14 +121,16 @@ export function ArtworkDisplay({
     <div
       className={`relative h-full w-full overflow-hidden select-none ${className}`}
       style={{
-        background: `radial-gradient(circle at 65% 24%, ${safeTheme.accent}44 0%, transparent 55%), linear-gradient(160deg, ${safeTheme.from} 0%, ${safeTheme.via} 52%, ${safeTheme.to} 100%)`,
+        background:
+          strictWideArtwork && variant === 'hero'
+            ? '#000000'
+            : `radial-gradient(circle at 65% 24%, ${safeTheme.accent}44 0%, transparent 55%), linear-gradient(160deg, ${safeTheme.from} 0%, ${safeTheme.via} 52%, ${safeTheme.to} 100%)`,
       }}
-      aria-label={alt}
+      aria-label={fallbackTitle || displayAlt}
     >
-      {/* Atmospheric geometric cinema vector layer */}
       <svg
         viewBox={variant === 'poster' ? '0 0 300 450' : '0 0 480 270'}
-        className="absolute inset-0 h-full w-full opacity-55"
+        className={`absolute inset-0 h-full w-full opacity-55 ${strictWideArtwork && variant === 'hero' ? 'hidden' : ''}`}
         preserveAspectRatio="xMidYMid slice"
         aria-hidden="true"
       >
@@ -114,11 +183,11 @@ export function ArtworkDisplay({
         )}
       </svg>
 
-      {title && variant === 'poster' && (
+      {fallbackTitle && variant === 'poster' && (
         <div className="relative z-10 flex h-full flex-col justify-end bg-gradient-to-t from-black/85 via-transparent to-black/20 p-4">
           <div className="pb-5">
             <p className="text-lg font-black uppercase leading-tight tracking-tight text-white/95 drop-shadow">
-              {title}
+              {fallbackTitle}
             </p>
           </div>
         </div>

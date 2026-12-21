@@ -2,7 +2,7 @@ import type {
   AnimeEntry,
   RelatedAnimePreview,
   SeasonData,
-} from '../data/mockData';
+} from '../types/anime';
 
 const SEQUEL_MEDIA_FORMATS = new Set(['TV', 'TV_SHORT', 'ONA']);
 
@@ -72,13 +72,16 @@ export function groupSequelsForSearch<T extends AnimeEntry>(items: T[]): T[] {
     }
 
     for (const rel of item.relatedItems ?? []) {
+      const relationFormat = (rel.format || '').toUpperCase();
+      const specialRelation = ['SPECIAL', 'OVA', 'OAD', 'ONA'].includes(relationFormat);
       if (
-        rel.relationType === 'SEQUEL' &&
+        (rel.relationType === 'SEQUEL' || specialRelation) &&
+        relationFormat !== 'MOVIE' &&
         byId.has(rel.id) &&
         rel.id !== item.id
       ) {
         const child = byId.get(rel.id);
-        if (child && child.mediaFormat !== 'MOVIE' && !parentOf.has(rel.id)) {
+        if (child && child.mediaFormat !== 'MOVIE' && child.rawFormat?.toUpperCase() !== 'MOVIE' && !parentOf.has(rel.id)) {
           parentOf.set(rel.id, item.id);
         }
       }
@@ -157,13 +160,17 @@ export function groupSequelsForSearch<T extends AnimeEntry>(items: T[]): T[] {
     const sortedChildren = [...children].sort(
       (a, b) => Number(a.releaseYear || 0) - Number(b.releaseYear || 0)
     );
+    const specialChildren = sortedChildren.filter((child) =>
+      ['SPECIAL', 'OVA', 'OAD', 'ONA'].includes((child.rawFormat || '').toUpperCase())
+    );
+    const regularChildren = sortedChildren.filter((child) => !specialChildren.includes(child));
 
-    const baseSeason1: SeasonData = item.seasons[0]
+    const baseSeason1: SeasonData = (item.seasons ?? [])[0]
       ? {
-          ...item.seasons[0],
+          ...(item.seasons ?? [])[0],
           id: item.id,
           seasonNumber: 1,
-          label: item.seasons[0].label || 'Season 1',
+          label: (item.seasons ?? [])[0].label || 'Season 1',
           animeId: item.id,
           title: item.title,
           synopsis: item.synopsis,
@@ -184,18 +191,54 @@ export function groupSequelsForSearch<T extends AnimeEntry>(items: T[]): T[] {
           logoUrl: item.logoUrl,
         };
 
-    const childSeasons: SeasonData[] = sortedChildren.map((child, idx) => ({
+    const childSeasons: SeasonData[] = regularChildren.map((child, idx) => ({
       id: child.id,
       seasonNumber: idx + 2,
       label: `Season ${idx + 2}`,
-      episodes: child.seasons[0]?.episodes ?? [],
+      episodes: (child.seasons ?? [])[0]?.episodes ?? [],
       animeId: child.id,
+      anilistId: child.anilistId,
+      malId: child.malId,
+      tmdbId: child.tmdbId,
+      format: child.rawFormat,
       title: child.title,
+      englishTitle: child.englishTitle,
+      nativeTitle: child.nativeTitle,
       synopsis: child.synopsis,
+      releaseYear: child.releaseYear,
+      runtimeMinutes: child.episodeDurationMinutes,
+      rating: child.rating,
+      averageScore: child.averageScore,
+      externalRatings: child.externalRatings,
+      genres: child.genres,
+      studio: child.studio,
+      writer: child.writer,
+      director: child.director,
+      trailers: child.trailers,
       posterUrl: child.posterUrl,
       heroImageUrl: child.bannerImage || child.heroUrl || child.posterUrl,
       logoUrl: child.logoUrl,
     }));
+    if (specialChildren.length > 0) {
+      const firstSpecial = specialChildren[0];
+      childSeasons.push({
+        id: firstSpecial.id,
+        animeId: firstSpecial.id,
+        anilistId: firstSpecial.anilistId,
+        malId: firstSpecial.malId,
+        tmdbId: firstSpecial.tmdbId,
+        format: firstSpecial.rawFormat,
+        seasonNumber: 0,
+        label: 'Specials',
+        isSpecials: true,
+        title: `${item.title} Specials`,
+        episodes: specialChildren.flatMap((child) => (child.seasons ?? [])[0]?.episodes ?? []),
+        synopsis: firstSpecial.synopsis,
+        posterUrl: firstSpecial.posterUrl,
+        heroImageUrl: firstSpecial.bannerImage || firstSpecial.heroUrl,
+        logoUrl: firstSpecial.logoUrl,
+      });
+    }
 
     results.push({
       ...item,

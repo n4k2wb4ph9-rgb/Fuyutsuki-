@@ -1,5 +1,6 @@
-import type { ArtTheme, SeasonData } from '../data/mockData';
+import type { ArtTheme, SeasonData } from '../types/anime';
 import type { AioMetaData, AioMetaVideo } from '../api/aioMeta';
+import { isAnikuraArtworkUrl } from '../services/anikuraCatalog';
 
 export function formatAioRuntime(
   runtime?: string | null,
@@ -64,33 +65,35 @@ export function resolveDetailHeroMedia(params: {
   aioMeta?: AioMetaData | null;
   backgroundFailed?: boolean;
   logoFailed?: boolean;
+  primaryBanner?: string;
+  primaryPoster?: string;
+  primaryTitle?: string;
+  primaryDescription?: string;
   fallbackBackdrop?: string;
   fallbackPoster?: string;
   fallbackLogo?: string;
   fallbackTitle: string;
   fallbackDescription: string;
 }) {
-  const title = params.aioMeta?.name?.trim() || params.fallbackTitle;
+  const title = params.primaryTitle?.trim() || params.aioMeta?.name?.trim() || params.fallbackTitle;
   const description =
-    params.aioMeta?.description?.trim() || params.fallbackDescription;
-  const posterUrl = params.aioMeta?.poster || params.fallbackPoster || undefined;
+    params.primaryDescription?.trim() || params.aioMeta?.description?.trim() || params.fallbackDescription;
+  const posterUrl = params.primaryPoster || params.aioMeta?.poster || params.fallbackPoster || undefined;
 
-  const primaryBackground =
-    !params.backgroundFailed && params.aioMeta?.background
-      ? params.aioMeta.background
-      : undefined;
-
-  // Fallback gracefully to poster when meta.background is missing or fails
+  // Primary hero: TMDB via AIO Metadata background, then any resolved wide banner.
+  const candidates = !params.backgroundFailed
+    ? [
+        params.aioMeta?.background,
+        params.primaryBanner,
+        params.fallbackBackdrop,
+      ]
+    : [];
   const heroImageUrl =
-    primaryBackground ||
-    params.aioMeta?.poster ||
-    params.fallbackBackdrop ||
-    params.fallbackPoster ||
-    undefined;
+    candidates.find((url) => Boolean(url && String(url).trim())) || undefined;
 
-  const logoUrl = !params.logoFailed
-    ? params.aioMeta?.logo || params.fallbackLogo || ''
-    : '';
+  // Prefer AIO metadata logos only; stale catalog logos can belong to another
+  // season/title and should not be resurrected when metadata has no logo.
+  const logoUrl = !params.logoFailed ? params.aioMeta?.logo || '' : '';
 
   return {
     title,

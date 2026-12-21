@@ -1,5 +1,6 @@
-import type { AnimeEntry, ArtTheme, CastMember, EpisodeItem } from '../data/mockData';
+import type { AnimeEntry, ArtTheme, CastMember, EpisodeItem } from '../types/anime';
 import { filterHeroBannerItems, stripHtmlTags } from '../utils/catalog';
+import { parseSeasonDescriptor } from '../utils/seasonNumber';
 import {
   computePersonInitials,
   deriveWorkSubtitle,
@@ -25,6 +26,7 @@ export interface AniListMedia {
   coverImage: {
     extraLarge: string | null;
     large?: string | null;
+    color?: string | null;
   } | null;
   bannerImage: string | null;
   description: string | null;
@@ -81,6 +83,7 @@ export interface AniListMedia {
       relationType?: string | null;
       node: {
         id: number;
+        idMal?: number | null;
         type?: string | null;
         format?: string | null;
         title?: {
@@ -113,7 +116,7 @@ const DETAIL_QUERY = `
       format
       averageScore
       title { romaji english native }
-      coverImage { extraLarge large }
+      coverImage { extraLarge large color }
       bannerImage
       description
       genres
@@ -155,6 +158,7 @@ const DETAIL_QUERY = `
           relationType
           node {
             id
+            idMal
             type
             format
             title { romaji english native }
@@ -171,12 +175,13 @@ const DETAIL_QUERY = `
   }
 `;
 
-async function runAniListQuery<T>(
+async function runAniListQueryOnce<T>(
+  endpoint: string,
   query: string,
   variables: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<T> {
-  const response = await fetch(ANILIST_ENDPOINT, {
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -196,6 +201,28 @@ async function runAniListQuery<T>(
     throw new Error('AniList returned empty data');
   }
   return json.data;
+}
+
+async function runAniListQuery<T>(
+  query: string,
+  variables: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<T> {
+  const endpoints = ['/api/anilist/graphql', ANILIST_ENDPOINT];
+  let lastError: unknown;
+  for (const endpoint of endpoints) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      try {
+        return await runAniListQueryOnce<T>(endpoint, query, variables, signal);
+      } catch (err) {
+        lastError = err;
+        if (signal?.aborted) throw err;
+        await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('AniList request failed');
 }
 
 const THEME_PALETTES: ArtTheme[] = [
@@ -319,12 +346,16 @@ export function mapAniListMediaToAnimeEntry(
     return rank(a.relationType) - rank(b.relationType);
   });
 
-  const relatedItems = sortedAnimeEdges.slice(0, 12).map((edge) => ({
+  const relatedItems = sortedAnimeEdges.map((edge) => ({
     id: String(edge.node!.id),
+    anilistId: edge.node!.id,
+    malId: edge.node!.idMal && edge.node!.idMal > 0 ? edge.node!.idMal : undefined,
     title:
       edge.node!.title?.english ||
       edge.node!.title?.romaji ||
       `Anime #${edge.node!.id}`,
+    englishTitle: edge.node!.title?.english || undefined,
+    romajiTitle: edge.node!.title?.romaji || undefined,
     nativeTitle: edge.node!.title?.native || undefined,
     posterUrl:
       edge.node!.coverImage?.extraLarge ||
@@ -347,7 +378,10 @@ export function mapAniListMediaToAnimeEntry(
   return {
     id: String(media.id),
     malId: media.idMal && media.idMal > 0 ? media.idMal : undefined,
+    anilistId: media.id,
     title,
+    englishTitle: media.title.english || undefined,
+    romajiTitle: media.title.romaji || undefined,
     subtitle: media.title.native || undefined,
     nativeTitle: media.title.native || undefined,
     logoTitle: title.toUpperCase(),
@@ -375,8 +409,13 @@ export function mapAniListMediaToAnimeEntry(
     badges: ['HD', 'SUB', 'DUB', 'CC'],
     synopsis: cleanDescription,
     posterUrl: media.coverImage?.extraLarge || media.coverImage?.large || undefined,
+    anilistPoster: media.coverImage?.extraLarge || media.coverImage?.large || undefined,
     bannerImage: media.bannerImage || undefined,
     heroUrl: backdropUrl,
+    coverColor:
+      media.coverImage?.color && /^#[0-9a-fA-F]{6}$/.test(media.coverImage.color)
+        ? media.coverImage.color
+        : undefined,
     artTheme: theme,
     seasons: [
       {
@@ -414,61 +453,112 @@ export async function fetchAnimeById(
   return mapped;
 }
 
-const SEQUEL_FORMATS = new Set(['TV', 'TV_SHORT', 'ONA']);
-
 export async function fetchSequelChain(
   startAnime: AnimeEntry,
   signal?: AbortSignal,
-  maxHops: number = 4
+  maxHops: number = 8
 ): Promise<AnimeEntry[]> {
   const chain: AnimeEntry[] = [startAnime];
+  if (startAnime.mediaFormat === 'MOVIE' || startAnime.rawFormat?.toUpperCase() === 'MOVIE') {
+    return chain;
+  }
   const visited = new Set<string>([startAnime.id]);
-  let current: AnimeEntry = startAnime;
+  const queue: Array<{ anime: AnimeEntry; depth: number }> = [{ anime: startAnime, depth: 0 }];
 
-  for (let hop = 0; hop < maxHops; hop += 1) {
-    const nextSequelRel = (current.relatedItems ?? []).find(
-      (rel) =>
-        rel.relationType === 'SEQUEL' &&
-        !visited.has(rel.id) &&
-        (!rel.format || SEQUEL_FORMATS.has(rel.format.toUpperCase()))
-    );
-    if (!nextSequelRel) break;
-    visited.add(nextSequelRel.id);
+  while (queue.length) {
+    if (signal?.aborted) break;
+    const { anime: current, depth } = queue.shift()!;
+    if (depth >= maxHops) continue;
 
-    const sequelNumId = Number(nextSequelRel.id);
-    if (!Number.isInteger(sequelNumId) || sequelNumId <= 0) break;
-
-    try {
-      const nextAnime = await fetchAnimeById(sequelNumId, signal);
-      chain.push(nextAnime);
-      current = nextAnime;
-    } catch {
-      // Fallback gracefully with the relation node metadata already present
-      chain.push({
-        ...startAnime,
-        id: nextSequelRel.id,
-        title: nextSequelRel.title,
-        nativeTitle: nextSequelRel.nativeTitle ?? startAnime.nativeTitle,
-        posterUrl: nextSequelRel.posterUrl ?? startAnime.posterUrl,
-        bannerImage: nextSequelRel.bannerImage ?? startAnime.bannerImage,
-        heroUrl:
-          nextSequelRel.bannerImage ||
-          nextSequelRel.posterUrl ||
-          startAnime.heroUrl,
-        releaseYear: nextSequelRel.releaseYear ?? startAnime.releaseYear,
-        totalEpisodes: nextSequelRel.totalEpisodes ?? startAnime.totalEpisodes,
-        episodeDurationMinutes:
-          nextSequelRel.episodeDurationMinutes ?? startAnime.episodeDurationMinutes,
-        relatedItems: [],
+    const sequelRelations = (current.relatedItems ?? [])
+      .filter((rel) => {
+        const format = (rel.format || '').trim().toUpperCase();
+        // Franchise movies remain standalone titles; they are never TV season entries.
+        if (format === 'MOVIE') return false;
+        const descriptor = parseSeasonDescriptor(rel.title, depth + 2, format);
+        const isSpecialEntry = descriptor.isSpecials || ['SPECIAL', 'OVA', 'OAD', 'ONA'].includes(format);
+        return !visited.has(rel.id) && (rel.relationType === 'SEQUEL' || isSpecialEntry);
+      })
+      .sort((a, b) => {
+        const aDescriptor = parseSeasonDescriptor(a.title, depth + 2, a.format);
+        const bDescriptor = parseSeasonDescriptor(b.title, depth + 2, b.format);
+        const aSeason = aDescriptor.isSpecials ? Number.MAX_SAFE_INTEGER : aDescriptor.seasonNumber;
+        const bSeason = bDescriptor.isSpecials ? Number.MAX_SAFE_INTEGER : bDescriptor.seasonNumber;
+        return aSeason - bSeason;
       });
-      break;
+
+    for (const relation of sequelRelations) {
+      if (visited.has(relation.id)) continue;
+      const id = Number(relation.anilistId ?? relation.id);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      visited.add(relation.id);
+
+      let entry: AnimeEntry;
+      try {
+        entry = await fetchAnimeById(id, signal);
+      } catch {
+        entry = {
+          ...current,
+          id: String(id),
+          title: relation.title,
+          englishTitle: relation.englishTitle,
+          romajiTitle: relation.romajiTitle,
+          nativeTitle: relation.nativeTitle,
+          posterUrl: relation.posterUrl ?? '',
+          anilistPoster: relation.posterUrl ?? undefined,
+          anikuraPoster: undefined,
+          anikuraBanner: undefined,
+          artworkVariants: undefined,
+          bannerImage: relation.bannerImage ?? '',
+          heroUrl: relation.bannerImage || '',
+          logoUrl: undefined,
+          tmdbId: undefined,
+          kitsuId: undefined,
+          anikuraId: undefined,
+          mediaFormat: relation.format === 'MOVIE' ? 'MOVIE' : 'TV',
+          rawFormat: relation.format ?? current.rawFormat,
+          releaseYear: relation.releaseYear ?? '',
+          relatedItems: [],
+        };
+      }
+      entry.id = String(id);
+      entry.anilistId = id;
+      entry.malId = relation.malId ?? entry.malId;
+      entry.rawFormat = relation.format ?? entry.rawFormat;
+      entry.isSpecials = parseSeasonDescriptor(relation.title, depth + 2, relation.format).isSpecials;
+      chain.push(entry);
+      queue.push({ anime: entry, depth: depth + 1 });
     }
   }
 
   return chain;
 }
 
-// Lightweight stubs for catalog endpoints — full queries remain available via AniList detail.
+// Shared AniList media query for catalog endpoints.
+
+/** Lean trending query — no relations (avoids complexity timeouts / empty heroes). */
+const TRENDING_LEAN_QUERY = `
+  query ($page: Int, $perPage: Int, $sort: [MediaSort]) {
+    Page(page: $page, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, sort: $sort) {
+        id
+        idMal
+        format
+        averageScore
+        title { romaji english native }
+        coverImage { extraLarge large color }
+        bannerImage
+        description(asHtml: false)
+        genres
+        episodes
+        duration
+        seasonYear
+        studios(isMain: true) { nodes { name } }
+      }
+    }
+  }
+`;
+
 const LIST_QUERY = `
   query ($page: Int, $perPage: Int, $sort: [MediaSort], $search: String, $genre: String, $format: MediaFormat, $status: MediaStatus) {
     Page(page: $page, perPage: $perPage) {
@@ -478,7 +568,7 @@ const LIST_QUERY = `
         format
         averageScore
         title { romaji english native }
-        coverImage { extraLarge large }
+        coverImage { extraLarge large color }
         bannerImage
         description
         genres
@@ -491,6 +581,7 @@ const LIST_QUERY = `
             relationType
             node {
               id
+              idMal
               type
               format
               title { romaji english native }
@@ -524,7 +615,34 @@ export async function fetchTrendingAnime(
   perPage: number = 20,
   signal?: AbortSignal
 ): Promise<AnimeEntry[]> {
-  return fetchList({ page: 1, perPage, sort: ['TRENDING_DESC'] }, signal);
+  const pageSize = Math.min(Math.max(perPage, 1), 50);
+  const attempt = async (sort: string[]) => {
+    const data = await runAniListQuery<{ Page: { media: AniListMedia[] } }>(
+      TRENDING_LEAN_QUERY,
+      { page: 1, perPage: pageSize, sort },
+      signal
+    );
+    return (data.Page?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i));
+  };
+
+  try {
+    const trending = await attempt(['TRENDING_DESC']);
+    if (trending.length > 0) return trending;
+  } catch {
+    /* fall through */
+  }
+  try {
+    const popular = await attempt(['POPULARITY_DESC']);
+    if (popular.length > 0) return popular;
+  } catch {
+    /* fall through */
+  }
+  // Last resort: heavier LIST_QUERY path
+  try {
+    return await fetchList({ page: 1, perPage: pageSize, sort: ['SCORE_DESC'] }, signal);
+  } catch {
+    return [];
+  }
 }
 
 export async function fetchHeroTrendingAnime(
@@ -545,15 +663,114 @@ export async function fetchAnimeMovies(
   );
 }
 
-export async function searchAnime(
-  query: string,
-  perPage: number = 20,
+
+// Search-specific list query: do NOT force isAdult:false so obscure / 18+ titles still resolve.
+const SEARCH_LIST_QUERY = `
+  query ($page: Int, $perPage: Int, $sort: [MediaSort], $search: String) {
+    Page(page: $page, perPage: $perPage) {
+      pageInfo { total currentPage hasNextPage }
+      media(type: ANIME, sort: $sort, search: $search) {
+        id
+        idMal
+        format
+        averageScore
+        isAdult
+        title { romaji english native }
+        coverImage { extraLarge large color }
+        bannerImage
+        description(asHtml: false)
+        genres
+        episodes
+        duration
+        seasonYear
+        studios(isMain: true) { nodes { name } }
+      }
+    }
+  }
+`;
+
+async function fetchSearchList(
+  variables: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<AnimeEntry[]> {
-  return fetchList(
-    { page: 1, perPage, sort: ['SEARCH_MATCH'], search: query },
+  const data = await runAniListQuery<{ Page: { media: AniListMedia[] } }>(
+    SEARCH_LIST_QUERY,
+    variables,
     signal
   );
+  return (data.Page?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i));
+}
+
+export async function searchAnime(
+  query: string,
+  perPage: number = 50,
+  signal?: AbortSignal
+): Promise<AnimeEntry[]> {
+  const clean = query.trim().replace(/\s+/g, ' ');
+  if (!clean) return [];
+
+  const pageSize = Math.min(Math.max(perPage, 1), 50);
+  const variants = Array.from(
+    new Set(
+      [
+        clean,
+        clean.replace(/^the\s+/i, '').trim(),
+        // Strip punctuation that sometimes hurts fuzzy match
+        clean.replace(/["'’:.!?]/g, ' ').replace(/\s+/g, ' ').trim(),
+      ].filter((v) => v.length >= 1)
+    )
+  );
+
+  const seen = new Set<string>();
+  const merged: AnimeEntry[] = [];
+
+  const pushAll = (items: AnimeEntry[]) => {
+    for (const item of items) {
+      if (!item?.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      merged.push(item);
+    }
+  };
+
+  // Start with the exact query; only request alternate spellings when it
+  // produces too few matches to avoid extra round trips on normal searches.
+  const primaryResults = await fetchSearchList(
+    { page: 1, perPage: pageSize, sort: ['SEARCH_MATCH'], search: variants[0] },
+    signal
+  ).catch(() => [] as AnimeEntry[]);
+  pushAll(primaryResults);
+
+  if (merged.length < 5 && variants.length > 1 && !signal?.aborted) {
+    const variantResults = await Promise.all(
+      variants.slice(1).map((variant) =>
+        fetchSearchList(
+          { page: 1, perPage: pageSize, sort: ['SEARCH_MATCH'], search: variant },
+          signal
+        ).catch(() => [] as AnimeEntry[])
+      )
+    );
+    for (const items of variantResults) pushAll(items);
+  }
+
+  // Popularity fallback when still thin
+  if (merged.length < 5 && !signal?.aborted) {
+    try {
+      const extra = await fetchSearchList(
+        {
+          page: 1,
+          perPage: pageSize,
+          sort: ['POPULARITY_DESC'],
+          search: variants[0],
+        },
+        signal
+      );
+      pushAll(extra);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return merged;
 }
 
 export interface AiringScheduleEntry {
@@ -563,22 +780,78 @@ export interface AiringScheduleEntry {
   media: AnimeEntry;
 }
 
+const AIRING_SCHEDULE_QUERY = `
+  query ($page: Int, $perPage: Int, $airingAtGreater: Int, $airingAtLesser: Int) {
+    Page(page: $page, perPage: $perPage) {
+      airingSchedules(
+        airingAt_greater: $airingAtGreater
+        airingAt_lesser: $airingAtLesser
+        sort: TIME
+      ) {
+        id
+        airingAt
+        episode
+        media {
+          id
+          idMal
+          format
+          averageScore
+          title { romaji english native }
+          coverImage { extraLarge large color }
+          bannerImage
+          description
+          genres
+          episodes
+          duration
+          seasonYear
+          studios(isMain: true) { nodes { name } }
+        }
+      }
+    }
+  }
+`;
+
 export async function fetchAiringSchedule(
-  _days: number = 7,
+  days: number = 7,
   signal?: AbortSignal
 ): Promise<AiringScheduleEntry[]> {
-  // Simplified: return currently airing popular titles as schedule placeholders
-  const items = await fetchList(
-    { page: 1, perPage: 20, sort: ['POPULARITY_DESC'], status: 'RELEASING' },
-    signal
-  );
+  const dayCount = Number.isFinite(days) ? Math.max(1, Math.min(30, Math.floor(days))) : 7;
   const now = Math.floor(Date.now() / 1000);
-  return items.map((media, i) => ({
-    id: Number(media.id) || i,
-    episode: 1,
-    airingAt: now + i * 3600 * 6,
-    media,
-  }));
+  const lesser = now + dayCount * 24 * 60 * 60;
+  const perPage = 50;
+  const maxPages = 4;
+  const entries: AiringScheduleEntry[] = [];
+
+  for (let page = 1; page <= maxPages; page += 1) {
+    if (signal?.aborted) break;
+    const data = await runAniListQuery<{
+      Page?: {
+        airingSchedules?: Array<{
+          id: number;
+          airingAt: number;
+          episode: number;
+          media: AniListMedia | null;
+        }> | null;
+      };
+    }>(
+      AIRING_SCHEDULE_QUERY,
+      { page, perPage, airingAtGreater: now - 1, airingAtLesser: lesser },
+      signal
+    );
+    const schedules = data.Page?.airingSchedules ?? [];
+    for (const schedule of schedules) {
+      if (!schedule.media || !Number.isFinite(schedule.airingAt) || !Number.isFinite(schedule.episode)) continue;
+      entries.push({
+        id: schedule.id,
+        episode: schedule.episode,
+        airingAt: schedule.airingAt,
+        media: mapAniListMediaToAnimeEntry(schedule.media, entries.length),
+      });
+    }
+    if (schedules.length < perPage) break;
+  }
+
+  return entries.sort((a, b) => a.airingAt - b.airingAt || a.id - b.id);
 }
 
 export async function fetchSimulcasts(
@@ -745,6 +1018,9 @@ function mapStaffEdgesToWorks(
     const draft: ActorFilmographyItem = {
       id: String(node.id),
       title,
+      englishTitle: node.title?.english || undefined,
+      romajiTitle: node.title?.romaji || undefined,
+      nativeTitle: node.title?.native || undefined,
       subtitle: '',
       format: node.format || 'TV',
       genres: genres.length > 0 ? genres : ['Anime'],
@@ -866,3 +1142,87 @@ export async function fetchAnimePostersByIds(
   }
 }
 
+const GENRE_MEDIA_FIELDS = `
+  id
+  idMal
+  format
+  averageScore
+  title { romaji english native }
+  coverImage { extraLarge large color }
+  bannerImage
+  description
+  genres
+  episodes
+  duration
+  seasonYear
+  studios(isMain: true) { nodes { name } }
+`;
+
+const GENRE_SHOWCASE_QUERY = `
+  query ($genreName: String, $perPage: Int) {
+    popular: Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, genre_in: [$genreName], sort: POPULARITY_DESC) {
+        ${GENRE_MEDIA_FIELDS}
+      }
+    }
+    trending: Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, genre_in: [$genreName], sort: TRENDING_DESC) {
+        ${GENRE_MEDIA_FIELDS}
+      }
+    }
+    recent: Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, genre_in: [$genreName], sort: ID_DESC) {
+        ${GENRE_MEDIA_FIELDS}
+      }
+    }
+  }
+`;
+
+const ALL_GENRE_SHOWCASE_QUERY = `
+  query ($perPage: Int) {
+    popular: Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, sort: POPULARITY_DESC) {
+        ${GENRE_MEDIA_FIELDS}
+      }
+    }
+    trending: Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, sort: TRENDING_DESC) {
+        ${GENRE_MEDIA_FIELDS}
+      }
+    }
+    recent: Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, sort: ID_DESC) {
+        ${GENRE_MEDIA_FIELDS}
+      }
+    }
+  }
+`;
+
+export interface GenreShowcaseResult {
+  popular: AnimeEntry[];
+  trending: AnimeEntry[];
+  recent: AnimeEntry[];
+}
+
+export async function fetchGenreCategoryShowcase(
+  genreName: string,
+  perPage: number = 20,
+  signal?: AbortSignal
+): Promise<GenreShowcaseResult> {
+  const cleanGenre = genreName.trim();
+  const useAll = !cleanGenre || cleanGenre.toLowerCase() === 'all';
+  const query = useAll ? ALL_GENRE_SHOWCASE_QUERY : GENRE_SHOWCASE_QUERY;
+  const variables = useAll ? { perPage } : { genreName: cleanGenre, perPage };
+
+  const data = await runAniListQuery<{
+    popular?: { media?: AniListMedia[] };
+    trending?: { media?: AniListMedia[] };
+    recent?: { media?: AniListMedia[] };
+  }>(query, variables, signal);
+
+  return {
+    popular: (data.popular?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i)),
+    trending: (data.trending?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i)),
+    recent: (data.recent?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i)),
+  };
+}

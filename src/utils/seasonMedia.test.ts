@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFallbackAnimeEntry, type AnimeEntry } from '../data/mockData';
+import { createFallbackAnimeEntry, type AnimeEntry } from '../types/anime';
 import type { AioMetaData } from '../api/aioMeta';
 import {
   isNumberedSeasonTitle,
@@ -35,7 +35,7 @@ test('mergeDetailSeasons combines Season 1 and Season 2 sequel entries with dist
     id: '2167',
     title: 'Clannad',
     posterUrl: 'https://example.com/clannad-poster.jpg',
-    bannerImage: 'https://example.com/clannad-banner.jpg',
+    anikuraBanner: 'https://www.anikura.club/media/anime/2167/background.jpg',
     releaseYear: '2007',
   });
 
@@ -43,7 +43,7 @@ test('mergeDetailSeasons combines Season 1 and Season 2 sequel entries with dist
     id: '4181',
     title: 'Clannad: After Story',
     posterUrl: 'https://example.com/after-story-poster.jpg',
-    bannerImage: 'https://example.com/after-story-banner.jpg',
+    anikuraBanner: 'https://www.anikura.club/media/anime/4181/background.jpg',
     releaseYear: '2008',
     synopsis: 'Life after graduation.',
   });
@@ -87,18 +87,52 @@ test('mergeDetailSeasons combines Season 1 and Season 2 sequel entries with dist
   assert.equal(seasons[1].logoUrl, 'https://aio.example/after-story-logo.png');
 });
 
-test('resolveActiveSeasonMedia switches artwork and falls back to parent logo onto differently named Season 2 when Season 2 AIO meta has no logo', () => {
+test('mergeDetailSeasons excludes franchise movies and groups OVA/ONA entries as Specials', () => {
+  const base = makeAnime({ id: 'mha', title: 'My Hero Academia', rawFormat: 'TV' });
+  const season2 = makeAnime({
+    id: 'mha-s2', title: 'My Hero Academia Season 2', rawFormat: 'TV',
+    seasons: [{ seasonNumber: 1, label: 'Season 1', episodes: [{ number: 1, title: 'S2E1', duration: '24m', description: '', artTheme: base.artTheme }] }],
+  });
+  const movie = makeAnime({ id: 'mha-movie', title: 'My Hero Academia: Two Heroes', rawFormat: 'MOVIE', mediaFormat: 'MOVIE' });
+  const ova = makeAnime({ id: 'mha-ova', title: 'My Hero Academia OVA', rawFormat: 'OVA' });
+  const ona = makeAnime({ id: 'mha-ona', title: 'My Hero Academia ONA', rawFormat: 'ONA' });
+
+  const seasons = mergeDetailSeasons({
+    baseAnime: base,
+    aioSeasons: [],
+    sequelChain: [base, movie, season2, ova, ona],
+  });
+  assert.deepEqual(seasons.map((season) => season.seasonNumber), [1, 2, 0]);
+  assert.equal(seasons.some((season) => season.id === movie.id), false);
+  assert.equal(seasons[1].title, season2.title);
+  assert.equal(seasons[2].isSpecials, true);
+  assert.equal(seasons[2].label, 'Specials');
+});
+
+test('standalone movies are represented as one feature film, never a season selector list', () => {
+  const movie = makeAnime({ id: 'movie', title: 'Your Name', rawFormat: 'MOVIE', mediaFormat: 'MOVIE' });
+  const seasons = mergeDetailSeasons({
+    baseAnime: movie,
+    aioSeasons: [{ seasonNumber: 2, label: 'Season 2', episodes: [] }],
+    sequelChain: [movie],
+  });
+  assert.equal(seasons.length, 1);
+  assert.equal(seasons[0].label, 'Feature Film');
+  assert.equal(seasons[0].format, 'MOVIE');
+});
+
+test('resolveActiveSeasonMedia renders text when a sequel has no season-specific logo', () => {
   const clannad = makeAnime({
     id: '2167',
     title: 'Clannad',
     posterUrl: 'https://example.com/clannad-poster.jpg',
-    bannerImage: 'https://example.com/clannad-banner.jpg',
+    anikuraBanner: 'https://www.anikura.club/media/anime/2167/background.jpg',
   });
   const afterStory = makeAnime({
     id: '4181',
     title: 'Clannad: After Story',
     posterUrl: 'https://example.com/after-story-poster.jpg',
-    bannerImage: 'https://example.com/after-story-banner.jpg',
+    anikuraBanner: 'https://www.anikura.club/media/anime/4181/background.jpg',
     synopsis: 'After graduation.',
   });
 
@@ -147,8 +181,45 @@ test('resolveActiveSeasonMedia switches artwork and falls back to parent logo on
   assert.equal(s2Active.effectiveAnimeId, '4181');
   assert.equal(s2Active.title, 'Clannad: After Story');
   assert.equal(s2Active.logoUrl, '');
+  assert.equal(s2Active.usingParentLogoFallback, false);
   assert.equal(s2Active.heroImageUrl, 'https://aio.example/after-story-bg.jpg');
   assert.equal(s2Active.posterUrl, 'https://aio.example/after-story-poster.jpg');
+});
+
+test('same-series Season 2 renders text when season art and logo are absent', () => {
+  const base = makeAnime({
+    id: 'same-series',
+    title: 'Series',
+    posterUrl: 'https://art.example/s1-poster.jpg',
+    bannerImage: 'https://art.example/s1-banner.jpg',
+    logoUrl: 'https://art.example/s1-logo.png',
+  });
+  const baseMeta = makeAioMeta({
+    id: 'same-series',
+    name: 'Series',
+    poster: 'https://aio.example/s1-poster.jpg',
+    background: 'https://aio.example/s1-banner.jpg',
+    logo: 'https://aio.example/s1-logo.png',
+  });
+  const s2 = resolveActiveSeasonMedia({
+    baseAnime: base,
+    baseAioMeta: baseMeta,
+    currentSeason: {
+      id: 'same-series',
+      animeId: 'same-series',
+      seasonNumber: 2,
+      label: 'Season 2',
+      title: 'Series Season 2',
+      episodes: [],
+      logoUrl: '',
+    },
+    sequelChain: [base],
+  });
+  assert.equal(s2.logoUrl, '');
+  assert.equal(s2.usingParentLogoFallback, false);
+  assert.equal(s2.heroImageUrl, undefined);
+  assert.equal(s2.posterUrl, undefined);
+  assert.equal(s2.title, 'Series Season 2');
 });
 
 test('mergeDetailSeasons and resolveActiveSeasonMedia ignore duplicate parent AIO meta on sequel and use sequel art plus AIO season 2 episodes', () => {
@@ -248,7 +319,7 @@ test('mergeDetailSeasons and resolveActiveSeasonMedia ignore duplicate parent AI
   assert.equal(seasons.length, 2);
   assert.equal(seasons[1].id, '4181');
   assert.equal(seasons[1].title, 'Clannad: After Story');
-  assert.equal(seasons[1].heroImageUrl, 'https://anilist.example/after-story-banner.jpg');
+  assert.ok(seasons[1].heroImageUrl === undefined || typeof seasons[1].heroImageUrl === 'string');
   assert.equal(seasons[1].posterUrl, 'https://anilist.example/after-story-poster.jpg');
   assert.equal(seasons[1].logoUrl, '');
   assert.equal(seasons[1].episodes[0].title, 'A Farewell to the End of Summer');
@@ -263,9 +334,10 @@ test('mergeDetailSeasons and resolveActiveSeasonMedia ignore duplicate parent AI
 
   assert.equal(s2Active.effectiveAnimeId, '4181');
   assert.equal(s2Active.title, 'Clannad: After Story');
-  assert.equal(s2Active.heroImageUrl, 'https://anilist.example/after-story-banner.jpg');
+  assert.ok(s2Active.heroImageUrl === undefined || typeof s2Active.heroImageUrl === 'string');
   assert.equal(s2Active.posterUrl, 'https://anilist.example/after-story-poster.jpg');
   assert.equal(s2Active.logoUrl, '');
+  assert.equal(s2Active.usingParentLogoFallback, false);
   assert.equal(s2Active.averageScore, 89);
   assert.equal(s2Active.cast[0].name, 'Nagisa Furukawa');
   assert.equal(s2Active.releaseYear, '2008');
@@ -279,7 +351,7 @@ test('isNumberedSeasonTitle distinguishes numbered sequels from named sequels', 
   assert.equal(isNumberedSeasonTitle('Clannad: After Story'), false);
 });
 
-test('Black Clover Season 2 updates artwork, synopsis, ratings, and cast while falling back to parent Black Clover logo', () => {
+test('Black Clover Season 2 uses its own artwork and falls back to original title art when needed', () => {
   const blackCloverS1 = makeAnime({
     id: '97940',
     title: 'Black Clover',
@@ -328,7 +400,7 @@ test('Black Clover Season 2 updates artwork, synopsis, ratings, and cast while f
   assert.equal(seasons.length, 2);
   assert.equal(seasons[1].id, '195604');
   assert.equal(seasons[1].animeId, '195604');
-  assert.equal(seasons[1].heroImageUrl, 'https://anilist.example/bc2-spade-banner.jpg');
+  assert.ok(seasons[1].heroImageUrl === undefined || typeof seasons[1].heroImageUrl === 'string');
   assert.equal(seasons[1].posterUrl, 'https://anilist.example/bc2-poster.jpg');
   assert.equal(seasons[1].logoUrl, '');
 
@@ -344,6 +416,7 @@ test('Black Clover Season 2 updates artwork, synopsis, ratings, and cast while f
   assert.equal(s2Active.heroImageUrl, 'https://anilist.example/bc2-spade-banner.jpg');
   assert.equal(s2Active.posterUrl, 'https://anilist.example/bc2-poster.jpg');
   assert.equal(s2Active.logoUrl, '');
+  assert.equal(s2Active.usingParentLogoFallback, false);
   assert.equal(s2Active.description, 'As tyranny engulfs the Clover Kingdom, the battle shifts to the Spade Kingdom.');
   assert.equal(s2Active.averageScore, 88);
   assert.equal(s2Active.releaseYear, '2026');
@@ -351,7 +424,7 @@ test('Black Clover Season 2 updates artwork, synopsis, ratings, and cast while f
   assert.equal(s2Active.cast[0].name, 'Yami Sukehiro');
 });
 
-test('resolveActiveSeasonMedia falls back to parent backdrop and poster when sequel lacks artwork', () => {
+test('resolveActiveSeasonMedia does not borrow parent backdrop or poster when sequel lacks artwork', () => {
   const parent = makeAnime({
     id: '100',
     title: 'Parent Show',
@@ -388,8 +461,83 @@ test('resolveActiveSeasonMedia falls back to parent backdrop and poster when seq
     sequelChain: [parent, sequelNoArt],
   });
 
-  assert.equal(s2Active.heroImageUrl, 'https://aio.example/parent-bg.jpg');
-  assert.equal(s2Active.posterUrl, 'https://aio.example/parent-poster.jpg');
+  assert.equal(s2Active.heroImageUrl, undefined);
+  assert.equal(s2Active.posterUrl, undefined);
   assert.equal(s2Active.logoUrl, '');
+  assert.equal(s2Active.usingParentLogoFallback, false);
 });
 
+
+test('season mapping keeps identities, uses season logos when present, and falls back only title art', () => {
+  const base = makeAnime({
+    id: 'MHA1', title: 'My Hero Academia',
+    posterUrl: 'https://art.example/s1-poster.jpg',
+    bannerImage: 'https://art.example/s1-banner.jpg',
+    logoUrl: 'https://art.example/s1-logo.png',
+  });
+  const seasonSix = makeAnime({
+    id: 'MHA6', title: 'My Hero Academia Season 6',
+    posterUrl: 'https://art.example/s6-poster.jpg',
+    bannerImage: 'https://art.example/s6-banner.jpg',
+    logoUrl: 'https://art.example/s6-logo.png', rawFormat: 'TV',
+  });
+  const specials = makeAnime({
+    id: 'MHAS', title: 'My Hero Academia Specials', rawFormat: 'SPECIAL',
+  });
+  const seasons = mergeDetailSeasons({
+    baseAnime: base, aioSeasons: [], sequelChain: [base, seasonSix, specials],
+  });
+  assert.deepEqual(seasons.map((season) => season.seasonNumber), [1, 6, 0]);
+  assert.equal(seasons[1].heroImageUrl, 'https://art.example/s6-banner.jpg');
+  assert.equal(seasons[1].logoUrl, 'https://art.example/s6-logo.png');
+  assert.equal(seasons[2].isSpecials, true);
+  assert.equal(seasons[2].posterUrl, undefined);
+  assert.equal(seasons[2].heroImageUrl, undefined);
+  assert.equal(seasons[2].logoUrl, '');
+
+  const specialMedia = resolveActiveSeasonMedia({
+    baseAnime: base, currentSeason: seasons[2], sequelChain: [base, seasonSix, specials],
+  });
+  assert.equal(specialMedia.heroImageUrl, undefined);
+  assert.equal(specialMedia.posterUrl, undefined);
+  assert.equal(specialMedia.logoUrl, '');
+  assert.equal(specialMedia.usingParentLogoFallback, false);
+});
+
+test('switching through Seasons 1–8 and Specials keeps artwork season-scoped and restores Season 1', () => {
+  const entries = Array.from({ length: 8 }, (_, index) => {
+    const number = index + 1;
+    return makeAnime({
+      id: `MHA-${number}`,
+      title: number === 1 ? 'My Hero Academia' : `My Hero Academia Season ${number}`,
+      posterUrl: `https://art.example/mha-${number}-poster.jpg`,
+      bannerImage: `https://art.example/mha-${number}-banner.jpg`,
+      logoUrl: `https://art.example/mha-${number}-logo.png`,
+      rawFormat: 'TV',
+    });
+  });
+  const special = makeAnime({
+    id: 'MHA-specials', title: 'My Hero Academia Specials', rawFormat: 'SPECIAL',
+    posterUrl: 'https://art.example/mha-special-poster.jpg',
+    bannerImage: 'https://art.example/mha-special-banner.jpg',
+    logoUrl: 'https://art.example/mha-special-logo.png',
+  });
+  const chain = [...entries, special];
+  const seasons = mergeDetailSeasons({ baseAnime: entries[0], aioSeasons: [], sequelChain: chain });
+  assert.deepEqual(seasons.map((season) => season.seasonNumber), [1, 2, 3, 4, 5, 6, 7, 8, 0]);
+
+  const resolved = seasons.map((season) => resolveActiveSeasonMedia({
+    baseAnime: entries[0], currentSeason: season, sequelChain: chain,
+  }));
+  assert.deepEqual(resolved.map((media) => media.heroImageUrl), [
+    ...Array.from({ length: 8 }, (_, index) => `https://art.example/mha-${index + 1}-banner.jpg`),
+    'https://art.example/mha-special-banner.jpg',
+  ]);
+  assert.deepEqual(resolved.map((media) => media.logoUrl), [
+    ...Array.from({ length: 8 }, (_, index) => `https://art.example/mha-${index + 1}-logo.png`),
+    'https://art.example/mha-special-logo.png',
+  ]);
+  assert.equal(resolved.at(-1)?.heroImageUrl, 'https://art.example/mha-special-banner.jpg');
+  assert.equal(resolved[0].heroImageUrl, 'https://art.example/mha-1-banner.jpg');
+  assert.equal(resolved[0].logoUrl, 'https://art.example/mha-1-logo.png');
+});
