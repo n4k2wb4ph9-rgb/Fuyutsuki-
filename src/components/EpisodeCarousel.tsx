@@ -289,6 +289,7 @@ export function EpisodeCarousel({
                     Boolean(seasonAnime.id && seasonAnime.id !== anime.id);
                   const thumbUrl = isSeasonOwnEntry
                     ? resolveCardThumbnailUrl({
+                        preferredPosterUrl: season.posterUrl,
                         anilistPoster: seasonAnime.anilistPoster,
                         posterUrl: season.posterUrl || seasonAnime.posterUrl,
                         anikuraPoster: seasonAnime.anikuraPoster,

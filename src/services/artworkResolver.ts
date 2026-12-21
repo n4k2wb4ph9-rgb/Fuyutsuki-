@@ -125,6 +125,8 @@ export function isWideArtworkDimensions(width: number, height: number): boolean 
 }
 
 export function resolveCardThumbnailUrl(source?: {
+  /** Explicit, already season-scoped artwork supplied by the caller. */
+  preferredPosterUrl?: string;
   anilistPoster?: string;
   posterUrl?: string;
   anikuraPoster?: string;
@@ -136,13 +138,19 @@ export function resolveCardThumbnailUrl(source?: {
     const trimmed = typeof value === 'string' ? value.trim() : '';
     return trimmed || undefined;
   };
-  // Cards: Anikura / primary poster first, then AniList cover, never banners/heroes.
-  return (
-    clean(source.anikuraPoster) ||
-    clean(source.posterUrl) ||
-    clean(source.anilistPoster) ||
-    undefined
-  );
+  const preferredPoster = clean(source.preferredPosterUrl);
+  if (preferredPoster) return preferredPoster;
+
+  const isTmdbUrl = (value?: string) => Boolean(value && /image\.tmdb\.org\/t\/p\//i.test(value));
+  const anilistPoster = clean(source.anilistPoster);
+  if (anilistPoster) return anilistPoster;
+
+  const primaryPoster = clean(source.posterUrl);
+  if (primaryPoster && !isTmdbUrl(primaryPoster)) return primaryPoster;
+
+  // Provider-specific imports can replace posterUrl. Prefer the stable AniList cover
+  // above them, but use a valid Anikura poster before a TMDB fallback.
+  return clean(source.anikuraPoster) || primaryPoster;
 }
 
 export function resolveSeasonFallbackArtwork(params: {

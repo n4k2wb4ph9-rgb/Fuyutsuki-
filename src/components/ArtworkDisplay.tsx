@@ -50,6 +50,13 @@ export function ArtworkDisplay({
   const selectedImageUrl =
     variant === 'poster'
       ? resolveCardThumbnailUrl({
+          preferredPosterUrl:
+            imageUrl &&
+            imageUrl !== anime?.posterUrl &&
+            imageUrl !== anime?.anikuraPoster &&
+            imageUrl !== anime?.anilistPoster
+              ? imageUrl
+              : undefined,
           anilistPoster: anime?.anilistPoster,
           posterUrl: imageIsLandscapeFallback ? anime?.posterUrl : imageUrl || anime?.posterUrl,
           anikuraPoster: anime?.anikuraPoster,
