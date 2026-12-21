@@ -206,21 +206,17 @@ export function HomeHeroSection({
                     className="absolute inset-0 cursor-grab active:cursor-grabbing touch-pan-y"
                     style={{ touchAction: 'pan-y' }}
                   >
-                    {/* Mobile portrait key art (center 20% vertical crop) */}
-                    <div className="h-full w-full sm:hidden">
+                    {/* Hero backdrop: ambient blur fill + sharper foreground (avoids zoomed low-res poster) */}
+                    <div className="relative h-full w-full overflow-hidden">
                       <ArtworkDisplay
                         imageUrl={effectiveHeroBackdropUrl}
-                        alt={displayTitle}
+                        alt=""
                         anime={activeAnime}
                         artTheme={activeAnime.artTheme}
                         variant="hero"
                         strictWideArtwork
-                        className="h-full w-full object-cover object-[50%_20%]"
+                        className="absolute inset-0 h-full w-full scale-110 object-cover object-top opacity-55 blur-2xl"
                       />
-                    </div>
-
-                    {/* Desktop & tablet widescreen framing (center 20% vertical crop) */}
-                    <div className="hidden h-full w-full sm:block">
                       <ArtworkDisplay
                         imageUrl={effectiveHeroBackdropUrl}
                         alt={displayTitle}
@@ -228,7 +224,7 @@ export function HomeHeroSection({
                         artTheme={activeAnime.artTheme}
                         variant="hero"
                         strictWideArtwork
-                        className="h-full w-full object-cover object-[50%_20%]"
+                        className="relative h-full w-full object-cover object-top sm:object-[50%_18%]"
                       />
                     </div>
                   </motion.div>
@@ -238,7 +234,7 @@ export function HomeHeroSection({
               {/* Top safe-area scrim + progressive in-depth optical blur & fade to black */}
               <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/45 via-black/10 to-transparent" />
               <div className="apple-tv-in-depth-blur absolute inset-x-0 bottom-0 h-[50%]" />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] bg-gradient-to-t from-black via-black/55 to-transparent" />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[72%] bg-gradient-to-t from-black via-black/75 to-transparent" />
               <div className="apple-tv-in-depth-scrim absolute inset-0" />
             </div>
 

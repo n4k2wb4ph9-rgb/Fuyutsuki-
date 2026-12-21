@@ -24,6 +24,12 @@ import {
   type ArtworkResolveRequest,
 } from '../services/artworkResolver';
 import {
+  pickHomeHeroBackdropUrl,
+  pickHomeHeroLogoUrl,
+  preferMainSeriesHeroItems,
+  toHighestResImageUrl,
+} from '../utils/homeHeroArtwork';
+import {
   fetchAnikuraTop,
   fetchAnikuraTrending,
   fetchMergedAnimeMetadata,
@@ -157,8 +163,13 @@ export function HomePage() {
         typeof a.posterUrl === 'string' &&
         a.posterUrl.trim().length > 0
     );
-    const pool = [...withBanner, ...withHero, ...withPoster, ...source].slice(0, 12);
-    return pool.length > 0 ? pool.slice(0, Math.min(7, pool.length)) : ALL_ANIME_LIST.slice(0, 5);
+    const pool = preferMainSeriesHeroItems(
+      [...withBanner, ...withHero, ...withPoster, ...source]
+    ).slice(0, 12);
+    const fallback = preferMainSeriesHeroItems(ALL_ANIME_LIST);
+    return pool.length > 0
+      ? pool.slice(0, Math.min(7, pool.length))
+      : fallback.slice(0, 5);
   }, [anikuraTrending, heroAnime, trendingAnime]);
 
   const safeHeroIndex =
@@ -256,18 +267,22 @@ export function HomePage() {
       : '';
   const posterUrl =
     activeAnime?.anikuraPoster || anikuraHeroMeta?.poster || activeAnime?.posterUrl || aioHeroMeta?.poster || '';
-  const effectiveHeroLogoUrl =
-    resolvedHomeArtwork.logoUrl ||
-    (aioLogo && aioLogo !== posterUrl ? aioLogo : '');
+  // Home hero only: clean clearlogo (reject promo composites) + highest-res backdrop.
+  const effectiveHeroLogoUrl = pickHomeHeroLogoUrl({
+    tmdbLogo: resolvedHomeArtwork.logoUrl,
+    aioLogo,
+    posterUrl,
+    anime: activeAnime,
+  });
 
-  const effectiveHeroBackdropUrl =
-    resolvedHomeArtwork.heroUrl ||
-    anikuraHeroMeta?.banner ||
-    activeAnime?.anikuraBanner ||
-    aioHeroMeta?.background ||
-    activeAnime?.bannerImage ||
-    activeAnime?.heroUrl ||
-    activeAnime?.posterUrl;
+  const effectiveHeroBackdropUrl = pickHomeHeroBackdropUrl({
+    tmdbHero: resolvedHomeArtwork.heroUrl,
+    anikuraBanner: anikuraHeroMeta?.banner || activeAnime?.anikuraBanner,
+    aioBackground: aioHeroMeta?.background,
+    bannerImage: activeAnime?.bannerImage,
+    heroUrl: activeAnime?.heroUrl,
+    posterUrl: toHighestResImageUrl(posterUrl) || posterUrl,
+  });
 
   const homeTrending = anikuraTrending.length > 0 ? anikuraTrending : trendingAnime;
   const collections = useMemo(
