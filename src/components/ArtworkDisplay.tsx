@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ArtTheme } from '../types/anime';
 import { useAppState } from '../context/AppStateContext';
-import { isWideArtworkDimensions, resolveCardThumbnailUrl } from '../services/artworkResolver';
+import { resolveCardThumbnailUrl } from '../services/artworkResolver';
 import {
   getAnimeArtworkUrl,
   getAnimeDisplayTitle,
@@ -50,13 +50,6 @@ export function ArtworkDisplay({
   const selectedImageUrl =
     variant === 'poster'
       ? resolveCardThumbnailUrl({
-          preferredPosterUrl:
-            imageUrl &&
-            imageUrl !== anime?.posterUrl &&
-            imageUrl !== anime?.anikuraPoster &&
-            imageUrl !== anime?.anilistPoster
-              ? imageUrl
-              : undefined,
           anilistPoster: anime?.anilistPoster,
           posterUrl: imageIsLandscapeFallback ? anime?.posterUrl : imageUrl || anime?.posterUrl,
           anikuraPoster: anime?.anikuraPoster,
@@ -100,10 +93,10 @@ export function ArtworkDisplay({
           if (
             strictWideArtwork &&
             variant === 'hero' &&
-            !isWideArtworkDimensions(
-              event.currentTarget.naturalWidth,
-              event.currentTarget.naturalHeight,
-            )
+            event.currentTarget.naturalWidth > 0 &&
+            event.currentTarget.naturalHeight > 0 &&
+            event.currentTarget.naturalWidth < 64 &&
+            event.currentTarget.naturalHeight < 64
           ) {
             setImgFailed(true);
             onError?.();

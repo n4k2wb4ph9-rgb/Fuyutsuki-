@@ -214,6 +214,7 @@ export function HomeHeroSection({
                         anime={activeAnime}
                         artTheme={activeAnime.artTheme}
                         variant="hero"
+                        strictWideArtwork
                         className="h-full w-full object-cover object-[50%_20%]"
                       />
                     </div>
