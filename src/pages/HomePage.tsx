@@ -20,19 +20,9 @@ import {
   fetchAnimeMovies,
   fetchSimulcasts,
 } from '../api/anilist';
-import type { AioMetaData } from '../api/aioMeta';
 import type { AnimeEntry } from '../types/anime';
-import {
-  normalizeMediaType,
-  useResolvedArtwork,
-  type ArtworkResolveRequest,
-} from '../services/artworkResolver';
-import {
-  fetchAnikuraTop,
-  fetchAnikuraTrending,
-  fetchMergedAnimeMetadata,
-  type AnikuraMetadata,
-} from '../services/anikuraCatalog';
+import { useResolvedAnimeArtwork } from '../hooks/useResolvedAnimeArtwork';
+import { fetchAnikuraTop, fetchAnikuraTrending } from '../services/anikuraCatalog';
 
 const HOME_GENRES = ['Comedy', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
@@ -44,10 +34,6 @@ export function HomePage() {
   const [anikuraTop, setAnikuraTop] = useState<AnimeEntry[]>([]);
   const [genrePools, setGenrePools] = useState<Record<string, AnimeEntry[]>>({});
   const [isHeroPaused, setIsHeroPaused] = useState(false);
-  const [aioHeroMeta, setAioHeroMeta] = useState<AioMetaData | null>(null);
-  const [anikuraHeroMeta, setAnikuraHeroMeta] = useState<AnikuraMetadata | null>(null);
-  const [aioHeroResolved, setAioHeroResolved] = useState(false);
-  const [aioHeroLogoFailed, setAioHeroLogoFailed] = useState(false);
 
   const {
     trendingAnime,
@@ -163,74 +149,7 @@ export function HomePage() {
     );
   };
 
-  const homeArtworkRequest = useMemo<ArtworkResolveRequest | null>(() => {
-    if (!activeAnime?.id) return null;
-    const numericId = Number(activeAnime.id);
-    const selectedMediaType = normalizeMediaType(activeAnime.mediaFormat || activeAnime.rawFormat);
-    return {
-      selectedAnimeId: activeAnime.id,
-      selectedSeasonNumber: 1,
-      selectedMediaType,
-      tmdbId: activeAnime.tmdbId,
-      kitsuId: activeAnime.kitsuId,
-      malId: activeAnime.malId,
-      anilistId:
-        activeAnime.anilistId ||
-        (Number.isSafeInteger(numericId) && numericId > 0 ? numericId : undefined),
-      anikuraId: activeAnime.anikuraId,
-      format: activeAnime.mediaFormat || activeAnime.rawFormat,
-      title: activeAnime.title,
-      nativeTitle: activeAnime.nativeTitle,
-      year: activeAnime.releaseYear,
-    };
-  }, [
-    activeAnime?.id,
-    activeAnime?.tmdbId,
-    activeAnime?.kitsuId,
-    activeAnime?.malId,
-    activeAnime?.anilistId,
-    activeAnime?.anikuraId,
-    activeAnime?.mediaFormat,
-    activeAnime?.rawFormat,
-    activeAnime?.title,
-    activeAnime?.nativeTitle,
-    activeAnime?.releaseYear,
-  ]);
-  const resolvedHomeArtwork = useResolvedArtwork(homeArtworkRequest);
-
-  // Fetch clear transparent logo & backdrop for active hero item
-  useEffect(() => {
-    if (!activeAnime?.id) {
-      setAioHeroMeta(null);
-      setAnikuraHeroMeta(null);
-      setAioHeroResolved(true);
-      return;
-    }
-    const controller = new AbortController();
-    setAioHeroMeta(null);
-    setAnikuraHeroMeta(null);
-    setAioHeroResolved(false);
-    setAioHeroLogoFailed(false);
-
-    fetchMergedAnimeMetadata(activeAnime, { signal: controller.signal })
-      .then(({ anikura, aioMeta, anime: mergedAnime }) => {
-        if (controller.signal.aborted) return;
-        setAnikuraHeroMeta(anikura);
-        setAioHeroMeta(aioMeta);
-        registerEntries([mergedAnime]);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setAnikuraHeroMeta(null);
-          setAioHeroMeta(null);
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setAioHeroResolved(true);
-      });
-
-    return () => controller.abort();
-  }, [activeAnime?.id, activeAnime?.title, activeAnime?.mediaFormat, activeAnime?.anilistId, activeAnime?.malId, activeAnime?.kitsuId, activeAnime?.tmdbId, registerEntries]);
+  const resolvedHomeArtwork = useResolvedAnimeArtwork(activeAnime, 1);
 
   // Cycle through live AniList titles frequently; pause while the user interacts.
   useEffect(() => {
@@ -241,24 +160,11 @@ export function HomePage() {
     return () => window.clearInterval(intervalId);
   }, [heroItems.length, isHeroPaused]);
 
-  const aioLogo =
-    !aioHeroLogoFailed && aioHeroMeta?.logo && aioHeroMeta.logo.trim()
-      ? aioHeroMeta.logo.trim()
-      : '';
-  const posterUrl =
-    activeAnime?.anikuraPoster || anikuraHeroMeta?.poster || activeAnime?.posterUrl || aioHeroMeta?.poster || '';
-  const effectiveHeroLogoUrl =
-    resolvedHomeArtwork.logoUrl ||
-    (aioLogo && aioLogo !== posterUrl ? aioLogo : '');
-
+  // Featured-slide artwork is TMDB-only: use its resolved poster/logo or render
+  // the AniList title as text rather than reviving stale provider art.
+  const effectiveHeroLogoUrl = resolvedHomeArtwork.logoUrl || '';
   const effectiveHeroBackdropUrl =
-    resolvedHomeArtwork.heroUrl ||
-    anikuraHeroMeta?.banner ||
-    activeAnime?.anikuraBanner ||
-    aioHeroMeta?.background ||
-    activeAnime?.bannerImage ||
-    activeAnime?.heroUrl ||
-    activeAnime?.posterUrl;
+    resolvedHomeArtwork.posterUrl || resolvedHomeArtwork.heroUrl || undefined;
 
   const homeTrending = anikuraTrending.length > 0 ? anikuraTrending : trendingAnime;
   const collections = useMemo(
@@ -285,7 +191,7 @@ export function HomePage() {
       >
         <AmbientColorBackdrop
           enabled={settings.dynamicAmbientColors}
-          imageUrl={activeAnime?.posterUrl || effectiveHeroBackdropUrl}
+          imageUrl={effectiveHeroBackdropUrl}
           fullPage={settings.fullPageAmbientColors}
           colorHex={activeAnime?.coverColor || activeAnime?.artTheme.accent}
           intensity={settings.ambientColorIntensity}
@@ -309,15 +215,12 @@ export function HomePage() {
         effectiveHeroBackdropUrl={effectiveHeroBackdropUrl}
         effectiveHeroLogoUrl={effectiveHeroLogoUrl}
         logoAspectRatio={resolvedHomeArtwork.logoAspectRatio}
-        aioHeroResolved={aioHeroResolved && !resolvedHomeArtwork.isLoading}
+        isArtworkResolved={!resolvedHomeArtwork.isLoading}
         isLoadingTrending={isLoadingTrending}
         onSelectIndex={setCurrentHeroIndex}
         onSwipe={handleHeroSwipe}
         onPauseChange={setIsHeroPaused}
-        onLogoError={() => {
-          if (resolvedHomeArtwork.logoUrl) resolvedHomeArtwork.reportLogoError();
-          else setAioHeroLogoFailed(true);
-        }}
+        onLogoError={resolvedHomeArtwork.reportLogoError}
         onRetryCatalog={reloadTrending}
       />
 

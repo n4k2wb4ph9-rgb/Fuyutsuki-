@@ -138,11 +138,14 @@ export function resolveCardThumbnailUrl(source?: {
   if (preferredPoster) return preferredPoster;
 
   const isTmdbUrl = (value?: string) => Boolean(value && /image\.tmdb\.org\/t\/p\//i.test(value));
+  const tmdbPoster = [source.posterUrl, source.anikuraPoster, source.anilistPoster]
+    .map(clean)
+    .find(isTmdbUrl);
+  if (tmdbPoster) return tmdbPoster;
+
   const anilistPoster = clean(source.anilistPoster);
   if (anilistPoster) return anilistPoster;
-  const primaryPoster = clean(source.posterUrl);
-  if (primaryPoster && !isTmdbUrl(primaryPoster)) return primaryPoster;
-  return clean(source.anikuraPoster) || primaryPoster;
+  return clean(source.posterUrl) || clean(source.anikuraPoster);
 }
 
 export function resolveSeasonFallbackArtwork(params: {

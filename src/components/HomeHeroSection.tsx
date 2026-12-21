@@ -41,7 +41,7 @@ interface HomeHeroSectionProps {
   effectiveHeroBackdropUrl?: string;
   effectiveHeroLogoUrl: string;
   logoAspectRatio?: number;
-  aioHeroResolved: boolean;
+  isArtworkResolved: boolean;
   isLoadingTrending: boolean;
   onSelectIndex: (index: number) => void;
   onSwipe: (direction: 'next' | 'prev') => void;
@@ -57,7 +57,7 @@ export function HomeHeroSection({
   effectiveHeroBackdropUrl,
   effectiveHeroLogoUrl,
   logoAspectRatio,
-  aioHeroResolved,
+  isArtworkResolved,
   isLoadingTrending,
   onSelectIndex,
   onSwipe,
@@ -269,7 +269,7 @@ export function HomeHeroSection({
                       logoUrl={effectiveHeroLogoUrl}
                       logoAspectRatio={logoAspectRatio}
                       mediaFormat={activeAnime.mediaFormat || activeAnime.rawFormat}
-                      loading={!aioHeroResolved}
+                      loading={!isArtworkResolved}
                       align="center"
                       maxHeightClassName="max-h-[92px] sm:max-h-[120px]"
                       onLogoError={onLogoError}

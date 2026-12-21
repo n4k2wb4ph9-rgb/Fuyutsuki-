@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { AnimeEntry } from '../types/anime';
 import { ArtworkDisplay } from './ArtworkDisplay';
+import { TmdbPosterArtwork } from './TmdbPosterArtwork';
 import {
   AnimeTitleText,
   useAnimeTitleResolver,
@@ -422,12 +423,10 @@ export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
                 aria-label={`#${rank} ${getAnimeTitle(show)}, ${show.genre}`}
                 className="group relative block aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E] focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
               >
-                <ArtworkDisplay
-                  imageUrl={show.posterUrl}
-                  alt={getAnimeTitle(show)}
+                <TmdbPosterArtwork
                   anime={show}
-                  artTheme={show.artTheme}
-                  variant="poster"
+                  fallbackImageUrl={show.posterUrl}
+                  alt={getAnimeTitle(show)}
                   className="transition-transform duration-300 group-hover:scale-[1.03]"
                 />
 
@@ -520,13 +519,11 @@ export function HomePosterCarousel({
               className="group block text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
             >
               <div className="aspect-[2/3] w-full overflow-hidden rounded-[14px] border border-white/10 bg-[#1C1C1E] sm:rounded-2xl">
-                <ArtworkDisplay
-                  imageUrl={item.posterUrl}
+                <TmdbPosterArtwork
+                  anime={item}
+                  fallbackImageUrl={item.posterUrl}
                   alt={getAnimeTitle(item)}
                   title={item.posterUrl ? undefined : getAnimeTitle(item)}
-                  anime={item}
-                  artTheme={item.artTheme}
-                  variant="poster"
                   className="transition-transform duration-300 group-hover:scale-[1.03]"
                 />
               </div>

@@ -99,20 +99,27 @@ test('resolveSeasonFallbackArtwork never borrows Season 1 artwork for Seasons 6-
   assert.equal(s1.logoUrl, 'https://tmdb.org/s1-logo.png');
 });
 
-test('resolveCardThumbnailUrl keeps AniList cover art ahead of TMDB posters', () => {
+test('resolveCardThumbnailUrl prefers resolved TMDB posters over other provider covers', () => {
   assert.equal(
     resolveCardThumbnailUrl({
       anilistPoster: 'https://s4.anilist.co/cover.jpg',
-      posterUrl: 'https://image.tmdb.org/t/p/original/hero.jpg',
+      posterUrl: 'https://image.tmdb.org/t/p/original/tmdb-poster.jpg',
     }),
-    'https://s4.anilist.co/cover.jpg'
+    'https://image.tmdb.org/t/p/original/tmdb-poster.jpg'
   );
   assert.equal(
     resolveCardThumbnailUrl({
-      posterUrl: 'https://image.tmdb.org/t/p/original/hero.jpg',
+      posterUrl: 'https://image.tmdb.org/t/p/original/tmdb-poster.jpg',
       anikuraPoster: 'https://www.anikura.club/poster.jpg',
     }),
-    'https://www.anikura.club/poster.jpg'
+    'https://image.tmdb.org/t/p/original/tmdb-poster.jpg'
+  );
+  assert.equal(
+    resolveCardThumbnailUrl({
+      preferredPosterUrl: 'https://image.tmdb.org/t/p/original/season-specific.jpg',
+      posterUrl: 'https://image.tmdb.org/t/p/original/series.jpg',
+    }),
+    'https://image.tmdb.org/t/p/original/season-specific.jpg'
   );
 });
 
