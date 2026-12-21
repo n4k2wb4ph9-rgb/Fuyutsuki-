@@ -21,6 +21,25 @@ export interface SpotlightCardMeta {
   callout: string;
 }
 
+export const HOME_HERO_ROTATION_INTERVAL_MS = 5_000;
+export const HOME_HERO_FEED_REFRESH_INTERVAL_MS = 5 * 60_000;
+
+/** Build the featured deck only from the current live AniList feed. */
+export function buildAniListHeroDeck(items: AnimeEntry[], limit = 8): AnimeEntry[] {
+  const unique = dedupeById(items ?? []);
+  const hasArt = (value?: string | null) => Boolean(value?.trim());
+  const withBanner = unique.filter((item) => hasArt(item.bannerImage));
+  const withHero = unique.filter((item) => !hasArt(item.bannerImage) && hasArt(item.heroUrl));
+  const withPoster = unique.filter(
+    (item) => !hasArt(item.bannerImage) && !hasArt(item.heroUrl) && hasArt(item.posterUrl)
+  );
+  const withoutArt = unique.filter(
+    (item) => !hasArt(item.bannerImage) && !hasArt(item.heroUrl) && !hasArt(item.posterUrl)
+  );
+  return [...withBanner, ...withHero, ...withPoster, ...withoutArt]
+    .slice(0, Math.max(0, Math.floor(limit)));
+}
+
 function dedupeById(items: AnimeEntry[]): AnimeEntry[] {
   const seen = new Set<string>();
   const result: AnimeEntry[] = [];
