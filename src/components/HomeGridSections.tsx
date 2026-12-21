@@ -243,27 +243,28 @@ export function HomeContinueWatchingSection() {
                   aria-label={`Continue watching ${card.catalogAnime ? getAnimeTitle(card.catalogAnime) : card.title} ${card.episodeLabel}`}
                   className="group block h-full w-full text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                 >
-                  <ArtworkDisplay
-                    imageUrl={card.imageUrl}
-                    alt={card.catalogAnime ? getAnimeTitle(card.catalogAnime) : card.title}
-                    anime={card.catalogAnime}
-                    artTheme={card.artTheme}
-                    variant="poster"
-                    className="transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
+                  {card.catalogAnime ? (
+                    <TmdbPosterArtwork
+                      anime={card.catalogAnime}
+                      fallbackImageUrl={card.imageUrl}
+                      alt={getAnimeTitle(card.catalogAnime)}
+                      className="transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  ) : (
+                    <ArtworkDisplay
+                      imageUrl={card.imageUrl}
+                      alt={card.title}
+                      artTheme={card.artTheme}
+                      variant="poster"
+                      className="transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  )}
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-transparent"
                   />
 
                   <div className="absolute right-11 bottom-3.5 left-3.5 text-left">
-                    <p className="truncate text-[15px] font-extrabold tracking-tight text-white drop-shadow">
-                      {card.catalogAnime ? (
-                        <AnimeTitleText anime={card.catalogAnime} />
-                      ) : (
-                        card.title
-                      )}
-                    </p>
                     <div className="mt-1 flex items-center gap-1.5 text-[12px] font-semibold text-white/90">
                       <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] bg-white text-black">
                         <ArrowUpRight className="h-3 w-3 stroke-[2.7]" aria-hidden="true" />
@@ -299,6 +300,13 @@ export function HomeContinueWatchingSection() {
                 )}
               </div>
 
+              <p className="mt-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-white">
+                {card.catalogAnime ? (
+                  <AnimeTitleText anime={card.catalogAnime} />
+                ) : (
+                  card.title
+                )}
+              </p>
               <AnimatePresence>
                 {isMenuOpen && (
                   <motion.div
@@ -442,20 +450,13 @@ export function HomeTop10Grid({ items }: { items: AnimeEntry[] }) {
                   {rank}
                 </span>
 
-                {/* Bottom atmospheric scrim + centered title & genre */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-black/72 via-32% to-transparent"
-                />
-                <div className="absolute right-2.5 bottom-2.5 left-2.5 text-center">
-                  <p className="line-clamp-2 text-[13px] leading-tight font-bold tracking-tight text-white drop-shadow">
-                    <AnimeTitleText anime={show} />
-                  </p>
-                  <p className="mt-0.5 truncate text-[11px] font-medium text-white/75">
-                    {show.genre}
-                  </p>
-                </div>
               </Link>
+              <p className="mt-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-white">
+                <AnimeTitleText anime={show} />
+              </p>
+              <p className="mt-0.5 truncate text-[11px] font-medium text-white/60">
+                {show.genre}
+              </p>
             </motion.div>
           );
         })}
@@ -527,7 +528,7 @@ export function HomePosterGrid({
                   className="transition-transform duration-300 group-hover:scale-[1.03]"
                 />
               </div>
-              <p className="mt-2 truncate text-[13px] font-bold tracking-tight text-white">
+              <p className="mt-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-white">
                 <AnimeTitleText anime={item} />
               </p>
               <p className="truncate text-[11px] font-medium text-white/60">

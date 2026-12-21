@@ -28,7 +28,7 @@ function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
     <motion.div
       whileHover={{ scale: 1.015 }}
       whileTap={{ scale: 0.985 }}
-      className="min-w-0"
+      className="w-[min(82vw,320px)] shrink-0 snap-start"
     >
       <Link
         to={`/anime/${anime.id}`}
@@ -69,19 +69,22 @@ function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
             <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/18 text-white">
               <Tv className="h-3 w-3" aria-hidden="true" />
             </span>
-            <span className="truncate">{callout.metaLine}</span>
+            <span className="min-w-0 flex-1 truncate">{callout.metaLine}</span>
           </div>
 
-          <p className="mt-1.5 text-[15px] font-bold tracking-tight text-white">
+          <p className="mt-1.5 line-clamp-2 break-words text-[15px] font-bold tracking-tight text-white">
             {callout.callout}
           </p>
         </div>
       </Link>
+      <p className="mt-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-white">
+        {displayTitle}
+      </p>
     </motion.div>
   );
 }
 
-interface HomeSpotlightGridProps {
+interface HomeSpotlightCarouselProps {
   id: string;
   title: string;
   categoryLabel: string;
@@ -89,13 +92,13 @@ interface HomeSpotlightGridProps {
   items: AnimeEntry[];
 }
 
-export function HomeSpotlightGrid({
+export function HomeSpotlightCarousel({
   id,
   title,
   categoryLabel,
   seeAllTo,
   items,
-}: HomeSpotlightGridProps) {
+}: HomeSpotlightCarouselProps) {
   if (items.length === 0) return null;
 
   return (
@@ -127,7 +130,7 @@ export function HomeSpotlightGrid({
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
+      <div className="scrollbar-hide flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-3 pr-1">
         {items.map((anime, index) => (
           <SpotlightCard
             key={`${id}-${anime.id}`}

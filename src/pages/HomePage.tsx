@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAppState } from '../context/AppStateContext';
-import { HomeSpotlightGrid } from '../components/HomeSpotlightGrid';
+import { HomeSpotlightCarousel } from '../components/HomeSpotlightCarousel';
 import {
   HomeContinueWatchingSection,
   HomePosterGrid,
@@ -148,8 +148,8 @@ export function HomePage() {
   );
 
   return (
-    <div className="min-h-screen bg-black pb-16 text-white">
-      <main className="mx-auto max-w-7xl space-y-10 px-5 pt-9 sm:space-y-12 sm:px-8 sm:pt-12">
+    <div className="min-h-screen overflow-x-clip bg-black pb-16 text-white">
+      <main className="mx-auto min-w-0 max-w-7xl space-y-10 px-5 pt-9 sm:space-y-12 sm:px-8 sm:pt-12">
         <header className="space-y-2">
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Discover anime</h1>
           <p className="max-w-2xl text-sm text-white/60 sm:text-base">
@@ -168,7 +168,7 @@ export function HomePage() {
           items={collections.tvShows}
         />
 
-        <HomeSpotlightGrid
+        <HomeSpotlightCarousel
           id="heading-anime-comedies"
           title="Anime Comedies"
           categoryLabel="Comedy"
@@ -211,7 +211,7 @@ export function HomePage() {
           items={collections.comedy}
         />
 
-        <HomeSpotlightGrid
+        <HomeSpotlightCarousel
           id="heading-action-spotlights"
           title="Action Spotlights"
           categoryLabel="Action"
