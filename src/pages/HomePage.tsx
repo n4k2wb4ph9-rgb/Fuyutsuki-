@@ -148,7 +148,7 @@ export function HomePage() {
   );
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-black pb-16 text-white">
+    <div className="min-h-screen overflow-x-clip bg-black pb-28 text-white">
       <main className="mx-auto min-w-0 max-w-7xl space-y-10 px-5 pt-9 sm:space-y-12 sm:px-8 sm:pt-12">
         <header className="space-y-2">
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Discover anime</h1>

@@ -9,6 +9,8 @@ import {
 import { MotionConfig, AnimatePresence, motion } from 'framer-motion';
 import { AppStateProvider, useAppState } from './context/AppStateContext';
 import { AppSidebar } from './components/AppSidebar';
+import { AppleMusicTabBar } from './components/AppleMusicTabBar';
+import { ContinuePlayingMiniPlayer } from './components/ContinuePlayingMiniPlayer';
 import { ProfileSheet } from './components/ProfileSheet';
 import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -501,6 +503,8 @@ function AppShell() {
           <LiquidGlassVideoPlayer />
         </React.Suspense>
       )}
+      <ContinuePlayingMiniPlayer />
+      <AppleMusicTabBar />
       <ProfileSheet />
       <AuthModal />
       <SettingsModal />
