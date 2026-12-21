@@ -745,8 +745,6 @@ export function DetailHeroSection({
         {/* Liquid Glass Rating Metrics Row */}
         <RatingMetricsRow
           metrics={externalMetrics}
-          malId={effectiveMalId}
-          anilistId={effectiveAnilistId}
           className="mt-2.5"
         />
 
