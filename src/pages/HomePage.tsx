@@ -23,6 +23,7 @@ import {
   useResolvedArtwork,
   type ArtworkResolveRequest,
 } from '../services/artworkResolver';
+import { fetchTmdbDetailArtwork } from '../api/tmdbArtwork';
 import {
   pickHomeHeroBackdropUrl,
   pickHomeHeroLogoUrl,
@@ -48,6 +49,8 @@ export function HomePage() {
   const [isHeroPaused, setIsHeroPaused] = useState(false);
   const [aioHeroMeta, setAioHeroMeta] = useState<AioMetaData | null>(null);
   const [anikuraHeroMeta, setAnikuraHeroMeta] = useState<AnikuraMetadata | null>(null);
+  /** Same TMDB poster DetailPage uses for season 1 hero. */
+  const [detailMatchPosterUrl, setDetailMatchPosterUrl] = useState<string>('');
   const [aioHeroResolved, setAioHeroResolved] = useState(false);
   const [aioHeroLogoFailed, setAioHeroLogoFailed] = useState(false);
 
@@ -218,6 +221,53 @@ export function HomePage() {
   ]);
   const resolvedHomeArtwork = useResolvedArtwork(homeArtworkRequest);
 
+  // Match Detail page hero art: fetch the same TMDB season/movie poster Detail uses.
+  useEffect(() => {
+    if (!activeAnime?.id) {
+      setDetailMatchPosterUrl('');
+      return;
+    }
+    const controller = new AbortController();
+    setDetailMatchPosterUrl('');
+    const numericId = Number(activeAnime.id);
+    const mediaType =
+      String(activeAnime.mediaFormat || activeAnime.rawFormat || 'TV').toUpperCase() === 'MOVIE'
+        ? 'movie'
+        : 'tv';
+    void fetchTmdbDetailArtwork({
+      mediaType,
+      tmdbId: activeAnime.tmdbId,
+      kitsuId: activeAnime.kitsuId,
+      malId: activeAnime.malId,
+      anilistId:
+        activeAnime.anilistId ||
+        (Number.isSafeInteger(numericId) && numericId > 0 ? numericId : undefined),
+      anikuraId: activeAnime.anikuraId,
+      title: activeAnime.title,
+      nativeTitle: activeAnime.nativeTitle,
+      year: activeAnime.releaseYear,
+      format: activeAnime.mediaFormat || activeAnime.rawFormat,
+      seasonNumber: mediaType === 'tv' ? 1 : undefined,
+      signal: controller.signal,
+    }).then((result) => {
+      if (controller.signal.aborted || !result || !result.ok) return;
+      const poster = typeof result.posterUrl === 'string' ? result.posterUrl.trim() : '';
+      if (poster) setDetailMatchPosterUrl(poster);
+    });
+    return () => controller.abort();
+  }, [
+    activeAnime?.id,
+    activeAnime?.tmdbId,
+    activeAnime?.malId,
+    activeAnime?.anilistId,
+    activeAnime?.kitsuId,
+    activeAnime?.anikuraId,
+    activeAnime?.title,
+    activeAnime?.mediaFormat,
+    activeAnime?.rawFormat,
+  ]);
+
+
   // Fetch clear transparent logo & backdrop for active hero item
   useEffect(() => {
     if (!activeAnime?.id) {
@@ -276,6 +326,7 @@ export function HomePage() {
   });
 
   const effectiveHeroBackdropUrl = pickHomeHeroBackdropUrl({
+    tmdbPoster: detailMatchPosterUrl || resolvedHomeArtwork.posterUrl,
     tmdbHero: resolvedHomeArtwork.heroUrl,
     anikuraBanner: anikuraHeroMeta?.banner || activeAnime?.anikuraBanner,
     aioBackground: aioHeroMeta?.background,

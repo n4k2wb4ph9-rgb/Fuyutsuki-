@@ -112,6 +112,8 @@ export function pickHomeHeroLogoUrl(params: {
 }
 
 export function pickHomeHeroBackdropUrl(params: {
+  /** Prefer the same TMDB poster the Detail page uses for its hero. */
+  tmdbPoster?: string | null;
   tmdbHero?: string | null;
   anikuraBanner?: string | null;
   aioBackground?: string | null;
@@ -120,12 +122,13 @@ export function pickHomeHeroBackdropUrl(params: {
   posterUrl?: string | null;
 }): string {
   const ordered = [
+    params.tmdbPoster,
     params.tmdbHero,
     params.aioBackground,
-    params.anikuraBanner,
     params.bannerImage,
     params.heroUrl,
     params.posterUrl,
+    params.anikuraBanner,
   ];
   for (const raw of ordered) {
     const url = toHighestResImageUrl(raw);
