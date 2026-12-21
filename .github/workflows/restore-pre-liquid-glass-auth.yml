@@ -1,0 +1,38 @@
+name: Restore Pre Liquid Glass Auth
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/restore-pre-liquid-glass-auth.py'
+      - '.github/workflows/restore-pre-liquid-glass-auth.yml'
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Restore tree to a36786d
+        run: |
+          set -euo pipefail
+          git fetch --deepen=200 || true
+          git rev-parse a36786d
+          git checkout a36786d -- .
+          # Keep this workflow file so future runs still work
+          git checkout HEAD -- scripts/restore-pre-liquid-glass-auth.py .github/workflows/restore-pre-liquid-glass-auth.yml || true
+      - run: bun install --frozen-lockfile || bun install
+      - run: bun run build
+      - name: Commit restored tree
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo "No changes" && exit 0
+          git commit -m "revert: entire site to pre-Liquid-Glass AniList/MAL auth (a36786d)"
+          git push
