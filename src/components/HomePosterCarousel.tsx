@@ -10,7 +10,7 @@ import {
   Info,
   Plus,
 } from 'lucide-react';
-import type { AnimeEntry } from '../types/anime';
+import type { AnimeEntry } from '../data/mockData';
 import { ArtworkDisplay } from './ArtworkDisplay';
 import {
   AnimeTitleText,

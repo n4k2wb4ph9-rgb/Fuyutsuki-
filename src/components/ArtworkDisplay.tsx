@@ -1,7 +1,12 @@
-import { useEffect, useState } from 'react';
-import type { ArtTheme } from '../types/anime';
+import { useEffect, useMemo, useState } from 'react';
+import type { ArtTheme } from '../data/mockData';
 import { useAppState } from '../context/AppStateContext';
-import { resolveCardThumbnailUrl } from '../services/artworkResolver';
+import {
+  fetchAnikuraCatalog,
+  isAnikuraArtworkUrl,
+  resolveAnikuraBannerUrl,
+  resolveAnikuraPosterUrl,
+} from '../services/anikuraCatalog';
 import {
   getAnimeArtworkUrl,
   getAnimeDisplayTitle,
@@ -44,26 +49,133 @@ export function ArtworkDisplay({
 }: ArtworkDisplayProps) {
   const { settings } = useAppState();
   const safeTheme = artTheme ?? DEFAULT_ART_THEME;
+  const lookupKey = useMemo(
+    () =>
+      JSON.stringify([
+        anime?.id || '',
+        anime?.anikuraId || '',
+        anime?.malId || '',
+        anime?.anilistId || '',
+        anime?.kitsuId || '',
+        anime?.tmdbId || '',
+        anime?.title || '',
+      ]),
+    [
+      anime?.id,
+      anime?.anikuraId,
+      anime?.malId,
+      anime?.anilistId,
+      anime?.kitsuId,
+      anime?.tmdbId,
+      anime?.title,
+    ]
+  );
+  const [resolvedAnikuraPoster, setResolvedAnikuraPoster] = useState<{
+    key: string;
+    url: string;
+  } | null>(null);
+  const [resolvedAnikuraBanner, setResolvedAnikuraBanner] = useState<{
+    key: string;
+    url: string;
+  } | null>(null);
+  const anikuraPoster =
+    (variant === 'poster' && isAnikuraArtworkUrl(anime?.anikuraPoster, 'poster')
+      ? anime?.anikuraPoster
+      : undefined) ||
+    (resolvedAnikuraPoster?.key === lookupKey &&
+    isAnikuraArtworkUrl(resolvedAnikuraPoster.url, 'poster')
+      ? resolvedAnikuraPoster.url
+      : undefined);
+  const anikuraBannerResolved =
+    (resolvedAnikuraBanner?.key === lookupKey && resolvedAnikuraBanner.url) ||
+    resolveAnikuraBannerUrl({
+      id: anime?.anikuraId || '',
+      anikuraId: anime?.anikuraId,
+      banner: anime?.anikuraBanner,
+    });
+
+  useEffect(() => {
+    const needsPoster = variant === 'poster' && !anikuraPoster;
+    const hasAnikuraBanner =
+      isAnikuraArtworkUrl(anime?.anikuraBanner, 'banner') ||
+      (resolvedAnikuraBanner?.key === lookupKey &&
+        isAnikuraArtworkUrl(resolvedAnikuraBanner.url, 'banner'));
+    const needsBanner = variant === 'hero' && strictWideArtwork && !hasAnikuraBanner;
+    if (!anime || (!needsPoster && !needsBanner)) return;
+    const numericId = /^\d+$/.test(anime.id || '') ? Number(anime.id) : undefined;
+    const controller = new AbortController();
+    fetchAnikuraCatalog(
+      {
+        id: anime.anikuraId,
+        anikuraId: anime.anikuraId,
+        malId: anime.malId,
+        anilistId: anime.anilistId || numericId,
+        kitsuId: anime.kitsuId,
+        tmdbId: anime.tmdbId,
+        title: anime.title,
+      },
+      { signal: controller.signal }
+    )
+      .then((metadata) => {
+        if (controller.signal.aborted || !metadata) return;
+        if (needsPoster) {
+          const poster = resolveAnikuraPosterUrl(metadata);
+          if (poster) setResolvedAnikuraPoster({ key: lookupKey, url: poster });
+        }
+        if (needsBanner) {
+          const banner = resolveAnikuraBannerUrl(metadata);
+          if (banner) {
+            setResolvedAnikuraBanner({ key: lookupKey, url: banner });
+            if (typeof console !== 'undefined') {
+              console.log('[Anikura] hero banner resolved', banner);
+            }
+          }
+        }
+      })
+      .catch(() => {
+        // Existing poster artwork remains available if Anikura is offline.
+      });
+    return () => controller.abort();
+  }, [
+    variant,
+    anikuraPoster,
+    lookupKey,
+    anime?.id,
+    anime?.anikuraId,
+    anime?.malId,
+    anime?.anilistId,
+    anime?.kitsuId,
+    anime?.tmdbId,
+    anime?.title,
+  ]);
+
   const imageIsLandscapeFallback = Boolean(
     imageUrl && (imageUrl === anime?.bannerImage || imageUrl === anime?.heroUrl)
   );
+  const isTmdbPoster = (url?: string) => Boolean(url && /image\.tmdb\.org\/t\/p\//i.test(url));
+  const cardAnime = anime && isTmdbPoster(anime.posterUrl)
+    ? { ...anime, posterUrl: undefined }
+    : anime;
   const selectedImageUrl =
     variant === 'poster'
-      ? resolveCardThumbnailUrl({
-          anilistPoster: anime?.anilistPoster,
-          posterUrl: imageIsLandscapeFallback ? anime?.posterUrl : imageUrl || anime?.posterUrl,
-          anikuraPoster: anime?.anikuraPoster,
-        }) ||
+      ? anime?.anilistPoster ||
+        anikuraPoster ||
         getAnimeArtworkUrl(
-          anime,
+          cardAnime,
           settings.artworkStyle,
           'poster',
-          imageIsLandscapeFallback ? undefined : imageUrl
+          imageIsLandscapeFallback || isTmdbPoster(imageUrl) ? undefined : imageUrl
         )
       : strictWideArtwork && variant === 'hero'
-        ? imageUrl?.trim() || undefined
+        ? (() => {
+            // Prefer explicit hero URL (TMDB first poster, AIO, AniList, Anikura).
+            // Do NOT require Anikura host — that blocked all TMDB heroes.
+            const candidates = [imageUrl, anikuraBannerResolved].filter(
+              (url): url is string => typeof url === 'string' && Boolean(url.trim())
+            );
+            return candidates[0];
+          })()
         : getAnimeArtworkUrl(anime, settings.artworkStyle, variant, imageUrl);
-
   const displayTitle = anime
     ? getAnimeDisplayTitle(anime, settings.titleLanguage)
     : title;
@@ -81,7 +193,10 @@ export function ArtworkDisplay({
 
   useEffect(() => {
     setImgFailed(false);
-  }, [selectedImageUrl]);
+    if (strictWideArtwork && variant === 'hero' && isAnikuraArtworkUrl(selectedImageUrl, 'banner')) {
+      console.log('[Anikura] hero banner resolved', selectedImageUrl);
+    }
+  }, [selectedImageUrl, strictWideArtwork, variant]);
 
   if (selectedImageUrl && !imgFailed) {
     return (
@@ -90,6 +205,8 @@ export function ArtworkDisplay({
         alt={displayAlt}
         referrerPolicy="no-referrer"
         onLoad={(event) => {
+          // Portrait TMDB key art (e.g. Erased red poster) is allowed for heroes.
+          // Only reject broken 1x1 / tracking pixels.
           if (
             strictWideArtwork &&
             variant === 'hero' &&
@@ -124,6 +241,7 @@ export function ArtworkDisplay({
       }}
       aria-label={fallbackTitle || displayAlt}
     >
+      {/* Atmospheric geometric cinema vector layer */}
       <svg
         viewBox={variant === 'poster' ? '0 0 300 450' : '0 0 480 270'}
         className={`absolute inset-0 h-full w-full opacity-55 ${strictWideArtwork && variant === 'hero' ? 'hidden' : ''}`}
