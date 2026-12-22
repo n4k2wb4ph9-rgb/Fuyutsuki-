@@ -51,6 +51,7 @@ export function HomePage() {
   const [anikuraHeroMeta, setAnikuraHeroMeta] = useState<AnikuraMetadata | null>(null);
   /** Same TMDB poster DetailPage uses for season 1 hero. */
   const [detailMatchPosterUrl, setDetailMatchPosterUrl] = useState<string>('');
+  const [detailMatchLogoUrl, setDetailMatchLogoUrl] = useState<string>('');
   const [aioHeroResolved, setAioHeroResolved] = useState(false);
   const [aioHeroLogoFailed, setAioHeroLogoFailed] = useState(false);
 
@@ -225,10 +226,12 @@ export function HomePage() {
   useEffect(() => {
     if (!activeAnime?.id) {
       setDetailMatchPosterUrl('');
+      setDetailMatchLogoUrl('');
       return;
     }
     const controller = new AbortController();
     setDetailMatchPosterUrl('');
+    setDetailMatchLogoUrl('');
     const numericId = Number(activeAnime.id);
     const mediaType =
       String(activeAnime.mediaFormat || activeAnime.rawFormat || 'TV').toUpperCase() === 'MOVIE'
@@ -253,6 +256,8 @@ export function HomePage() {
       if (controller.signal.aborted || !result || !result.ok) return;
       const poster = typeof result.posterUrl === 'string' ? result.posterUrl.trim() : '';
       if (poster) setDetailMatchPosterUrl(poster);
+      const logo = typeof result.logoUrl === 'string' ? result.logoUrl.trim() : '';
+      if (logo) setDetailMatchLogoUrl(logo);
     });
     return () => controller.abort();
   }, [
@@ -318,8 +323,9 @@ export function HomePage() {
   const posterUrl =
     activeAnime?.anikuraPoster || anikuraHeroMeta?.poster || activeAnime?.posterUrl || aioHeroMeta?.poster || '';
   // Home hero only: clean clearlogo (reject promo composites) + highest-res backdrop.
+  // Same TMDB clearlogo Detail page uses (season-artwork logoUrl).
   const effectiveHeroLogoUrl = pickHomeHeroLogoUrl({
-    tmdbLogo: resolvedHomeArtwork.logoUrl,
+    tmdbLogo: detailMatchLogoUrl || resolvedHomeArtwork.logoUrl,
     aioLogo,
     posterUrl,
     anime: activeAnime,

@@ -75,6 +75,10 @@ export function isLikelyPromoOrCompositeLogo(
 ): boolean {
   if (!logoUrl) return true;
   const lower = logoUrl.toLowerCase();
+  // Official TMDB logo assets are trusted clearlogos (Detail uses these).
+  if (lower.includes('image.tmdb.org/t/p/') && !PROMO_LOGO_HINTS.test(lower)) {
+    return false;
+  }
   if (PROMO_LOGO_HINTS.test(lower)) return true;
   if (/\b(poster|keyvisual|key_visual|kv_|promo)\b/i.test(lower) && !/\blogo\b/i.test(lower)) {
     return true;
