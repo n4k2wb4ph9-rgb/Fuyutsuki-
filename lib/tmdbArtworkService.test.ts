@@ -169,8 +169,8 @@ test('matchTmdbSeasonNumber maps arc titles, Specials, and episode ranges', () =
 });
 
 test('cache keys are v6 and isolate media type, TMDB/AniList/MAL IDs, and season', () => {
-  assert.equal(buildSeasonCacheKey(37854, 3, { anilistId: 123, malId: 456 }), 'tmdb_metadata_v6_tv_tmdb-37854_al-123_mal-456_s3');
-  assert.equal(buildMovieCacheKey(372058, { anilistId: 321, malId: 654 }), 'tmdb_metadata_v6_movie_tmdb-372058_al-321_mal-654');
+  assert.equal(buildSeasonCacheKey(37854, 3, { anilistId: 123, malId: 456 }), 'tmdb_metadata_v7_tv_tmdb-37854_al-123_mal-456_s3');
+  assert.equal(buildMovieCacheKey(372058, { anilistId: 321, malId: 654 }), 'tmdb_metadata_v7_movie_tmdb-372058_al-321_mal-654');
 });
 
 test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape and cache results', async () => {
@@ -281,4 +281,15 @@ test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape an
     assert.equal(movie.episodes[0].stillUrl, 'https://image.tmdb.org/t/p/w780/yourname-bg.jpg');
     assert.equal(movie.videos[0].key, 'yn_tr');
   }
+});
+
+test('selectBestNoLangPoster prefers preferredExactSize over max-res No Language', () => {
+  const picked = selectBestNoLangPoster({
+    seasonPosters: [
+      { file_path: '/max.jpg', iso_639_1: null, width: 2000, height: 3000, vote_average: 9 },
+      { file_path: '/chosen.jpg', iso_639_1: null, width: 1366, height: 1948, vote_average: 5 },
+    ],
+    preferredExactSize: { width: 1366, height: 1948 },
+  });
+  assert.equal(picked.poster?.file_path, '/chosen.jpg');
 });

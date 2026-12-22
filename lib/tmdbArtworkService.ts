@@ -205,14 +205,14 @@ export function buildSeasonCacheKey(
   seasonNumber: number,
   identity: { anilistId?: number; malId?: number } = {},
 ): string {
-  return `tmdb_metadata_v6_tv_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}_s${seasonNumber}`;
+  return `tmdb_metadata_v7_tv_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}_s${seasonNumber}`;
 }
 
 export function buildMovieCacheKey(
   tmdbId: number,
   identity: { anilistId?: number; malId?: number } = {},
 ): string {
-  return `tmdb_metadata_v6_movie_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}`;
+  return `tmdb_metadata_v7_movie_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}`;
 }
 
 function buildRequestUrl(path: string, params: Record<string, string> = {}): URL {
@@ -273,6 +273,8 @@ export function selectBestNoLangPoster(params: {
   seriesPosters?: TmdbPosterCandidate[];
   fallbackPosterPath?: string | null;
   seasonNumber?: number | null;
+  preferredExactSize?: { width: number; height: number } | null;
+  preferredFilePath?: string | null;
 }): { poster: TmdbPosterCandidate | null; noLangCount: number; posterUrl: string | null } {
   const seasonNum = params.seasonNumber ?? 1;
   const allowSeriesPool = seasonNum !== 0;
@@ -292,20 +294,43 @@ export function selectBestNoLangPoster(params: {
   }
 
   const all = [...merged.values()];
+  const preferredFp = cleanFilePath(params.preferredFilePath);
+  if (preferredFp) {
+    const forced = all.find((p) => p.file_path === preferredFp);
+    if (forced) {
+      return {
+        poster: forced,
+        noLangCount: all.filter((p) => p.iso_639_1 === null).length,
+        posterUrl: `${ORIGINAL_IMAGE_BASE}${preferredFp}`,
+      };
+    }
+  }
+  const preferredSize = params.preferredExactSize;
+  const matchesPreferredSize = (p: TmdbPosterCandidate) =>
+    Boolean(
+      preferredSize &&
+        (p.width ?? 0) === preferredSize.width &&
+        (p.height ?? 0) === preferredSize.height,
+    );
   const isMaxRes = (p: TmdbPosterCandidate) =>
     (p.width ?? 0) >= 2000 && (p.height ?? 0) >= 3000;
   const pixelArea = (p: TmdbPosterCandidate) => (p.width ?? 0) * (p.height ?? 0);
 
   const sortPool = (pool: TmdbPosterCandidate[], preferSeasonPool: boolean) =>
     [...pool].sort((a, b) => {
+      const aPref = matchesPreferredSize(a) ? 1 : 0;
+      const bPref = matchesPreferredSize(b) ? 1 : 0;
+      if (bPref !== aPref) return bPref - aPref;
       if (preferSeasonPool) {
         const aSeason = a._pool === 'season' ? 1 : 0;
         const bSeason = b._pool === 'season' ? 1 : 0;
         if (bSeason !== aSeason) return bSeason - aSeason;
       }
-      const aMax = isMaxRes(a) ? 1 : 0;
-      const bMax = isMaxRes(b) ? 1 : 0;
-      if (bMax !== aMax) return bMax - aMax;
+      if (!preferredSize) {
+        const aMax = isMaxRes(a) ? 1 : 0;
+        const bMax = isMaxRes(b) ? 1 : 0;
+        if (bMax !== aMax) return bMax - aMax;
+      }
       const areaDiff = pixelArea(b) - pixelArea(a);
       if (areaDiff !== 0) return areaDiff;
       const voteAvgDiff = (b.vote_average ?? 0) - (a.vote_average ?? 0);
@@ -682,11 +707,15 @@ export async function fetchSeasonArtwork(
       .map((item) => asRecord(item) as TmdbPosterCandidate | undefined)
       .filter((item): item is TmdbPosterCandidate => Boolean(item));
 
+    // Personal art picks: Even the Student Council Has Its Holes! → 1366x1948 No Language key arts
+    const preferredExactSize =
+      tmdbId === 283938 ? { width: 1366, height: 1948 } : null;
     const posterSelection = selectBestNoLangPoster({
       seasonPosters,
       seriesPosters,
       fallbackPosterPath: typeof details?.poster_path === 'string' ? details.poster_path : null,
       seasonNumber,
+      preferredExactSize,
     });
 
     console.info(`[TMDB] season posters noLang count: ${posterSelection.noLangCount}`);
