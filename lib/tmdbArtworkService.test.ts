@@ -169,8 +169,8 @@ test('matchTmdbSeasonNumber maps arc titles, Specials, and episode ranges', () =
 });
 
 test('cache keys are v6 and isolate media type, TMDB/AniList/MAL IDs, and season', () => {
-  assert.equal(buildSeasonCacheKey(37854, 3, { anilistId: 123, malId: 456 }), 'tmdb_metadata_v7_tv_tmdb-37854_al-123_mal-456_s3');
-  assert.equal(buildMovieCacheKey(372058, { anilistId: 321, malId: 654 }), 'tmdb_metadata_v7_movie_tmdb-372058_al-321_mal-654');
+  assert.equal(buildSeasonCacheKey(37854, 3, { anilistId: 123, malId: 456 }), 'tmdb_metadata_v9_tv_tmdb-37854_al-123_mal-456_s3');
+  assert.equal(buildMovieCacheKey(372058, { anilistId: 321, malId: 654 }), 'tmdb_metadata_v9_movie_tmdb-372058_al-321_mal-654');
 });
 
 test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape and cache results', async () => {
@@ -292,4 +292,15 @@ test('selectBestNoLangPoster prefers preferredExactSize over max-res No Language
     preferredExactSize: { width: 1366, height: 1948 },
   });
   assert.equal(picked.poster?.file_path, '/chosen.jpg');
+});
+
+test('selectSeasonTitleLogo prefers preferredExactSize English logo', () => {
+  const url = selectSeasonTitleLogo(
+    [
+      { file_path: '/small-en.png', iso_639_1: 'en', width: 500, height: 200 },
+      { file_path: '/witch-en.png', iso_639_1: 'en', width: 1190, height: 531 },
+    ],
+    { preferredExactSize: { width: 1190, height: 531 } },
+  );
+  assert.ok(url && url.endsWith('/witch-en.png'));
 });

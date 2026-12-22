@@ -205,14 +205,14 @@ export function buildSeasonCacheKey(
   seasonNumber: number,
   identity: { anilistId?: number; malId?: number } = {},
 ): string {
-  return `tmdb_metadata_v7_tv_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}_s${seasonNumber}`;
+  return `tmdb_metadata_v9_tv_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}_s${seasonNumber}`;
 }
 
 export function buildMovieCacheKey(
   tmdbId: number,
   identity: { anilistId?: number; malId?: number } = {},
 ): string {
-  return `tmdb_metadata_v7_movie_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}`;
+  return `tmdb_metadata_v9_movie_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}`;
 }
 
 function buildRequestUrl(path: string, params: Record<string, string> = {}): URL {
@@ -383,15 +383,37 @@ export function selectBestNoLangPoster(params: {
 }
 
 /** Selects the English-first TMDB title logo preserving TMDB order within the chosen language pool. */
-export function selectSeasonTitleLogo(rawLogos: unknown): string | null {
+export function selectSeasonTitleLogo(
+  rawLogos: unknown,
+  options?: {
+    preferredExactSize?: { width: number; height: number } | null;
+    preferredFilePath?: string | null;
+  },
+): string | null {
   const candidates = (Array.isArray(rawLogos) ? rawLogos : [])
     .map(asRecord)
     .filter((item): item is Record<string, unknown> => Boolean(item && cleanFilePath(item.file_path)));
 
+  const preferredFp = cleanFilePath(options?.preferredFilePath);
+  if (preferredFp) {
+    const forced = candidates.find((item) => cleanFilePath(item.file_path) === preferredFp);
+    if (forced) return `${ORIGINAL_IMAGE_BASE}${preferredFp}`;
+  }
+
   const english = candidates.filter((item) => item.iso_639_1 === 'en');
   const japanese = candidates.filter((item) => item.iso_639_1 === 'ja');
   const noLang = candidates.filter((item) => item.iso_639_1 === null);
-  const pool = english.length > 0 ? english : japanese.length > 0 ? japanese : noLang;
+  let pool = english.length > 0 ? english : japanese.length > 0 ? japanese : noLang;
+
+  const pref = options?.preferredExactSize;
+  if (pref && pool.length > 1) {
+    const sized = pool.filter(
+      (item) =>
+        Number(item.width) === pref.width && Number(item.height) === pref.height,
+    );
+    if (sized.length > 0) pool = sized;
+  }
+
   const winnerPath = cleanFilePath(pool[0]?.file_path);
   return winnerPath ? `${ORIGINAL_IMAGE_BASE}${winnerPath}` : null;
 }
@@ -726,8 +748,21 @@ export async function fetchSeasonArtwork(
       iso_639_1: posterSelection.poster?.iso_639_1 ?? null,
     });
 
-    // Strictly use ONLY this season's logo array — never inherit Season 1's logo.
-    const logoUrl = selectSeasonTitleLogo(seasonLogosRaw);
+    // Prefer season logos; Season 1 falls back to series logos (EN clearlogos often live there).
+    const seriesLogosRaw = asRecord(seriesImagesRes.json)?.logos;
+    const seasonLogoCount = Array.isArray(seasonLogosRaw) ? seasonLogosRaw.length : 0;
+    const logoSource =
+      seasonLogoCount > 0
+        ? seasonLogosRaw
+        : seasonNumber === 1
+          ? seriesLogosRaw
+          : seasonLogosRaw;
+    // Hello, I Am a Witch… — English clearlogo 1190x531
+    const preferredLogoSize =
+      tmdbId === 313068 ? { width: 1190, height: 531 } : null;
+    const logoUrl = selectSeasonTitleLogo(logoSource, {
+      preferredExactSize: preferredLogoSize,
+    });
 
     const rawEpisodes = Array.isArray(details?.episodes) ? details!.episodes : [];
     const episodes: TmdbArtworkEpisode[] = [];
