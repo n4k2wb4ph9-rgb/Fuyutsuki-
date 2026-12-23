@@ -293,3 +293,14 @@ export function buildAmbientBackdropGradient(fullPage: boolean): string {
   }
   return 'linear-gradient(to bottom, rgba(0, 0, 0, 0.08) 0%, rgba(0, 0, 0, 0.12) 40%, rgba(0, 0, 0, 0.35) 65%, rgba(0, 0, 0, 0.75) 86%, #000000 100%)';
 }
+
+export function parseJikanScore(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const data = (payload as { data?: unknown }).data;
+  if (!data || typeof data !== 'object') return null;
+  const score = (data as { score?: unknown }).score;
+  if (typeof score !== 'number' || !Number.isFinite(score) || score <= 0 || score > 10) {
+    return null;
+  }
+  return `${score.toFixed(1)}/10`;
+}

@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Search as SearchIcon,
-  Mic,
-  X,
-  MoreHorizontal,
-  Delete,
+  CalendarDays,
+  Compass,
+  Dices,
+  Sun,
   User,
+  X,
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { fetchAnimePostersByIds } from '../api/anilist';
@@ -17,14 +17,17 @@ import {
   searchLocalAnime,
 } from '../api/searchCatalog';
 import type { AnimeEntry } from '../types/anime';
+import type { WatchHistoryRecord } from '../utils/catalog';
 import { groupSequelsForSearch } from '../utils/searchGrouping';
 import {
-  formatSearchResultMeta,
+  classifySearchMediaKind,
+  formatFuyutsukiSearchMeta,
   readRecentSearches,
   removeRecentSearchById,
   upsertRecentSearch,
   writeRecentSearches,
   type RecentSearchItem,
+  type SearchMediaKind,
 } from '../utils/searchHistory';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { fetchAnikuraSearch } from '../services/anikuraCatalog';
@@ -33,32 +36,163 @@ import {
   useAnimeTitleResolver,
 } from '../components/AnimeTitleText';
 
-const KEYBOARD_ROWS = [
-  ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
-  ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
-  ['Z', 'X', 'C', 'V', 'B', 'N', 'M'],
-];
+type SearchTab = 'All' | 'Shows' | 'Movies' | 'Extras' | 'People';
 
-interface SpeechRecognitionAlternativeLike {
-  transcript?: string;
+const SEARCH_TABS: readonly SearchTab[] = [
+  'All',
+  'Shows',
+  'Movies',
+  'Extras',
+  'People',
+] as const;
+
+interface PersonResult {
+  key: string;
+  name: string;
+  subtitle: string;
+  imageUrl?: string;
+  targetPath?: string;
+  animeState?: AnimeEntry;
 }
 
-interface SpeechRecognitionResultLike {
-  [index: number]: SpeechRecognitionAlternativeLike | undefined;
+interface AniListPeopleResponse {
+  data?: {
+    staff?: {
+      staff?: Array<{
+        id: number;
+        name?: { full?: string; native?: string };
+        primaryOccupations?: string[];
+        image?: { large?: string; medium?: string };
+      }>;
+    };
+    characters?: {
+      characters?: Array<{
+        id: number;
+        name?: { full?: string; native?: string };
+        image?: { large?: string; medium?: string };
+        media?: {
+          nodes?: Array<{
+            id?: number;
+            title?: { english?: string; romaji?: string };
+          }>;
+        };
+      }>;
+    };
+  };
 }
 
-interface SpeechRecognitionEventLike {
-  results?: ArrayLike<SpeechRecognitionResultLike>;
+function getEntryTotalEpisodes(entry?: AnimeEntry): number | undefined {
+  if (!entry) return undefined;
+  if (
+    typeof entry.totalEpisodes === 'number' &&
+    Number.isFinite(entry.totalEpisodes) &&
+    entry.totalEpisodes > 0
+  ) {
+    return Math.floor(entry.totalEpisodes);
+  }
+  const firstSeason = entry.seasons?.[0];
+  if (
+    firstSeason &&
+    typeof firstSeason.episodeCount === 'number' &&
+    firstSeason.episodeCount > 0
+  ) {
+    return Math.floor(firstSeason.episodeCount);
+  }
+  if (firstSeason && Array.isArray(firstSeason.episodes) && firstSeason.episodes.length > 0) {
+    return firstSeason.episodes.length;
+  }
+  return undefined;
 }
 
-interface SpeechRecognitionInstanceLike {
-  lang: string;
-  interimResults: boolean;
-  onresult: ((e: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
+function matchesSearchTab(
+  tab: SearchTab,
+  item: {
+    mediaFormat?: 'TV' | 'MOVIE';
+    rawFormat?: string;
+    isSpecials?: boolean;
+  }
+): boolean {
+  if (tab === 'All') return true;
+  if (tab === 'People') return false;
+  const kind: SearchMediaKind = classifySearchMediaKind(item);
+  if (tab === 'Shows') return kind === 'Show';
+  if (tab === 'Movies') return kind === 'Movie';
+  if (tab === 'Extras') return kind === 'Extra';
+  return true;
 }
+
+function searchLocalPeople(entries: AnimeEntry[], query: string): PersonResult[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const results: PersonResult[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of entries) {
+    if (entry.director && entry.director.toLowerCase().includes(q)) {
+      const key = `dir-${entry.director.toLowerCase()}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        results.push({
+          key,
+          name: entry.director,
+          subtitle: `Director · ${entry.title}`,
+          targetPath: `/anime/${entry.id}`,
+          animeState: entry,
+        });
+      }
+    }
+    if (Array.isArray(entry.cast)) {
+      for (const member of entry.cast) {
+        const nameMatch = member.name?.toLowerCase().includes(q);
+        const charMatch = member.character?.toLowerCase().includes(q);
+        if (!nameMatch && !charMatch) continue;
+        const idPart = member.staffId ? `staff-${member.staffId}` : `cast-${member.name.toLowerCase()}`;
+        if (seen.has(idPart)) continue;
+        seen.add(idPart);
+        results.push({
+          key: idPart,
+          name: member.name,
+          subtitle: member.character
+            ? `${member.character} · ${entry.title}`
+            : member.roleType === 'CREW'
+              ? `Staff · ${entry.title}`
+              : `Voice Actor · ${entry.title}`,
+          imageUrl: member.imageUrl,
+          targetPath: member.staffId ? `/person/${member.staffId}` : `/anime/${entry.id}`,
+          animeState: member.staffId ? undefined : entry,
+        });
+        if (results.length >= 16) return results;
+      }
+    }
+  }
+  return results;
+}
+
+const PEOPLE_GRAPHQL_QUERY = `
+query SearchPeople($search: String!) {
+  staff: Page(perPage: 10) {
+    staff(search: $search, sort: [SEARCH_MATCH]) {
+      id
+      name { full native }
+      primaryOccupations
+      image { large medium }
+    }
+  }
+  characters: Page(perPage: 8) {
+    characters(search: $search, sort: [SEARCH_MATCH]) {
+      id
+      name { full native }
+      image { large medium }
+      media(perPage: 1) {
+        nodes {
+          id
+          title { english romaji }
+        }
+      }
+    }
+  }
+}
+`;
 
 export function SearchPage() {
   const navigate = useNavigate();
@@ -67,50 +201,49 @@ export function SearchPage() {
   const {
     trendingAnime,
     catalogMap,
+    watchHistory,
     registerEntries,
-    userProfile,
-    isAuthenticated,
-    setProfileOpen,
-    isInLibrary,
-    toggleLibrary,
-    showToast,
+    openPlayer,
+    openSettings,
   } = useAppState();
 
   const [query, setQuery] = useState(() => searchParams.get('q')?.trim() || '');
-  const [isFocused, setIsFocused] = useState(false);
-  const [showKeyboard, setShowKeyboard] = useState(false);
-  const [isListeningVoice, setIsListeningVoice] = useState(false);
+  const [activeTab, setActiveTab] = useState<SearchTab>('All');
   const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>(() =>
-    isAuthenticated ? readRecentSearches() : []
+    readRecentSearches()
   );
   const [liveResults, setLiveResults] = useState<{
     query: string;
     entries: AnimeEntry[];
   } | null>(null);
+  const [peopleResults, setPeopleResults] = useState<{
+    query: string;
+    items: PersonResult[];
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
+  const [isPeopleLoading, setIsPeopleLoading] = useState(false);
+
   const inputRef = useRef<HTMLInputElement>(null);
   const attemptedPosterIdsRef = useRef<Set<string>>(new Set());
 
-  // Clear or hydrate recent searches when authentication changes
+  // Persist local search history (max 10 items, newest first, deduped)
   useEffect(() => {
-    if (!isAuthenticated) {
-      setRecentSearches([]);
-      return;
-    }
-    setRecentSearches(readRecentSearches());
-  }, [isAuthenticated]);
+    writeRecentSearches(recentSearches);
+  }, [recentSearches]);
 
-  // Sync recent searches to storage only while signed in
+  // Focus input when entering search on desktop/non-touch screens without jarring scroll
   useEffect(() => {
-    if (isAuthenticated) {
-      writeRecentSearches(recentSearches);
-    }
-  }, [isAuthenticated, recentSearches]);
+    const id = window.setTimeout(() => {
+      if (window.matchMedia('(pointer: fine)').matches) {
+        inputRef.current?.focus();
+      }
+    }, 60);
+    return () => window.clearTimeout(id);
+  }, []);
 
-  // Hydrate missing posters for stored recent items when signed in
+  // Hydrate missing posters for stored recent items
   useEffect(() => {
-    if (!isAuthenticated || recentSearches.length === 0) return;
+    if (recentSearches.length === 0) return;
     const missingNumericIds = recentSearches
       .filter(
         (item) =>
@@ -141,36 +274,9 @@ export function SearchPage() {
       });
 
     return () => controller.abort();
-  }, [isAuthenticated, recentSearches]);
+  }, [recentSearches]);
 
-  // Close row action menus on outside click or Escape; also dismiss search focus on Escape
-  useEffect(() => {
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('[data-search-row-menu]')) return;
-      setOpenMenuKey(null);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (openMenuKey) {
-          setOpenMenuKey(null);
-          return;
-        }
-        setIsFocused(false);
-        setShowKeyboard(false);
-        inputRef.current?.blur();
-      }
-    };
-    window.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [openMenuKey]);
-
-
-  // Keep /search?q= in sync for shareable searches (no searchParams dep → avoids loops)
+  // Keep /search?q= in sync
   useEffect(() => {
     const trimmed = query.trim();
     const current = new URLSearchParams(window.location.search).get('q')?.trim() || '';
@@ -182,17 +288,40 @@ export function SearchPage() {
     setSearchParams({ q: trimmed }, { replace: true });
   }, [query, setSearchParams]);
 
-  // Prefer the Anikura search index, retaining the multi-source catalog as fallback.
+  // Close search on Escape
+  const handleCancel = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/');
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (query.trim()) {
+          setQuery('');
+          inputRef.current?.focus();
+        } else {
+          handleCancel();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
+
+  // Debounced anime search
   useEffect(() => {
     const trimmed = query.trim();
-    if (!trimmed) {
-      setLiveResults(null);
+    if (!trimmed || activeTab === 'People') {
+      if (!trimmed) setLiveResults(null);
       setIsLoading(false);
       return;
     }
 
-    // Keep local title matches available for short queries; remote search
-    // providers need at least two characters to return useful results.
     if (trimmed.length < 2) {
       setLiveResults({ query: trimmed, entries: [] });
       setIsLoading(false);
@@ -210,7 +339,7 @@ export function SearchPage() {
             signal: controller.signal,
           });
         } catch {
-          // Anikura is primary; the established search providers remain the fallback.
+          // Primary catalog unavailable; fall back to multi-source search
         }
         if (controller.signal.aborted) return;
         if (entries.length === 0) {
@@ -225,7 +354,6 @@ export function SearchPage() {
         setLiveResults({ query: trimmed, entries });
       } catch (err) {
         if (!controller.signal.aborted) {
-          // Keep prior results if any; otherwise empty list (not null) so UI shows "No Results".
           setLiveResults((prev) =>
             prev?.query === trimmed ? prev : { query: trimmed, entries: [] }
           );
@@ -234,191 +362,302 @@ export function SearchPage() {
       } finally {
         if (!controller.signal.aborted) setIsLoading(false);
       }
-    }, 300);
+    }, 260);
 
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, registerEntries]);
+  }, [query, activeTab, registerEntries]);
 
-  const activeResults = useMemo(() => {
+  // Debounced People search via existing AniList proxy with local fallback
+  useEffect(() => {
     const trimmed = query.trim();
-    if (!trimmed) return [];
+    if (activeTab !== 'People' || !trimmed) {
+      if (!trimmed) setPeopleResults(null);
+      setIsPeopleLoading(false);
+      return;
+    }
+
+    if (trimmed.length < 2) {
+      setPeopleResults({ query: trimmed, items: [] });
+      setIsPeopleLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setIsPeopleLoading(true);
+    const timer = window.setTimeout(async () => {
+      const localPool = [...Object.values(catalogMap), ...trendingAnime];
+      const localFallback = searchLocalPeople(localPool, trimmed);
+      try {
+        const res = await fetch('/api/anilist/graphql', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: PEOPLE_GRAPHQL_QUERY,
+            variables: { search: trimmed },
+          }),
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = (await res.json()) as AniListPeopleResponse;
+        if (controller.signal.aborted) return;
+
+        const mapped: PersonResult[] = [];
+        const seen = new Set<string>();
+
+        for (const staff of json.data?.staff?.staff ?? []) {
+          if (!staff?.id || !staff.name?.full) continue;
+          const key = `staff-${staff.id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const occ = staff.primaryOccupations?.filter(Boolean).slice(0, 2).join(', ');
+          mapped.push({
+            key,
+            name: staff.name.full,
+            subtitle: occ || 'Staff / Voice Actor',
+            imageUrl: staff.image?.large || staff.image?.medium,
+            targetPath: `/person/${staff.id}`,
+          });
+        }
+
+        for (const ch of json.data?.characters?.characters ?? []) {
+          if (!ch?.id || !ch.name?.full) continue;
+          const key = `char-${ch.id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const firstMedia = ch.media?.nodes?.[0];
+          const mediaTitle = firstMedia?.title?.english || firstMedia?.title?.romaji;
+          mapped.push({
+            key,
+            name: ch.name.full,
+            subtitle: mediaTitle ? `Character · ${mediaTitle}` : 'Character',
+            imageUrl: ch.image?.large || ch.image?.medium,
+            targetPath: firstMedia?.id ? `/anime/${firstMedia.id}` : undefined,
+          });
+        }
+
+        setPeopleResults({
+          query: trimmed,
+          items: mapped.length > 0 ? mapped : localFallback,
+        });
+      } catch {
+        if (!controller.signal.aborted) {
+          setPeopleResults({ query: trimmed, items: localFallback });
+        }
+      } finally {
+        if (!controller.signal.aborted) setIsPeopleLoading(false);
+      }
+    }, 280);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, activeTab, catalogMap, trendingAnime]);
+
+  // Deduplicated Continue Watching items from watchHistory
+  const continueItems = useMemo(() => {
+    const seen = new Set<string>();
+    const unique: WatchHistoryRecord[] = [];
+    for (const rec of [...watchHistory].sort(
+      (a, b) => (b.watchedAt || 0) - (a.watchedAt || 0)
+    )) {
+      if (!rec.animeId || seen.has(rec.animeId)) continue;
+      seen.add(rec.animeId);
+      unique.push(rec);
+      if (unique.length >= 6) break;
+    }
+
+    return unique.map((rec) => {
+      const entry =
+        catalogMap[rec.animeId] ||
+        trendingAnime.find((a) => a.id === rec.animeId);
+      const epNumber = rec.episodeNumber ?? rec.episode ?? 1;
+      return {
+        key: `cw-${rec.animeId}-${rec.season}-${epNumber}`,
+        animeId: rec.animeId,
+        season: rec.season || 1,
+        episodeNumber: epNumber,
+        resumeTime: rec.currentTime,
+        title: entry ? getAnimeTitle(entry) : rec.title || `Anime #${rec.animeId}`,
+        posterUrl: entry?.posterUrl || rec.posterUrl,
+        entry,
+      };
+    });
+  }, [watchHistory, catalogMap, trendingAnime, getAnimeTitle]);
+
+  const filteredContinueItems = useMemo(() => {
+    if (activeTab === 'Movies' || activeTab === 'Extras' || activeTab === 'People') {
+      return [];
+    }
+    return continueItems.filter((item) =>
+      item.entry ? matchesSearchTab(activeTab, item.entry) : true
+    );
+  }, [continueItems, activeTab]);
+
+  const continueIdSet = useMemo(
+    () => new Set(filteredContinueItems.map((c) => c.animeId)),
+    [filteredContinueItems]
+  );
+
+  const filteredHistoryItems = useMemo(() => {
+    if (activeTab === 'People') return [];
+    return recentSearches.filter((item) => {
+      if (continueIdSet.has(item.id)) return false;
+      const catalogMatch = catalogMap[item.id];
+      return matchesSearchTab(activeTab, {
+        mediaFormat: item.mediaFormat,
+        rawFormat: item.rawFormat || catalogMatch?.rawFormat,
+        isSpecials: catalogMatch?.isSpecials,
+      });
+    });
+  }, [recentSearches, activeTab, continueIdSet, catalogMap]);
+
+  const historyIdSet = useMemo(
+    () => new Set(filteredHistoryItems.map((h) => h.id)),
+    [filteredHistoryItems]
+  );
+
+  const filteredTrendingItems = useMemo(() => {
+    if (activeTab === 'People') return [];
+    const seen = new Set<string>();
+    const list: AnimeEntry[] = [];
+    for (const item of trendingAnime) {
+      if (!item?.id || seen.has(item.id)) continue;
+      if (continueIdSet.has(item.id) || historyIdSet.has(item.id)) continue;
+      if (!matchesSearchTab(activeTab, item)) continue;
+      seen.add(item.id);
+      list.push(item);
+      if (list.length >= 16) break;
+    }
+    return list;
+  }, [trendingAnime, activeTab, continueIdSet, historyIdSet]);
+
+  const activeAnimeResults = useMemo(() => {
+    const trimmed = query.trim();
+    if (!trimmed || activeTab === 'People') return [];
     const localMatches = mergeAnimeSearchResults(
       searchLocalAnime(Object.values(catalogMap), trimmed),
       searchLocalAnime(trendingAnime, trimmed)
     );
-    const results =
+    const merged =
       liveResults?.query === trimmed
         ? mergeAnimeSearchResults(liveResults.entries, localMatches)
         : localMatches;
-    return groupSequelsForSearch(results).slice(0, 24);
-  }, [query, liveResults, trendingAnime, catalogMap]);
+    return groupSequelsForSearch(merged)
+      .filter((item) => matchesSearchTab(activeTab, item))
+      .slice(0, 28);
+  }, [query, activeTab, liveResults, trendingAnime, catalogMap]);
 
-  const handleDismissFocus = () => {
-    setQuery('');
-    setIsFocused(false);
-    setShowKeyboard(false);
-    inputRef.current?.blur();
-  };
+  const activePeopleResults = useMemo(() => {
+    const trimmed = query.trim();
+    if (!trimmed || activeTab !== 'People') return [];
+    if (peopleResults?.query === trimmed) return peopleResults.items;
+    return searchLocalPeople([...Object.values(catalogMap), ...trendingAnime], trimmed);
+  }, [query, activeTab, peopleResults, catalogMap, trendingAnime]);
+
+  const quickActions = useMemo(
+    () => [
+      {
+        id: 'discover',
+        label: 'Discover',
+        keywords: ['discover', 'explore', 'browse', 'new'],
+        icon: Compass,
+        onClick: () => navigate('/discover'),
+      },
+      {
+        id: 'random',
+        label: 'Random',
+        keywords: ['random', 'surprise', 'shuffle', 'dice'],
+        icon: Dices,
+        onClick: () => navigate('/random'),
+      },
+      {
+        id: 'appearance',
+        label: 'Appearance',
+        keywords: ['appearance', 'theme', 'dark', 'light', 'color', 'settings'],
+        icon: Sun,
+        onClick: () => openSettings('appearance'),
+      },
+      {
+        id: 'schedule',
+        label: 'Schedule',
+        keywords: ['schedule', 'airing', 'calendar', 'today', 'episode'],
+        icon: CalendarDays,
+        onClick: () => navigate('/schedule'),
+      },
+    ],
+    [navigate, openSettings]
+  );
+
+  const visibleDefaultActions = quickActions.slice(0, 3);
+  const matchingQueryActions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q || activeTab !== 'All') return [];
+    return quickActions.filter(
+      (action) =>
+        action.label.toLowerCase().includes(q) ||
+        action.keywords.some((kw) => kw.includes(q) || q.includes(kw))
+    );
+  }, [query, activeTab, quickActions]);
 
   const handleOpenAnime = (entry: {
     id: string;
     title: string;
     mediaFormat?: 'TV' | 'MOVIE';
     rawFormat?: string;
+    totalEpisodes?: number;
     releaseYear?: string;
     genre?: string;
     posterUrl?: string;
     animeEntry?: AnimeEntry;
   }) => {
-    if (isAuthenticated) {
-      setRecentSearches((prev) =>
-        upsertRecentSearch(prev, {
+    setRecentSearches((prev) =>
+      upsertRecentSearch(
+        prev,
+        {
           id: entry.id,
           title: entry.title,
           mediaFormat:
             entry.mediaFormat ||
             (entry.rawFormat?.toUpperCase() === 'MOVIE' ? 'MOVIE' : 'TV'),
           rawFormat: entry.rawFormat,
-          releaseYear: entry.releaseYear || '2025',
+          totalEpisodes: entry.totalEpisodes ?? getEntryTotalEpisodes(entry.animeEntry),
+          releaseYear: entry.releaseYear || '',
           genre: entry.genre || 'Anime',
           posterUrl: entry.posterUrl,
-        })
-      );
-    }
-    setShowKeyboard(false);
-    setIsFocused(false);
+        },
+        10
+      )
+    );
     navigate(`/anime/${entry.id}`, {
       state: entry.animeEntry ? { anime: entry.animeEntry } : undefined,
     });
   };
 
-  const handleMicClick = () => {
-    const speechWindow = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecognitionInstanceLike;
-      webkitSpeechRecognition?: new () => SpeechRecognitionInstanceLike;
-    };
-    const SpeechRec =
-      speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      inputRef.current?.focus();
-      setIsFocused(true);
-      showToast('Type to search anime titles');
-      return;
-    }
-
-    try {
-      const recognition = new SpeechRec();
-      recognition.lang = 'en-US';
-      recognition.interimResults = false;
-      setIsListeningVoice(true);
-      setIsFocused(true);
-      recognition.onresult = (e) => {
-        const spoken = e.results?.[0]?.[0]?.transcript?.trim();
-        if (spoken) setQuery(spoken);
-      };
-      recognition.onerror = () => setIsListeningVoice(false);
-      recognition.onend = () => setIsListeningVoice(false);
-      recognition.start();
-    } catch {
-      setIsListeningVoice(false);
-      inputRef.current?.focus();
-    }
-  };
-
-  const handleKeyPress = (char: string) => {
-    setQuery((prev) => prev + char);
-  };
-
-  const handleBackspace = () => {
-    setQuery((prev) => prev.slice(0, -1));
-  };
-
   const hasQuery = query.trim().length > 0;
 
   return (
-    <div
-      className={`min-h-screen bg-black text-white ${
-        showKeyboard
-          ? 'pb-80 md:pb-[max(env(safe-area-inset-bottom),4rem)]'
-          : 'pb-[max(env(safe-area-inset-bottom),5rem)]'
-      }`}
-    >
-      {/* Focus Dimming Overlay: dims background behind search bar & results when keyboard/focus is active */}
-      <AnimatePresence>
-        {isFocused && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            aria-hidden="true"
-            onClick={() => {
-              setIsFocused(false);
-              setShowKeyboard(false);
-              inputRef.current?.blur();
-            }}
-            className="fixed inset-0 z-20 bg-black/80 backdrop-blur-md"
-          />
-        )}
-      </AnimatePresence>
-
-      {/* Top Bar Area with iPhone Safe-Area Insets */}
-      <div className="relative z-10 mx-auto max-w-3xl pt-[max(env(safe-area-inset-top),1rem)] pr-[max(env(safe-area-inset-right),1.25rem)] pl-[max(env(safe-area-inset-left),4.5rem)] sm:px-8 sm:pl-20">
-        <div
-          className={`flex items-center justify-between transition-opacity duration-200 ${
-            isFocused ? 'opacity-25' : 'opacity-100'
-          }`}
-        >
-          <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
-            Search
-          </h1>
-          <button
-            type="button"
-            onClick={() => setProfileOpen(true)}
-            aria-label={isAuthenticated ? `Open ${userProfile.name} profile` : 'Sign in or open account menu'}
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-tr from-[#0A84FF] to-[#5E5CE6] text-xs font-bold tracking-wider text-white ring-1 ring-white/20 transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-          >
-            {isAuthenticated ? (
-              userProfile.name.slice(0, 2).toUpperCase()
-            ) : (
-              <User className="h-5 w-5" aria-hidden="true" />
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Elevated Sticky Pill Search Bar */}
-      <header className="sticky top-0 z-30 mx-auto max-w-3xl px-4 pt-3.5 pb-3 sm:px-8">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div
-            className={`flex h-12 min-w-0 flex-1 items-center gap-2.5 rounded-full border px-3.5 backdrop-blur-2xl transition-all duration-200 sm:gap-3 sm:px-4 ${
-              isFocused
-                ? 'border-white/20 bg-white/14 shadow-[0_8px_32px_rgba(0,0,0,0.85)]'
-                : 'border-white/10 bg-white/10'
-            }`}
-          >
-            <SearchIcon
-              className="h-5 w-5 shrink-0 text-white/75"
-              aria-hidden="true"
-            />
+    <div className="min-h-screen bg-[#111111] text-white">
+      {/* Sticky Minimal Header */}
+      <div className="sticky top-0 z-30 bg-[#111111]/95 backdrop-blur-xl">
+        <header className="mx-auto flex max-w-2xl items-center gap-3 px-4 pt-[max(env(safe-area-inset-top),0.875rem)] pb-2.5">
+          <div className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2">
             <input
               ref={inputRef}
               type="text"
-              size={1}
               value={query}
-              onFocus={() => {
-                setIsFocused(true);
-              }}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Shows, Movies, and More"
-              aria-label="Shows, Movies, and More"
-              className="w-full min-w-0 flex-1 text-ellipsis bg-transparent text-[16px] font-normal text-white placeholder-white/45 caret-[#0A84FF] focus:outline-none"
+              placeholder="Search or type an action"
+              aria-label="Search or type an action"
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              className="w-full min-w-0 bg-transparent text-lg font-normal tracking-tight text-white placeholder-gray-400 caret-white focus:outline-none"
             />
-
             {hasQuery && (
               <button
                 type="button"
@@ -426,356 +665,510 @@ export function SearchPage() {
                   setQuery('');
                   inputRef.current?.focus();
                 }}
-                aria-label="Clear query"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/20 text-white transition-colors hover:bg-white/30"
+                aria-label="Clear search"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-gray-300 transition-colors hover:bg-white/20 hover:text-white"
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={handleMicClick}
-              aria-label="Voice search"
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors ${
-                isListeningVoice
-                  ? 'bg-[#0A84FF]/25 text-[#0A84FF]'
-                  : 'text-white/75 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              <Mic className="h-5 w-5" aria-hidden="true" />
-            </button>
           </div>
 
-          <AnimatePresence>
-            {(isFocused || hasQuery) && (
-              <motion.button
-                type="button"
-                initial={{ opacity: 0, scale: 0.85 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.85 }}
-                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                onClick={handleDismissFocus}
-                aria-label="Dismiss search"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/12 text-white backdrop-blur-xl transition-colors hover:bg-white/22 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-              >
-                <X className="h-5 w-5 stroke-[2.2]" aria-hidden="true" />
-              </motion.button>
-            )}
-          </AnimatePresence>
-        </div>
-      </header>
+          <button
+            type="button"
+            onClick={handleCancel}
+            className="min-h-[44px] shrink-0 px-1.5 text-base font-medium text-white/80 transition-colors hover:text-white active:opacity-70"
+          >
+            Cancel
+          </button>
+        </header>
 
-      {/* Main Content: Seamless Horizontal Row List (Empty 'Recently Searched' & Active Search Results) */}
-      <main className="relative z-30 mx-auto max-w-3xl px-5 pt-2 sm:px-8">
-        <AnimatePresence mode="wait">
+        {/* Category Tabs */}
+        <nav
+          aria-label="Search categories"
+          className="scrollbar-hide mx-auto flex max-w-2xl items-center gap-1.5 overflow-x-auto border-b border-white/10 px-4 pb-2.5"
+        >
+          {SEARCH_TABS.map((tab) => {
+            const isActive = activeTab === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setActiveTab(tab)}
+                className={`relative min-h-[36px] shrink-0 rounded-lg px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap transition-colors ${
+                  isActive
+                    ? 'text-white'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="search-category-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    className="absolute inset-0 rounded-lg bg-white/10"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{tab}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Content */}
+      <main className="mx-auto max-w-2xl px-4 pt-4 pb-[max(env(safe-area-inset-bottom),3rem)]">
+        <AnimatePresence mode="wait" initial={false}>
           {!hasQuery ? (
-            !isAuthenticated ? (
+            activeTab === 'People' ? (
               <motion.section
-                key="guest-search-empty"
+                key="empty-people"
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                aria-label="Search Anime"
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                className="flex min-h-[45vh] items-center justify-center px-6 text-center"
               >
-                <div className="border-t border-white/10 py-14 text-center">
-                  <p className="text-base font-semibold text-white/80">
-                    Search anime series or movies
-                  </p>
-                  <p className="mt-1 text-sm text-[#8E8E93]">
-                    Log in to save your recent searches across sessions.
-                  </p>
-                </div>
+                <p className="text-sm text-gray-400">
+                  Type a name to find people.
+                </p>
               </motion.section>
             ) : (
-            <motion.section
-              key="recent-searched-list"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              aria-label="Recently Searched"
-            >
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="text-[20px] font-bold tracking-tight text-white sm:text-2xl">
-                  Recently Searched
-                </h2>
-                {recentSearches.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setRecentSearches([])}
-                    className="min-h-[44px] px-2 text-[15px] font-semibold text-[#0A84FF] transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-
-              {recentSearches.length === 0 ? (
-                <div className="border-t border-white/10 py-14 text-center">
-                  <p className="text-base font-semibold text-white/80">
-                    No Recent Searches
-                  </p>
-                  <p className="mt-1 text-sm text-[#8E8E93]">
-                    Search anime series or movies above to view matches here.
-                  </p>
-                </div>
-              ) : (
-                <ul className="divide-y divide-white/10">
-                  {recentSearches.map((item) => {
-                    const catalogMatch =
-                      catalogMap[item.id] ||
-                      trendingAnime.find(
-                        (a) =>
-                          a.id === item.id ||
-                          a.title.toLowerCase() === item.title.toLowerCase()
+              <motion.section
+                key={`empty-${activeTab}`}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                className="space-y-6"
+              >
+                {/* Quick Actions (All tab only) */}
+                {activeTab === 'All' && (
+                  <div className="flex flex-wrap gap-2">
+                    {visibleDefaultActions.map((action) => {
+                      const Icon = action.icon;
+                      return (
+                        <button
+                          key={action.id}
+                          type="button"
+                          onClick={action.onClick}
+                          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition active:scale-95 hover:bg-white/15"
+                        >
+                          <Icon className="h-4 w-4 text-gray-200" aria-hidden="true" />
+                          <span>{action.label}</span>
+                        </button>
                       );
-                    const posterUrl = item.posterUrl || catalogMatch?.posterUrl;
-                    const menuKey = `recent-${item.id}`;
-                    const menuOpen = openMenuKey === menuKey;
-                    const inLib = isInLibrary(item.id);
-                    const metaLine = formatSearchResultMeta(item);
+                    })}
+                  </div>
+                )}
 
-                    return (
-                      <li key={menuKey} className="relative">
-                        <div className="flex items-center gap-4 py-3 sm:py-3.5">
-                          <Link
-                            to={`/anime/${item.id}`}
-                            state={catalogMatch ? { anime: catalogMatch } : undefined}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              handleOpenAnime({
-                                ...item,
-                                posterUrl,
-                                animeEntry: catalogMatch,
-                              });
-                            }}
-                            className="group flex min-w-0 flex-1 items-center gap-4 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                {/* Continue watching */}
+                {filteredContinueItems.length > 0 && (
+                  <div>
+                    <h2 className="mb-2 text-sm font-medium text-gray-400">
+                      Continue watching
+                    </h2>
+                    <ul className="space-y-1">
+                      {filteredContinueItems.map((item, idx) => (
+                        <li key={item.key}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openPlayer(
+                                item.animeId,
+                                item.season,
+                                item.episodeNumber,
+                                item.resumeTime
+                              )
+                            }
+                            className={`flex min-h-[68px] w-full items-center gap-3.5 rounded-2xl px-3 py-2.5 text-left transition-colors ${
+                              idx === 0
+                                ? 'bg-white/[0.07] hover:bg-white/10'
+                                : 'hover:bg-white/[0.05]'
+                            }`}
                           >
-                            <div className="relative aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-[10px] bg-[#1C1C1E] ring-1 ring-white/10 sm:w-16">
+                            <div className="h-16 w-12 shrink-0 overflow-hidden rounded-md bg-[#0A0A0A]">
                               <ArtworkDisplay
-                                imageUrl={posterUrl}
-                                alt={getAnimeTitle(catalogMatch || item)}
-                                title={posterUrl ? undefined : item.title}
-                                anime={catalogMatch || item}
-                                artTheme={catalogMatch?.artTheme}
+                                imageUrl={item.posterUrl}
+                                alt={item.title}
+                                title={item.posterUrl ? undefined : item.title}
+                                anime={item.entry}
+                                artTheme={item.entry?.artTheme}
                                 variant="poster"
                                 className="h-full w-full object-cover"
                               />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="line-clamp-2 text-[16px] font-bold leading-snug tracking-tight text-white transition-colors group-hover:text-[#0A84FF] sm:text-[17px]">
-                                <AnimeTitleText anime={catalogMatch || item} />
+                              <p className="truncate text-[15px] font-semibold text-white">
+                                {item.entry ? (
+                                  <AnimeTitleText anime={item.entry} />
+                                ) : (
+                                  item.title
+                                )}
                               </p>
-                              <p className="mt-0.5 truncate text-[13px] font-medium text-[#8E8E93] sm:text-sm">
-                                {metaLine}
+                              <p className="mt-0.5 truncate text-sm text-gray-400">
+                                Episode {item.episodeNumber}
                               </p>
                             </div>
-                          </Link>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
-                          <div data-search-row-menu className="relative shrink-0">
-                            <button
-                              type="button"
+                {/* Search history */}
+                {filteredHistoryItems.length > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between">
+                      <h2 className="text-sm font-medium text-gray-400">
+                        Search history
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setRecentSearches([])}
+                        className="min-h-[32px] px-1 text-xs font-medium text-gray-400 transition-colors hover:text-white"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    <ul className="space-y-0.5">
+                      {filteredHistoryItems.map((item) => {
+                        const catalogMatch =
+                          catalogMap[item.id] ||
+                          trendingAnime.find(
+                            (a) =>
+                              a.id === item.id ||
+                              a.title.toLowerCase() === item.title.toLowerCase()
+                          );
+                        const posterUrl = item.posterUrl || catalogMatch?.posterUrl;
+                        const metaLine = formatFuyutsukiSearchMeta({
+                          mediaFormat: item.mediaFormat,
+                          rawFormat: item.rawFormat || catalogMatch?.rawFormat,
+                          isSpecials: catalogMatch?.isSpecials,
+                          releaseYear: item.releaseYear || catalogMatch?.releaseYear,
+                          totalEpisodes:
+                            item.totalEpisodes ?? getEntryTotalEpisodes(catalogMatch),
+                        });
+
+                        return (
+                          <li key={`hist-${item.id}`} className="flex items-center gap-1">
+                            <Link
+                              to={`/anime/${item.id}`}
+                              state={catalogMatch ? { anime: catalogMatch } : undefined}
                               onClick={(e) => {
                                 e.preventDefault();
-                                e.stopPropagation();
-                                setOpenMenuKey(menuOpen ? null : menuKey);
+                                handleOpenAnime({
+                                  ...item,
+                                  posterUrl,
+                                  totalEpisodes:
+                                    item.totalEpisodes ?? getEntryTotalEpisodes(catalogMatch),
+                                  animeEntry: catalogMatch,
+                                });
                               }}
-                              aria-label={`${getAnimeTitle(catalogMatch || item)} options`}
-                              aria-expanded={menuOpen}
-                              className="flex h-11 w-11 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                              className="flex min-h-[68px] min-w-0 flex-1 items-center gap-3.5 rounded-2xl px-2 py-2 transition-colors hover:bg-white/[0.05]"
                             >
-                              <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
-                            </button>
-
-                            {menuOpen && (
-                              <div className="liquid-glass-surface absolute right-0 top-11 z-40 w-52 overflow-hidden rounded-xl py-1 shadow-2xl">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuKey(null);
-                                    handleOpenAnime({
-                                      ...item,
-                                      posterUrl,
-                                      animeEntry: catalogMatch,
-                                    });
-                                  }}
-                                  className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/10"
-                                >
-                                  Go to Details
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    toggleLibrary(item.id, getAnimeTitle(catalogMatch || item));
-                                    setOpenMenuKey(null);
-                                  }}
-                                  className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/10"
-                                >
-                                  {inLib ? 'Remove from Library' : 'Add to Library'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setRecentSearches((prev) =>
-                                      removeRecentSearchById(prev, item.id)
-                                    );
-                                    setOpenMenuKey(null);
-                                  }}
-                                  className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-red-400 hover:bg-white/10"
-                                >
-                                  Remove from Recent
-                                </button>
+                              <div className="h-16 w-12 shrink-0 overflow-hidden rounded-md bg-[#0A0A0A]">
+                                <ArtworkDisplay
+                                  imageUrl={posterUrl}
+                                  alt={getAnimeTitle(catalogMatch || item)}
+                                  title={posterUrl ? undefined : item.title}
+                                  anime={catalogMatch || item}
+                                  artTheme={catalogMatch?.artTheme}
+                                  variant="poster"
+                                  className="h-full w-full object-cover"
+                                />
                               </div>
-                            )}
-                          </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[15px] font-semibold text-white">
+                                  <AnimeTitleText anime={catalogMatch || item} />
+                                </p>
+                                <p className="mt-0.5 truncate text-sm text-gray-400">
+                                  {metaLine}
+                                </p>
+                              </div>
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRecentSearches((prev) =>
+                                  removeRecentSearchById(prev, item.id)
+                                )
+                              }
+                              aria-label={`Remove ${item.title} from search history`}
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-white/10 hover:text-white"
+                            >
+                              <X className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Trending */}
+                {filteredTrendingItems.length > 0 && (
+                  <div>
+                    <h2 className="mb-2 text-sm font-medium text-gray-400">
+                      Trending
+                    </h2>
+                    <ul className="space-y-0.5">
+                      {filteredTrendingItems.map((item) => {
+                        const metaLine = formatFuyutsukiSearchMeta({
+                          mediaFormat: item.mediaFormat,
+                          rawFormat: item.rawFormat,
+                          isSpecials: item.isSpecials,
+                          releaseYear: item.releaseYear,
+                          totalEpisodes: getEntryTotalEpisodes(item),
+                        });
+
+                        return (
+                          <li key={`trend-${item.id}`}>
+                            <Link
+                              to={`/anime/${item.id}`}
+                              state={{ anime: item }}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                handleOpenAnime({
+                                  id: item.id,
+                                  title: item.title,
+                                  mediaFormat: item.mediaFormat,
+                                  rawFormat: item.rawFormat,
+                                  totalEpisodes: getEntryTotalEpisodes(item),
+                                  releaseYear: item.releaseYear,
+                                  genre: item.genre,
+                                  posterUrl: item.posterUrl,
+                                  animeEntry: item,
+                                });
+                              }}
+                              className="flex min-h-[68px] w-full items-center gap-3.5 rounded-2xl px-2 py-2 transition-colors hover:bg-white/[0.05]"
+                            >
+                              <div className="h-16 w-12 shrink-0 overflow-hidden rounded-md bg-[#0A0A0A]">
+                                <ArtworkDisplay
+                                  imageUrl={item.posterUrl}
+                                  alt={getAnimeTitle(item)}
+                                  title={item.posterUrl ? undefined : item.title}
+                                  anime={item}
+                                  artTheme={item.artTheme}
+                                  variant="poster"
+                                  className="h-full w-full object-cover"
+                                />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[15px] font-semibold text-white">
+                                  <AnimeTitleText anime={item} />
+                                </p>
+                                <p className="mt-0.5 truncate text-sm text-gray-400">
+                                  {metaLine}
+                                </p>
+                              </div>
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+
+                {filteredContinueItems.length === 0 &&
+                  filteredHistoryItems.length === 0 &&
+                  filteredTrendingItems.length === 0 && (
+                    <div className="flex min-h-[38vh] items-center justify-center px-6 text-center">
+                      <p className="text-sm text-gray-400">
+                        {activeTab === 'Extras'
+                          ? 'No extras available yet. Try searching above.'
+                          : 'No results yet. Try searching above.'}
+                      </p>
+                    </div>
+                  )}
+              </motion.section>
+            )
+          ) : activeTab === 'People' ? (
+            <motion.section
+              key={`results-people-${activeTab}`}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              aria-label="People search results"
+            >
+              {isPeopleLoading && activePeopleResults.length === 0 ? (
+                <div className="space-y-2" aria-label="Loading people results">
+                  {Array.from({ length: 5 }, (_, idx) => (
+                    <div key={idx} className="flex items-center gap-3.5 px-2 py-2.5">
+                      <div className="h-12 w-12 shrink-0 animate-pulse rounded-full bg-white/10" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-4 w-40 animate-pulse rounded bg-white/15" />
+                        <div className="h-3 w-28 animate-pulse rounded bg-white/10" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : activePeopleResults.length === 0 ? (
+                <div className="flex min-h-[40vh] items-center justify-center px-6 text-center">
+                  <p className="text-sm text-gray-400">No results found</p>
+                </div>
+              ) : (
+                <ul className="space-y-1">
+                  {activePeopleResults.map((person, idx) => {
+                    const rowContent = (
+                      <>
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#0A0A0A]">
+                          {person.imageUrl ? (
+                            <img
+                              src={person.imageUrl}
+                              alt={person.name}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <User className="h-5 w-5 text-gray-400" aria-hidden="true" />
+                          )}
                         </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[15px] font-semibold text-white">
+                            {person.name}
+                          </p>
+                          <p className="mt-0.5 truncate text-sm text-gray-400">
+                            {person.subtitle}
+                          </p>
+                        </div>
+                      </>
+                    );
+                    const rowClass = `flex min-h-[64px] w-full items-center gap-3.5 rounded-2xl px-3 py-2.5 text-left transition-colors ${
+                      idx === 0
+                        ? 'bg-white/10 hover:bg-white/15'
+                        : 'hover:bg-white/[0.05]'
+                    }`;
+
+                    return (
+                      <li key={person.key}>
+                        {person.targetPath ? (
+                          <Link
+                            to={person.targetPath}
+                            state={person.animeState ? { anime: person.animeState } : undefined}
+                            className={rowClass}
+                          >
+                            {rowContent}
+                          </Link>
+                        ) : (
+                          <div className={rowClass}>{rowContent}</div>
+                        )}
                       </li>
                     );
                   })}
                 </ul>
               )}
             </motion.section>
-            )
           ) : (
             <motion.section
-              key="active-search-results"
+              key={`results-${activeTab}`}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              aria-label="Search Results"
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              aria-label="Search results"
+              className="space-y-5"
             >
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="text-[20px] font-bold tracking-tight text-white sm:text-2xl">
-                  {isLoading && activeResults.length === 0
-                    ? 'Searching…'
-                    : 'Top Results'}
-                </h2>
-              </div>
+              {matchingQueryActions.length > 0 && (
+                <div>
+                  <h2 className="mb-2 text-sm font-medium text-gray-400">
+                    Actions
+                  </h2>
+                  <div className="flex flex-wrap gap-2">
+                    {matchingQueryActions.map((action) => {
+                      const Icon = action.icon;
+                      return (
+                        <button
+                          key={action.id}
+                          type="button"
+                          onClick={action.onClick}
+                          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition active:scale-95 hover:bg-white/15"
+                        >
+                          <Icon className="h-4 w-4 text-gray-200" aria-hidden="true" />
+                          <span>{action.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
-              {isLoading && activeResults.length === 0 ? (
-                <div className="divide-y divide-white/10" aria-label="Loading search results">
-                  {Array.from({ length: 5 }, (_, idx) => (
-                    <div key={idx} className="flex items-center gap-4 py-3.5">
-                      <div className="aspect-[2/3] w-14 shrink-0 animate-pulse rounded-[10px] bg-[#1C1C1E] sm:w-16" />
+              {isLoading && activeAnimeResults.length === 0 ? (
+                <div className="space-y-2" aria-label="Loading search results">
+                  {Array.from({ length: 6 }, (_, idx) => (
+                    <div key={idx} className="flex items-center gap-3.5 px-2 py-2">
+                      <div className="h-16 w-12 shrink-0 animate-pulse rounded-md bg-white/10" />
                       <div className="flex-1 space-y-2">
-                        <div className="h-4 w-52 animate-pulse rounded bg-white/15" />
+                        <div className="h-4 w-48 animate-pulse rounded bg-white/15" />
                         <div className="h-3.5 w-32 animate-pulse rounded bg-white/10" />
                       </div>
                     </div>
                   ))}
                 </div>
-              ) : activeResults.length === 0 ? (
-                <div className="border-t border-white/10 py-14 text-center">
-                  <p className="text-base font-semibold text-white/80">
-                    No Results Found
-                  </p>
-                  <p className="mt-1 text-sm text-[#8E8E93]">
-                    Try a different anime title, studio, or genre.
-                  </p>
-                </div>
+              ) : activeAnimeResults.length === 0 ? (
+                matchingQueryActions.length === 0 && (
+                  <div className="flex min-h-[40vh] items-center justify-center px-6 text-center">
+                    <p className="text-sm text-gray-400">No results found</p>
+                  </div>
+                )
               ) : (
-                <ul className="divide-y divide-white/10">
-                  {activeResults.map((item) => {
-                    const menuKey = `result-${item.id}`;
-                    const menuOpen = openMenuKey === menuKey;
-                    const inLib = isInLibrary(item.id);
-                    const metaLine = formatSearchResultMeta(item);
+                <ul className="space-y-1">
+                  {activeAnimeResults.map((item, idx) => {
+                    const metaLine = formatFuyutsukiSearchMeta({
+                      mediaFormat: item.mediaFormat,
+                      rawFormat: item.rawFormat,
+                      isSpecials: item.isSpecials,
+                      releaseYear: item.releaseYear,
+                      totalEpisodes: getEntryTotalEpisodes(item),
+                    });
 
                     return (
-                      <li key={menuKey} className="relative">
-                        <div className="flex items-center gap-4 py-3 sm:py-3.5">
-                          <Link
-                            to={`/anime/${item.id}`}
-                            state={{ anime: item }}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              handleOpenAnime({
-                                id: item.id,
-                                title: item.title,
-                                mediaFormat: item.mediaFormat,
-                                rawFormat: item.rawFormat,
-                                releaseYear: item.releaseYear,
-                                genre: item.genre,
-                                posterUrl: item.posterUrl,
-                                animeEntry: item,
-                              });
-                            }}
-                            className="group flex min-w-0 flex-1 items-center gap-4 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-                          >
-                            <div className="relative aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-[10px] bg-[#1C1C1E] ring-1 ring-white/10 sm:w-16">
-                              <ArtworkDisplay
-                                imageUrl={item.posterUrl}
-                                alt={getAnimeTitle(item)}
-                                title={item.posterUrl ? undefined : item.title}
-                                anime={item}
-                                artTheme={item.artTheme}
-                                variant="poster"
-                                className="h-full w-full object-cover"
-                              />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="line-clamp-2 text-[16px] font-bold leading-snug tracking-tight text-white transition-colors group-hover:text-[#0A84FF] sm:text-[17px]">
-                                <AnimeTitleText anime={item} />
-                              </p>
-                              <p className="mt-0.5 truncate text-[13px] font-medium text-[#8E8E93] sm:text-sm">
-                                {metaLine}
-                              </p>
-                            </div>
-                          </Link>
-
-                          <div data-search-row-menu className="relative shrink-0">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                setOpenMenuKey(menuOpen ? null : menuKey);
-                              }}
-                              aria-label={`${getAnimeTitle(item)} options`}
-                              aria-expanded={menuOpen}
-                              className="flex h-11 w-11 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-                            >
-                              <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
-                            </button>
-
-                            {menuOpen && (
-                              <div className="liquid-glass-surface absolute right-0 top-11 z-40 w-52 overflow-hidden rounded-xl py-1 shadow-2xl">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuKey(null);
-                                    handleOpenAnime({
-                                      id: item.id,
-                                      title: item.title,
-                                      mediaFormat: item.mediaFormat,
-                                      rawFormat: item.rawFormat,
-                                      releaseYear: item.releaseYear,
-                                      genre: item.genre,
-                                      posterUrl: item.posterUrl,
-                                      animeEntry: item,
-                                    });
-                                  }}
-                                  className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/10"
-                                >
-                                  Go to Details
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    toggleLibrary(item.id, getAnimeTitle(item));
-                                    setOpenMenuKey(null);
-                                  }}
-                                  className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/10"
-                                >
-                                  {inLib ? 'Remove from Library' : 'Add to Library'}
-                                </button>
-                              </div>
-                            )}
+                      <li key={`res-${item.id}`}>
+                        <Link
+                          to={`/anime/${item.id}`}
+                          state={{ anime: item }}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            handleOpenAnime({
+                              id: item.id,
+                              title: item.title,
+                              mediaFormat: item.mediaFormat,
+                              rawFormat: item.rawFormat,
+                              totalEpisodes: getEntryTotalEpisodes(item),
+                              releaseYear: item.releaseYear,
+                              genre: item.genre,
+                              posterUrl: item.posterUrl,
+                              animeEntry: item,
+                            });
+                          }}
+                          className={`flex min-h-[68px] w-full items-center gap-3.5 rounded-2xl px-3 py-2.5 transition-colors ${
+                            idx === 0
+                              ? 'bg-white/10 hover:bg-white/15'
+                              : 'hover:bg-white/[0.05]'
+                          }`}
+                        >
+                          <div className="h-16 w-12 shrink-0 overflow-hidden rounded-md bg-[#0A0A0A]">
+                            <ArtworkDisplay
+                              imageUrl={item.posterUrl}
+                              alt={getAnimeTitle(item)}
+                              title={item.posterUrl ? undefined : item.title}
+                              anime={item}
+                              artTheme={item.artTheme}
+                              variant="poster"
+                              className="h-full w-full object-cover"
+                            />
                           </div>
-                        </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[15px] font-semibold text-white">
+                              <AnimeTitleText anime={item} />
+                            </p>
+                            <p className="mt-0.5 truncate text-sm text-gray-400">
+                              {metaLine}
+                            </p>
+                          </div>
+                        </Link>
                       </li>
                     );
                   })}
@@ -785,82 +1178,6 @@ export function SearchPage() {
           )}
         </AnimatePresence>
       </main>
-
-      {/* Mobile Touch Keyboard Overlay matching Image 3 (only shown on narrow screens) */}
-      <AnimatePresence>
-        {showKeyboard && (
-          <motion.div
-            initial={{ y: 280, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 280, opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#1C1C1E]/95 px-2 pt-2 pb-[max(env(safe-area-inset-bottom),1.25rem)] shadow-2xl backdrop-blur-2xl md:hidden"
-          >
-            <div className="flex items-center justify-between px-3 pb-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowKeyboard(false);
-                  setIsFocused(false);
-                  inputRef.current?.blur();
-                }}
-                className="min-h-[36px] px-2 text-xs font-semibold text-[#0A84FF] hover:underline"
-              >
-                Done
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowKeyboard(false)}
-                className="min-h-[36px] px-2 text-xs font-semibold text-white/75 hover:text-white"
-              >
-                Hide Keyboard
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              {KEYBOARD_ROWS.map((row, rIdx) => (
-                <div key={`row-${rIdx}`} className="flex justify-center gap-1 px-1">
-                  {row.map((char) => (
-                    <button
-                      key={`key-${char}`}
-                      type="button"
-                      onClick={() => handleKeyPress(char.toLowerCase())}
-                      className="flex h-11 flex-1 items-center justify-center rounded-lg bg-[#3A3A3C] text-base font-semibold text-white shadow-sm active:bg-white/30"
-                    >
-                      {char}
-                    </button>
-                  ))}
-                </div>
-              ))}
-
-              <div className="flex justify-center gap-1.5 px-1">
-                <button
-                  type="button"
-                  onClick={() => handleKeyPress(' ')}
-                  className="flex h-11 flex-1 items-center justify-center rounded-lg bg-[#3A3A3C] text-xs font-medium text-white/80 shadow-sm active:bg-white/30"
-                >
-                  space
-                </button>
-                <button
-                  type="button"
-                  onClick={handleBackspace}
-                  aria-label="Backspace"
-                  className="flex h-11 w-14 items-center justify-center rounded-lg bg-[#2C2C2E] text-white shadow-sm active:bg-white/25"
-                >
-                  <Delete className="h-5 w-5" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowKeyboard(false)}
-                  className="flex h-11 w-20 items-center justify-center rounded-lg bg-[#0A84FF] text-sm font-semibold text-white shadow-sm"
-                >
-                  Search
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

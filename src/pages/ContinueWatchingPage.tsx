@@ -130,11 +130,11 @@ export function ContinueWatchingPage() {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-      className="min-h-screen bg-black pb-28 text-white"
+      className="min-h-screen bg-[#0A0A0A] pb-28 text-white"
     >
-      {/* Sticky Apple TV Top Bar (IMG_5651 1-to-1) */}
-      <header className="sticky top-0 z-40 bg-black/85 backdrop-blur-2xl">
-        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between px-4 pt-[env(safe-area-inset-top)] sm:h-16 sm:px-8">
+      {/* Sticky Top Bar */}
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0A0A0A]/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 pt-[env(safe-area-inset-top)] sm:px-8">
           <motion.button
             type="button"
             whileTap={{ scale: 0.92 }}
@@ -142,96 +142,88 @@ export function ContinueWatchingPage() {
               window.history.length > 1 ? navigate(-1) : navigate('/')
             }
             aria-label="Go Back"
-            className="liquid-glass-ios26-button flex h-11 w-11 items-center justify-center rounded-full text-white transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-[#161616] text-white transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white/70"
           >
             <ChevronLeft
-              className="h-6 w-6 -translate-x-[1px] stroke-[2.4]"
+              className="h-5 w-5 -translate-x-[1px] stroke-[2.2]"
               aria-hidden="true"
             />
           </motion.button>
 
           <h1 className="text-[17px] font-bold tracking-tight text-white sm:text-xl">
-            Continue Watching
+            Continue watching
           </h1>
 
-          <div className="w-11" aria-hidden="true" />
+          <div className="w-10" aria-hidden="true" />
         </div>
       </header>
 
-      {/* Apple TV Horizontal Thumbnail List Rows */}
-      <main className="mx-auto max-w-4xl px-4 pt-2 sm:px-8">
+      {/* Vertical Landscape Card Stack */}
+      <main className="mx-auto max-w-5xl px-4 pt-5 sm:px-8">
         {!isAuthenticated ? (
-          <div className="py-20 text-center">
+          <div className="rounded-2xl border border-white/10 bg-[#161616] px-6 py-16 text-center">
             <p className="text-base font-semibold text-white">
-              Log in to save your watch progress.
+              Sign in to save your watch progress.
             </p>
-            <p className="mt-1.5 text-sm text-[#9A9AA0]">
-              Sign in to sync your watched episodes and resume right where you left off.
+            <p className="mt-1.5 text-sm text-gray-400">
+              Sync your watched episodes and resume right where you left off.
             </p>
             <button
               type="button"
               onClick={() => requestAuth('/continue-watching')}
-              className="mt-5 min-h-[44px] rounded-full bg-white px-6 py-2.5 text-xs font-bold text-black transition hover:bg-neutral-200 active:scale-[0.98]"
+              className="mt-5 min-h-[44px] rounded-full bg-white px-6 py-2.5 text-xs font-semibold text-black transition hover:bg-gray-200 active:scale-[0.98]"
             >
-              Log In
+              Sign in
             </button>
           </div>
         ) : rows.length === 0 ? (
-          <div className="py-20 text-center">
+          <div className="rounded-2xl border border-white/10 bg-[#161616] px-6 py-16 text-center">
             <p className="text-base font-semibold text-white">
-              Nothing in Continue Watching
+              Nothing in continue watching
             </p>
-            <p className="mt-1.5 text-sm text-[#9A9AA0]">
+            <p className="mt-1.5 text-sm text-gray-400">
               Start watching any anime series or film to pick up right where you left off.
             </p>
           </div>
         ) : (
-          <div className="flex flex-col">
+          <div className="flex flex-col gap-4 md:grid md:grid-cols-2 md:gap-5">
             {rows.map((row, index) => {
               const isMenuOpen = openMenuKey === row.key;
-              const isLast = index === rows.length - 1;
+              const displayTitle = row.anime ? getAnimeTitle(row.anime) : row.title;
+              const durationMin = row.anime?.episodeDurationMinutes ?? 24;
+              const epLabel = `S${row.season || 1}, E${row.episodeNumber} · ${durationMin}m`;
+              const backdropUrl =
+                row.anime?.bannerImage ||
+                row.anime?.anikuraBanner ||
+                row.anime?.heroUrl ||
+                row.imageUrl;
+              const matchedHist = watchHistory.find(
+                (rec) =>
+                  rec.animeId === row.animeId &&
+                  (rec.season || 1) === (row.season || 1) &&
+                  (rec.episodeNumber ?? rec.episode ?? 1) === row.episodeNumber
+              );
+              const progressPct = matchedHist
+                ? typeof matchedHist.currentTime === 'number' &&
+                  typeof matchedHist.duration === 'number' &&
+                  matchedHist.duration > 0
+                  ? Math.max(0, Math.min(100, (matchedHist.currentTime / matchedHist.duration) * 100))
+                  : Math.max(0, Math.min(100, matchedHist.progress || 0))
+                : 0;
+
               return (
                 <motion.div
                   key={row.key}
-                  initial={{ opacity: 0, y: 6 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{
-                    duration: 0.2,
-                    delay: Math.min(index * 0.02, 0.28),
+                    duration: 0.22,
+                    delay: Math.min(index * 0.03, 0.24),
                     ease: [0.16, 1, 0.3, 1],
                   }}
-                  className="flex items-center gap-3 sm:gap-4"
+                  className="relative"
                 >
-                  {/* Anikura poster thumbnail in the shared 2:3 card format */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openPlayer(
-                        row.animeId,
-                        row.season,
-                        row.episodeNumber,
-                        row.resumeTime
-                      )
-                    }
-                    aria-label={`Play ${row.anime ? getAnimeTitle(row.anime) : row.title} ${row.subtitle}`}
-                    className="group relative my-2 aspect-[2/3] w-[74px] shrink-0 overflow-hidden rounded-[10px] bg-[#1C1C1E] ring-1 ring-white/10 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:my-2.5 sm:w-[92px] sm:rounded-xl"
-                  >
-                    <ArtworkDisplay
-                      imageUrl={row.imageUrl}
-                      alt={row.anime ? getAnimeTitle(row.anime) : row.title}
-                      anime={row.anime}
-                      artTheme={row.artTheme}
-                      variant="poster"
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                  </button>
-
-                  {/* Right Text + Three-Dot Container with Inset Divider Matching IMG_5651 */}
-                  <div
-                    className={`flex min-w-0 flex-1 items-center justify-between gap-1.5 py-3.5 sm:gap-2 ${
-                      !isLast ? 'border-b border-white/12' : ''
-                    }`}
-                  >
+                  <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-zinc-900">
                     <button
                       type="button"
                       onClick={() =>
@@ -242,25 +234,52 @@ export function ContinueWatchingPage() {
                           row.resumeTime
                         )
                       }
-                      className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                      aria-label={`Play ${displayTitle} ${epLabel}`}
+                      className="group block h-full w-full text-left focus-visible:outline-2 focus-visible:outline-white/70"
                     >
-                      <p className="truncate text-[15px] font-semibold leading-snug tracking-tight text-white sm:text-[17px]">
-                        {row.anime ? <AnimeTitleText anime={row.anime} /> : row.title}
-                      </p>
-                      <p className="mt-0.5 truncate text-[11px] font-bold uppercase tracking-[0.01em] text-[#9A9AA0] tabular-nums sm:text-[12px] sm:tracking-[0.02em]">
-                        {row.subtitle}
-                      </p>
+                      <ArtworkDisplay
+                        imageUrl={backdropUrl}
+                        alt={displayTitle}
+                        anime={row.anime}
+                        artTheme={row.artTheme}
+                        variant="hero"
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/95 via-black/30 to-transparent"
+                      />
+                      <div className="absolute right-14 bottom-3.5 left-4 text-left">
+                        <p className="truncate text-sm font-semibold tracking-tight text-white/90 drop-shadow">
+                          {row.anime ? <AnimeTitleText anime={row.anime} /> : row.title}
+                        </p>
+                        <div className="mt-1.5 flex items-center gap-2.5">
+                          <Play
+                            className="h-4 w-4 shrink-0 fill-white text-white"
+                            aria-hidden="true"
+                          />
+                          <div className="h-1 w-24 shrink-0 overflow-hidden rounded-full bg-white/25">
+                            <div
+                              className="h-full rounded-full bg-white"
+                              style={{ width: `${progressPct}%` }}
+                            />
+                          </div>
+                          <span className="truncate text-sm font-bold text-white tabular-nums">
+                            {epLabel}
+                          </span>
+                        </div>
+                      </div>
                     </button>
 
-                    <div data-cw-row-menu className="relative shrink-0">
+                    <div data-cw-row-menu className="absolute right-2.5 bottom-2.5">
                       <button
                         type="button"
                         onClick={() =>
                           setOpenMenuKey((prev) => (prev === row.key ? null : row.key))
                         }
-                        aria-label={`More options for ${row.anime ? getAnimeTitle(row.anime) : row.title}`}
+                        aria-label={`More options for ${displayTitle}`}
                         aria-expanded={isMenuOpen}
-                        className="-mr-1 flex h-10 w-8 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/10 hover:text-white active:scale-95 sm:mr-0 sm:h-11 sm:w-11"
+                        className="flex h-10 w-10 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/15 hover:text-white active:scale-95"
                       >
                         <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
                       </button>
@@ -272,7 +291,7 @@ export function ContinueWatchingPage() {
                             animate={{ opacity: 1, scale: 1, y: 0 }}
                             exit={{ opacity: 0, scale: 0.95, y: 4 }}
                             transition={{ duration: 0.14 }}
-                            className="liquid-glass-surface absolute top-11 right-0 z-50 w-52 overflow-hidden rounded-2xl p-1.5 shadow-2xl"
+                            className="absolute right-0 bottom-12 z-50 w-52 overflow-hidden rounded-2xl border border-white/10 bg-[#1C1C1E] p-1.5 shadow-2xl"
                           >
                             <button
                               type="button"
@@ -285,11 +304,11 @@ export function ContinueWatchingPage() {
                                   row.resumeTime
                                 );
                               }}
-                              className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
+                              className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/10"
                             >
                               <Play className="h-3.5 w-3.5 fill-current" />
                               <span>
-                                {row.isHistoryRecord ? 'Resume Watching' : 'Play Next Episode'}
+                                {row.isHistoryRecord ? 'Resume watching' : 'Play next episode'}
                               </span>
                             </button>
                             <button
@@ -300,26 +319,26 @@ export function ContinueWatchingPage() {
                                   state: row.anime ? { anime: row.anime } : undefined,
                                 });
                               }}
-                              className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
+                              className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/10"
                             >
                               <Info className="h-3.5 w-3.5" />
-                              <span>View Anime Details</span>
+                              <span>View details</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => {
                                 setOpenMenuKey(null);
-                                toggleLibrary(row.animeId, row.anime ? getAnimeTitle(row.anime) : row.title);
+                                toggleLibrary(row.animeId, displayTitle);
                               }}
-                              className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/12"
+                              className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-white hover:bg-white/10"
                             >
                               {isInLibrary(row.animeId) ? (
-                                <Check className="h-3.5 w-3.5 text-[#0A84FF]" />
+                                <Check className="h-3.5 w-3.5 text-white" />
                               ) : (
                                 <Plus className="h-3.5 w-3.5" />
                               )}
                               <span>
-                                {isInLibrary(row.animeId) ? 'In Watchlist' : 'Add to Watchlist'}
+                                {isInLibrary(row.animeId) ? 'In watchlist' : 'Add to watchlist'}
                               </span>
                             </button>
                             {row.isHistoryRecord && (
@@ -333,10 +352,10 @@ export function ContinueWatchingPage() {
                                     row.episodeNumber
                                   );
                                 }}
-                                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-red-400 hover:bg-white/12"
+                                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-rose-400 hover:bg-white/10"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
-                                <span>Remove from Continue</span>
+                                <span>Remove from continue</span>
                               </button>
                             )}
                           </motion.div>

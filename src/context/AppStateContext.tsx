@@ -647,17 +647,43 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       root.classList.add('dark');
     }
 
-    // Accent + palette CSS variables for Liquid Glass surfaces
-    root.style.setProperty('--anikura-accent', settings.accentColor || '#FFFFFF');
+    // Accent + palette CSS variables for global surfaces
+    const accentHex = settings.accentColor || '#FFFFFF';
+    const accentRgb = hexToRgbCss(accentHex);
+    root.style.setProperty('--anikura-accent', accentHex);
+    root.style.setProperty('--accent', accentHex);
     root.style.setProperty('--anikura-ambient-intensity', String((settings.ambientColorIntensity ?? 55) / 100));
-    root.style.setProperty('--anikura-accent-rgb', hexToRgbCss(settings.accentColor || '#FFFFFF'));
+    root.style.setProperty('--anikura-accent-rgb', accentRgb);
+    root.style.setProperty('--accent-rgb', accentRgb);
     const selectedPalette = PALETTE_PRESETS.find((palette) => palette.id === settings.palette);
-    root.style.setProperty('--anikura-palette-color', selectedPalette?.dotColor || settings.accentColor || '#F472B6');
+    root.style.setProperty('--anikura-palette-color', selectedPalette?.dotColor || accentHex);
     root.style.setProperty('--anikura-palette-tint', selectedPalette?.surfaceTint || 'rgba(255, 255, 255, 0.08)');
     root.dataset.dynamicAmbient = String(settings.dynamicAmbientColors !== false);
     root.dataset.palette = settings.palette || 'anikura';
     root.dataset.titleLanguage = settings.titleLanguage || 'english';
     root.dataset.artworkStyle = settings.artworkStyle || 'international';
+
+    // Hydrate persisted custom subtitle fonts on device
+    if (typeof FontFace !== 'undefined' && document.fonts) {
+      const fontsToLoad = [
+        ...(settings.subtitles.customFonts ?? []),
+        ...(settings.subtitles.customFontName && settings.subtitles.customFontDataUrl
+          ? [{ name: settings.subtitles.customFontName, dataUrl: settings.subtitles.customFontDataUrl }]
+          : []),
+      ];
+      for (const cf of fontsToLoad) {
+        if (!cf?.name || !cf?.dataUrl) continue;
+        const alreadyLoaded = Array.from(document.fonts).some(
+          (f) => f.family.replace(/['"]/g, '') === cf.name && f.status === 'loaded'
+        );
+        if (!alreadyLoaded) {
+          const face = new FontFace(cf.name, `url(${cf.dataUrl})`);
+          void face.load().then((loaded) => document.fonts.add(loaded)).catch(() => {
+            // ignore corrupt/unsupported font data
+          });
+        }
+      }
+    }
   }, [settings, effectiveTheme]);
   useEffect(() => () => {
     if (colorTransitionTimerRef.current !== null) {

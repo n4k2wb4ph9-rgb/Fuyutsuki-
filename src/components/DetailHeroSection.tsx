@@ -12,15 +12,13 @@ import {
   Play,
   Plus,
   Check,
-  Heart,
-  Bell,
-  CheckCircle2,
+  Info,
 } from 'lucide-react';
 import type { AnimeEntry, ExternalAnimeRatings } from '../types/anime';
 import { useAppState } from '../context/AppStateContext';
 import { HeroTitle } from './HeroTitle';
 import { RatingMetricsRow } from './RatingMetricsRow';
-import { WATCH_STATUS_LABELS, type WatchStatus } from '../utils/catalog';
+import { WATCH_STATUS_LABELS } from '../utils/catalog';
 import {
   deriveAgeRatingLabel,
   deriveExternalRatingMetrics,
@@ -35,13 +33,7 @@ import {
   preloadImage,
 } from '../services/artworkResolver';
 
-const STATUS_OPTIONS: WatchStatus[] = [
-  'watching',
-  'planToWatch',
-  'completed',
-  'paused',
-  'dropped',
-];
+
 
 function AgeCheckIcon() {
   return (
@@ -164,6 +156,15 @@ interface DetailHeroSectionProps {
   onBack: () => void;
   onShare: () => void;
   onPlay: () => void;
+  onOpenTracking?: () => void;
+  onOpenInfo?: () => void;
+  continueWatching?: {
+    progressPercent: number;
+    remainingLabel: string;
+    episodeNumber: number;
+    resumeSeconds?: number;
+  } | null;
+  onResume?: (episodeNumber: number, resumeSeconds?: number) => void;
 }
 
 export function DetailHeroSection({
@@ -195,23 +196,17 @@ export function DetailHeroSection({
   onBack,
   onShare,
   onPlay,
+  onOpenTracking,
+  onOpenInfo,
+  continueWatching,
+  onResume,
 }: DetailHeroSectionProps) {
   const {
     isInLibrary,
-    toggleLibrary,
-    isFavorite,
-    toggleFavorite,
-    isFollowing,
-    toggleFollow,
     getWatchStatus,
-    setWatchStatus,
-    isEpisodeWatched,
-    toggleEpisodeWatched,
   } = useAppState();
 
   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
-  const [watchlistOpen, setWatchlistOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
 
   const shouldReduceMotion = useReducedMotion();
   const { scrollY } = useScroll();
@@ -219,36 +214,10 @@ export function DetailHeroSection({
   const bgParallaxScale = useTransform(scrollY, [0, 700], [1, shouldReduceMotion ? 1 : 1.09]);
   useEffect(() => {
     setSynopsisExpanded(false);
-    setWatchlistOpen(false);
   }, [anime.id]);
 
-  useEffect(() => {
-    if (!watchlistOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setWatchlistOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setWatchlistOpen(false);
-    };
-    window.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [watchlistOpen]);
-
   const inLibrary = isInLibrary(anime.id);
-  const fav = isFavorite(anime.id);
-  const following = isFollowing(anime.id);
   const watchStatus = getWatchStatus(anime.id);
-  const firstEpisodeWatched = isEpisodeWatched(
-    anime.id,
-    currentSeasonNumber,
-    firstEpisodeNumber
-  );
 
   const { mainTitle, subtitle } = splitDetailTitle(
     resolvedTitle,
@@ -288,7 +257,7 @@ export function DetailHeroSection({
 
   return (
     <section aria-label={resolvedTitle} className="relative w-full overflow-hidden bg-black">
-      {/* Top Floating Liquid Glass Navigation (< Back & Share) */}
+      {/* Top Floating Navigation (< Back & Share) */}
       <div
         className={`pointer-events-none fixed inset-x-0 top-0 z-30 mx-auto flex max-w-7xl items-center justify-between px-4 pt-4 transition-all duration-300 ease-out sm:px-8 sm:pt-5 ${
           hideTopNav ? '-translate-y-2 scale-95 opacity-0' : 'translate-y-0 scale-100 opacity-100'
@@ -296,7 +265,6 @@ export function DetailHeroSection({
       >
         <motion.button
           type="button"
-          whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.94 }}
           onClick={onBack}
           tabIndex={hideTopNav ? -1 : 0}
@@ -304,14 +272,13 @@ export function DetailHeroSection({
           aria-label="Go back"
           className={`${
             hideTopNav ? 'pointer-events-none' : 'pointer-events-auto'
-          } liquid-glass-ios26-button flex h-11 w-11 items-center justify-center rounded-full text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]`}
+          } flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-md transition-colors hover:border-white/35 hover:bg-black/75`}
         >
-          <ChevronLeft className="h-5 w-5 -translate-x-[1px] stroke-[2.3]" aria-hidden="true" />
+          <ChevronLeft className="h-5 w-5" aria-hidden="true" />
         </motion.button>
 
         <motion.button
           type="button"
-          whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.94 }}
           onClick={onShare}
           tabIndex={hideTopNav ? -1 : 0}
@@ -319,9 +286,9 @@ export function DetailHeroSection({
           aria-label={`Share ${resolvedTitle}`}
           className={`${
             hideTopNav ? 'pointer-events-none' : 'pointer-events-auto'
-          } liquid-glass-ios26-button flex h-11 w-11 items-center justify-center rounded-full text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]`}
+          } flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-md transition-colors hover:border-white/35 hover:bg-black/75`}
         >
-          <Share className="h-[18px] w-[18px] stroke-[2.1]" aria-hidden="true" />
+          <Share className="h-[18px] w-[18px]" aria-hidden="true" />
         </motion.button>
       </div>
 
@@ -410,173 +377,85 @@ export function DetailHeroSection({
             {genreLine}
           </p>
 
-          {/* Primary Play Pill + Circular Watchlist (+) Button */}
-          <div className="mt-5 flex items-center justify-center gap-3">
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.96 }}
-              onClick={onPlay}
-              className="flex h-12 min-w-[210px] items-center justify-center gap-2 rounded-full bg-white px-8 text-[16px] font-bold tracking-tight text-black shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-colors hover:bg-white/92 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:min-w-[240px]"
-            >
-              <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-              <span className="whitespace-nowrap">{playLabel}</span>
-            </motion.button>
-
-            <div ref={menuRef} className="relative">
+          {/* Primary Action Row: Play / Continue Watching pill + circular + & Info */}
+          <div className="mt-5 flex w-full max-w-sm items-center justify-center gap-2.5">
+            {continueWatching && onResume ? (
               <motion.button
                 type="button"
-                whileHover={{ scale: 1.06 }}
-                whileTap={{ scale: 0.94 }}
-                onClick={() => setWatchlistOpen((prev) => !prev)}
-                aria-expanded={watchlistOpen}
-                aria-label={
-                  hasSavedState
-                    ? `Manage ${resolvedTitle} in Watch List`
-                    : `Add ${resolvedTitle} to Watch List`
+                whileTap={{ scale: 0.98 }}
+                onClick={() =>
+                  onResume(continueWatching.episodeNumber, continueWatching.resumeSeconds)
                 }
-                title={
-                  watchStatus
-                    ? `Status: ${WATCH_STATUS_LABELS[watchStatus]}`
-                    : inLibrary
-                      ? 'In Library'
-                      : 'Add to Watch List'
-                }
-                className={`liquid-glass-ios26-button flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white transition-colors focus-visible:outline-2 focus-visible:outline-[#0A84FF] ${
-                  hasSavedState ? 'ring-1 ring-[#0A84FF]/70' : ''
-                }`}
+                aria-label={`Continue watching episode ${continueWatching.episodeNumber}, ${continueWatching.remainingLabel} left`}
+                className="flex h-12 flex-1 items-center gap-3 rounded-full bg-white px-5 text-black shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-colors hover:bg-white/90"
               >
-                {hasSavedState ? (
-                  <Check className="h-5 w-5 stroke-[2.5] text-white" aria-hidden="true" />
-                ) : (
-                  <Plus className="h-5 w-5 stroke-[2.4]" aria-hidden="true" />
-                )}
+                <Play className="h-4 w-4 shrink-0 fill-current text-black" aria-hidden="true" />
+                <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-black/20">
+                  <div
+                    className="h-full rounded-full bg-black transition-all"
+                    style={{
+                      width: `${Math.min(100, Math.max(4, Math.round(continueWatching.progressPercent)))}%`,
+                    }}
+                  />
+                </div>
+                <span className="shrink-0 text-xs font-bold tracking-tight text-black tabular-nums">
+                  {continueWatching.remainingLabel}
+                </span>
               </motion.button>
+            ) : (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.98 }}
+                onClick={onPlay}
+                className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-white px-6 text-[15px] font-bold tracking-tight text-black shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-colors hover:bg-white/90"
+              >
+                <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                <span className="whitespace-nowrap">{playLabel}</span>
+              </motion.button>
+            )}
 
-              <AnimatePresence>
-                {watchlistOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                    role="menu"
-                    aria-label={`Watch list and actions for ${resolvedTitle}`}
-                    className="liquid-glass-surface absolute top-14 right-0 z-40 w-56 overflow-hidden rounded-2xl py-1.5 text-left shadow-2xl sm:left-1/2 sm:right-auto sm:-translate-x-1/2"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        toggleLibrary(anime.id, resolvedTitle);
-                        setWatchlistOpen(false);
-                      }}
-                      className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
-                    >
-                      <span>{inLibrary ? 'In Library' : 'Add to Library'}</span>
-                      {inLibrary ? (
-                        <Check className="h-4 w-4 text-[#0A84FF]" />
-                      ) : (
-                        <Plus className="h-4 w-4 opacity-75" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        toggleFavorite(anime.id, resolvedTitle);
-                        setWatchlistOpen(false);
-                      }}
-                      className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
-                    >
-                      <span>{fav ? 'Favorited' : 'Add to Favorites'}</span>
-                      <Heart
-                        className={`h-4 w-4 ${
-                          fav ? 'fill-[#FF2D55] text-[#FF2D55]' : 'opacity-75'
-                        }`}
-                      />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        toggleFollow(anime.id, resolvedTitle);
-                        setWatchlistOpen(false);
-                      }}
-                      className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
-                    >
-                      <span>{following ? 'Following Updates' : 'Follow Updates'}</span>
-                      <Bell
-                        className={`h-4 w-4 ${
-                          following ? 'fill-[#0A84FF] text-[#0A84FF]' : 'opacity-75'
-                        }`}
-                      />
-                    </button>
-                    {anime.mediaFormat !== 'MOVIE' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          toggleEpisodeWatched(
-                            anime.id,
-                            currentSeasonNumber,
-                            firstEpisodeNumber
-                          );
-                          setWatchlistOpen(false);
-                        }}
-                        className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10"
-                      >
-                        <span>
-                          {firstEpisodeWatched
-                            ? `Mark E${firstEpisodeNumber} Unwatched`
-                            : `Mark E${firstEpisodeNumber} Watched`}
-                        </span>
-                        <CheckCircle2
-                          className={`h-4 w-4 ${
-                            firstEpisodeWatched ? 'text-[#0A84FF]' : 'opacity-75'
-                          }`}
-                        />
-                      </button>
-                    )}
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.94 }}
+              onClick={() => {
+                if (onOpenTracking) onOpenTracking();
+              }}
+              aria-label={
+                hasSavedState
+                  ? `Manage ${resolvedTitle} in Watch List`
+                  : `Add ${resolvedTitle} to Watch List`
+              }
+              title={
+                watchStatus
+                  ? `Status: ${WATCH_STATUS_LABELS[watchStatus]}`
+                  : inLibrary
+                    ? 'In Library'
+                    : 'Add to Watch List'
+              }
+              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                hasSavedState
+                  ? 'border-white bg-white text-black'
+                  : 'border-white/15 bg-black/55 text-white backdrop-blur-md hover:border-white/35 hover:bg-black/75'
+              }`}
+            >
+              {hasSavedState ? (
+                <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
+              ) : (
+                <Plus className="h-5 w-5 stroke-[2.2]" aria-hidden="true" />
+              )}
+            </motion.button>
 
-                    <div className="my-1 border-t border-white/10 pt-1">
-                      <p className="px-4 py-1 text-[10px] font-bold tracking-wider text-gray-400 uppercase">
-                        Watch Status
-                      </p>
-                      {STATUS_OPTIONS.map((status) => {
-                        const selected = watchStatus === status;
-                        return (
-                          <button
-                            key={status}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={selected}
-                            onClick={() => {
-                              setWatchStatus(anime.id, status, resolvedTitle);
-                              setWatchlistOpen(false);
-                            }}
-                            className={`flex w-full items-center justify-between px-4 py-2 text-xs font-semibold transition-colors hover:bg-white/10 ${
-                              selected ? 'text-[#0A84FF]' : 'text-white/90'
-                            }`}
-                          >
-                            <span>{WATCH_STATUS_LABELS[status]}</span>
-                            {selected && <Check className="h-3.5 w-3.5" />}
-                          </button>
-                        );
-                      })}
-                      {watchStatus && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setWatchStatus(anime.id, null, resolvedTitle);
-                            setWatchlistOpen(false);
-                          }}
-                          className="mt-1 w-full border-t border-white/10 px-4 py-2 text-left text-xs font-semibold text-red-400 hover:bg-white/10"
-                        >
-                          Remove from List
-                        </button>
-                      )}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+            {onOpenInfo && (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.94 }}
+                onClick={onOpenInfo}
+                aria-label={`Information for ${resolvedTitle}`}
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-md transition-colors hover:border-white/35 hover:bg-black/75"
+              >
+                <Info className="h-5 w-5 stroke-[2]" aria-hidden="true" />
+              </motion.button>
+            )}
           </div>
         </div>
 
@@ -594,7 +473,7 @@ export function DetailHeroSection({
             <AgeCheckIcon />
             <span>{ageRating}</span>
           </span>
-          <span className="inline-flex items-center rounded-[4px] border border-white/40 px-1.5 py-[1px] text-[10px] leading-tight font-bold tracking-wider text-white/90 uppercase">
+          <span className="inline-flex items-center rounded-md border border-white/25 bg-white/10 px-1.5 py-[1px] text-[10px] leading-tight font-bold tracking-wider text-white/95 uppercase">
             {ratingBox}
           </span>
         </div>
@@ -613,7 +492,7 @@ export function DetailHeroSection({
           </p>
         )}
 
-        {/* Left-Aligned Synopsis with Inline Frosted MORE / LESS Pill */}
+        {/* Left-Aligned Synopsis with Inline Compact MORE / LESS pill */}
         {resolvedDescription && (
           <div className="mt-3 w-full text-left">
             <p className="text-[14.5px] leading-[1.42] font-medium text-white/95 sm:text-[15px]">
@@ -625,7 +504,7 @@ export function DetailHeroSection({
                   type="button"
                   onClick={() => setSynopsisExpanded((prev) => !prev)}
                   aria-expanded={synopsisExpanded}
-                  className="ml-2 inline-flex align-baseline items-center rounded-full border border-white/15 bg-white/18 px-2.5 py-[2px] text-[10.5px] leading-none font-bold tracking-wider text-white uppercase backdrop-blur-md transition-colors hover:bg-white/28 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                  className="ml-2 inline-flex align-baseline items-center rounded-full border border-white/20 bg-white/10 px-2.5 py-[2px] text-[10.5px] leading-none font-bold tracking-wider text-white uppercase backdrop-blur-sm transition-colors hover:bg-white hover:text-black"
                 >
                   {synopsisExpanded ? 'LESS' : 'MORE'}
                 </button>

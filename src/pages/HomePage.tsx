@@ -354,7 +354,7 @@ export function HomePage() {
   );
 
   return (
-    <div className="relative isolate min-h-screen bg-black pb-16 text-white">
+    <div className="relative isolate min-h-screen bg-[#0A0A0A] pb-16 text-white">
       {/* One continuous artwork-derived surface behind both the hero and its shelves. */}
       <div
         aria-hidden="true"

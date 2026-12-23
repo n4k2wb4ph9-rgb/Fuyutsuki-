@@ -6,6 +6,8 @@ export interface RecentSearchItem {
   id: string;
   title: string;
   mediaFormat: 'TV' | 'MOVIE';
+  rawFormat?: string;
+  totalEpisodes?: number;
   releaseYear: string;
   genre: string;
   posterUrl?: string;
@@ -47,6 +49,53 @@ export const DEFAULT_RECENT_SEARCHES: RecentSearchItem[] = [
   },
 ];
 
+export type SearchMediaKind = 'Show' | 'Movie' | 'Extra';
+
+export function classifySearchMediaKind(item: {
+  mediaFormat?: 'TV' | 'MOVIE';
+  rawFormat?: string;
+  isSpecials?: boolean;
+}): SearchMediaKind {
+  const raw = (item.rawFormat ?? '').trim().toUpperCase();
+  if (item.mediaFormat === 'MOVIE' || raw === 'MOVIE') return 'Movie';
+  if (
+    item.isSpecials ||
+    raw === 'SPECIAL' ||
+    raw === 'OVA' ||
+    raw === 'ONA' ||
+    raw === 'TV_SHORT' ||
+    raw === 'MUSIC' ||
+    raw === 'EXTRA'
+  ) {
+    return 'Extra';
+  }
+  return 'Show';
+}
+
+export function formatFuyutsukiSearchMeta(item: {
+  mediaFormat?: 'TV' | 'MOVIE';
+  rawFormat?: string;
+  isSpecials?: boolean;
+  releaseYear?: string;
+  totalEpisodes?: number;
+}): string {
+  const kind = classifySearchMediaKind(item);
+  const year = item.releaseYear?.trim();
+  const epCount =
+    typeof item.totalEpisodes === 'number' &&
+    Number.isFinite(item.totalEpisodes) &&
+    item.totalEpisodes > 0
+      ? Math.floor(item.totalEpisodes)
+      : undefined;
+
+  const parts: string[] = [kind];
+  if (year) parts.push(year);
+  if (kind !== 'Movie' && epCount) {
+    parts.push(`${epCount} ${epCount === 1 ? 'episode' : 'episodes'}`);
+  }
+  return parts.join(' · ');
+}
+
 export function formatSearchResultMeta(item: {
   mediaFormat?: 'TV' | 'MOVIE';
   rawFormat?: string;
@@ -70,7 +119,14 @@ export function normalizeRecentSearchList(raw: unknown): RecentSearchItem[] {
       id: String(obj.id),
       title: String(obj.title),
       mediaFormat: obj.mediaFormat === 'MOVIE' ? 'MOVIE' : 'TV',
-      releaseYear: obj.releaseYear ? String(obj.releaseYear) : '2025',
+      rawFormat: typeof obj.rawFormat === 'string' ? obj.rawFormat : undefined,
+      totalEpisodes:
+        typeof obj.totalEpisodes === 'number' &&
+        Number.isFinite(obj.totalEpisodes) &&
+        obj.totalEpisodes > 0
+          ? Math.floor(obj.totalEpisodes)
+          : undefined,
+      releaseYear: obj.releaseYear ? String(obj.releaseYear) : '',
       genre: obj.genre ? String(obj.genre) : 'Anime',
       posterUrl: typeof obj.posterUrl === 'string' ? obj.posterUrl : undefined,
       searchedAt:
@@ -105,8 +161,8 @@ export function upsertRecentSearch(
   entry: Pick<
     AnimeEntry,
     'id' | 'title' | 'mediaFormat' | 'rawFormat' | 'releaseYear' | 'genre' | 'posterUrl'
-  >,
-  maxItems: number = 12
+  > & { totalEpisodes?: number },
+  maxItems: number = 10
 ): RecentSearchItem[] {
   const cleanTitle = entry.title.trim();
   if (!entry.id || !cleanTitle) return existing;
@@ -118,7 +174,14 @@ export function upsertRecentSearch(
     id: String(entry.id),
     title: cleanTitle,
     mediaFormat: isMovie ? 'MOVIE' : 'TV',
-    releaseYear: entry.releaseYear?.trim() || '2025',
+    rawFormat: entry.rawFormat,
+    totalEpisodes:
+      typeof entry.totalEpisodes === 'number' &&
+      Number.isFinite(entry.totalEpisodes) &&
+      entry.totalEpisodes > 0
+        ? Math.floor(entry.totalEpisodes)
+        : undefined,
+    releaseYear: entry.releaseYear?.trim() || '',
     genre: entry.genre?.trim() || 'Anime',
     posterUrl: entry.posterUrl,
     searchedAt: Date.now(),

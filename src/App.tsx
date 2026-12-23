@@ -78,6 +78,15 @@ const SearchPage = React.lazy(() =>
 const CastCrewPage = React.lazy(() =>
   import('./pages/CastCrewPage').then((page) => ({ default: page.CastCrewPage }))
 );
+const TrailersPage = React.lazy(() =>
+  import('./pages/TrailersPage').then((page) => ({ default: page.TrailersPage }))
+);
+const RelatedPage = React.lazy(() =>
+  import('./pages/RelatedPage').then((page) => ({ default: page.RelatedPage }))
+);
+const ReviewsPage = React.lazy(() =>
+  import('./pages/ReviewsPage').then((page) => ({ default: page.ReviewsPage }))
+);
 const PersonProfilePage = React.lazy(() =>
   import('./pages/PersonProfilePage').then((page) => ({ default: page.PersonProfilePage }))
 );
@@ -124,7 +133,7 @@ function ToastBanner() {
           aria-live="polite"
           className="pointer-events-none fixed inset-x-0 top-5 z-[80] flex justify-center px-4"
         >
-          <div className="liquid-glass-surface rounded-full px-5 py-2.5 text-xs font-semibold tracking-tight shadow-2xl">
+          <div className="rounded-xl border border-white/15 bg-[#0A0A0A]/95 px-5 py-2.5 text-xs font-bold tracking-tight text-white shadow-2xl backdrop-blur-md">
             {toastMessage}
           </div>
         </motion.div>
@@ -407,6 +416,30 @@ function AnimatedRoutes() {
           }
         />
         <Route
+          path="/anime/:id/trailers"
+          element={
+            <PageTransition>
+              <TrailersPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/anime/:id/related"
+          element={
+            <PageTransition>
+              <RelatedPage />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/anime/:id/reviews"
+          element={
+            <PageTransition>
+              <ReviewsPage />
+            </PageTransition>
+          }
+        />
+        <Route
           path="/cast/:id"
           element={
             <PageTransition>
@@ -510,14 +543,23 @@ function AppShell() {
   );
 }
 
+function MotionRoot({ children }: { children: React.ReactNode }) {
+  const { settings } = useAppState();
+  return (
+    <MotionConfig reducedMotion={settings.reduceMotion ? 'always' : 'user'}>
+      {children}
+    </MotionConfig>
+  );
+}
+
 export default function App() {
   return (
-    <MotionConfig reducedMotion="user">
-      <BrowserRouter>
-        <AppStateProvider>
+    <BrowserRouter>
+      <AppStateProvider>
+        <MotionRoot>
           <AppShell />
-        </AppStateProvider>
-      </BrowserRouter>
-    </MotionConfig>
+        </MotionRoot>
+      </AppStateProvider>
+    </BrowserRouter>
   );
 }

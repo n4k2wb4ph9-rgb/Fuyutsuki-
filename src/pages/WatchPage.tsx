@@ -34,6 +34,7 @@ export function WatchPage() {
     getAnimeById,
     registerEntries,
     settings,
+    updateSettings,
     updateSubtitles,
     watchHistory,
     recordWatchHistory,
@@ -191,15 +192,20 @@ export function WatchPage() {
       anilistId={id ?? anime.id}
       malId={anime.malId}
       title={displayTitle}
+      logoUrl={activeSeason?.logoUrl || anime.logoUrl}
       releaseYear={anime.releaseYear}
       badges={anime.badges}
+      seasonNumber={seasonNum}
       episodeNumber={episodeNum}
+      episodeTitle={activeEpisode?.title}
+      episodeDescription={activeEpisode?.description}
       episodeLabel={
         anime.mediaFormat === 'MOVIE'
           ? anime.subtitle || 'Feature Film'
           : `S${seasonNum} E${episodeNum} · ${activeEpisode?.title || `Episode ${episodeNum}`}`
       }
       posterUrl={playerArtwork}
+      contentAdvisories={anime.contentAdvisories}
       audioMode={audioMode}
       onAudioModeChange={(mode) => {
         setAudioMode(mode);
@@ -219,6 +225,10 @@ export function WatchPage() {
       subtitleAppearance={settings.subtitles.playerAppearance}
       onSubtitleAppearanceChange={(nextAppearance) =>
         updateSubtitles({ playerAppearance: nextAppearance })
+      }
+      videoTuning={settings.videoTuning}
+      onVideoTuningChange={(nextTuning) =>
+        updateSettings({ videoTuning: nextTuning })
       }
       volumeBoost={settings.volumeBoost}
       seekStepSeconds={settings.seekStepSeconds || 10}
@@ -241,8 +251,18 @@ export function WatchPage() {
           }
         });
       }}
+      seasons={seasons}
       episodes={episodes}
       onSelectEpisode={handleSwitchEpisode}
+      onSelectSeasonEpisode={(nextSeason, nextEp) => {
+        setSearchParams((prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('s', String(nextSeason));
+          next.set('e', String(nextEp));
+          next.delete('t');
+          return next;
+        });
+      }}
       onOpenAnimeDetails={() =>
         navigate(id ? `/anime/${id}` : '/', { state: { anime } })
       }

@@ -21,6 +21,7 @@ export function LiquidGlassVideoPlayer() {
     openPlayer,
     getAnimeById,
     settings,
+    updateSettings,
     updateSubtitles,
     watchHistory,
     recordWatchHistory,
@@ -38,15 +39,37 @@ export function LiquidGlassVideoPlayer() {
       : settings.preferredServerSub
   );
 
+  useEffect(() => {
+    setAudioMode(settings.defaultAudio);
+  }, [settings.defaultAudio]);
+
+  useEffect(() => {
+    const nextProvider =
+      settings.defaultAudio === 'DUB'
+        ? settings.preferredServerDub
+        : settings.preferredServerSub;
+    setProvider(nextProvider);
+  }, [settings.defaultAudio, settings.preferredServerDub, settings.preferredServerSub]);
+
   const anime = activePlayer ? getAnimeById(activePlayer.animeId) : undefined;
   const displayTitle = anime ? getAnimeDisplayTitle(anime, settings.titleLanguage) : '';
   const seasonData =
     (anime?.seasons ?? []).find((s) => s.seasonNumber === activePlayer?.season) ??
     (anime?.seasons ?? [])[0];
-  const episodes = seasonData?.episodes ?? [];
+  const rawEpisodes = seasonData?.episodes ?? [];
+  const episodes = useMemo(() => {
+    if (settings.showFillerEpisodes) return rawEpisodes;
+    return rawEpisodes.filter((ep) => {
+      const flagged = (ep as unknown as { isFiller?: boolean; filler?: boolean });
+      if (flagged.isFiller || flagged.filler) return false;
+      return !/\(filler\)|\[filler\]/i.test(ep.title || '');
+    });
+  }, [rawEpisodes, settings.showFillerEpisodes]);
   const episode =
     episodes.find((ep) => ep.number === activePlayer?.episodeNumber) ??
-    episodes[0];
+    rawEpisodes.find((ep) => ep.number === activePlayer?.episodeNumber) ??
+    episodes[0] ??
+    rawEpisodes[0];
   const playerArtwork = anime
     ? getAnimeArtworkUrl(
         anime,
@@ -75,9 +98,10 @@ export function LiquidGlassVideoPlayer() {
     );
   }, [activePlayer, anime]);
 
-  const nextEpisode = episode
-    ? episodes.find((ep) => ep.number === episode.number + 1)
-    : undefined;
+  const nextEpisode = useMemo(() => {
+    if (!episode) return undefined;
+    return episodes.find((ep) => ep.number > episode.number);
+  }, [episodes, episode]);
 
   return (
     <AnimatePresence>
@@ -99,15 +123,20 @@ export function LiquidGlassVideoPlayer() {
             malId={anime.malId}
             kitsuId={anime.kitsuId}
             title={displayTitle}
+            logoUrl={seasonData?.logoUrl || anime.logoUrl}
             releaseYear={anime.releaseYear}
             badges={anime.badges}
+            seasonNumber={activePlayer.season}
             episodeNumber={episode.number}
+            episodeTitle={episode.title}
+            episodeDescription={episode.description}
             episodeLabel={
               anime.mediaFormat === 'MOVIE'
                 ? anime.subtitle || 'Feature Film'
                 : `S${activePlayer.season} E${episode.number} · ${episode.title}`
             }
             posterUrl={playerArtwork}
+            contentAdvisories={anime.contentAdvisories}
             audioMode={audioMode}
             onAudioModeChange={(mode) => {
               setAudioMode(mode);
@@ -128,6 +157,10 @@ export function LiquidGlassVideoPlayer() {
             onSubtitleAppearanceChange={(nextAppearance) =>
               updateSubtitles({ playerAppearance: nextAppearance })
             }
+            videoTuning={settings.videoTuning}
+            onVideoTuningChange={(nextTuning) =>
+              updateSettings({ videoTuning: nextTuning })
+            }
             volumeBoost={settings.volumeBoost}
             seekStepSeconds={settings.seekStepSeconds || 10}
             nextEpisodeLabel={
@@ -146,9 +179,13 @@ export function LiquidGlassVideoPlayer() {
             onToggleWatched={() =>
               toggleEpisodeWatched(anime.id, activePlayer.season, episode.number)
             }
+            seasons={anime.seasons ?? []}
             episodes={episodes}
             onSelectEpisode={(epNum) =>
               openPlayer(anime.id, activePlayer.season, epNum)
+            }
+            onSelectSeasonEpisode={(nextSeason, nextEp) =>
+              openPlayer(anime.id, nextSeason, nextEp)
             }
             onOpenAnimeDetails={() => {
               closePlayer();

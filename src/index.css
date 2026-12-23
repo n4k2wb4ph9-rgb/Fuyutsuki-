@@ -12,6 +12,8 @@
     color-scheme: dark;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', system-ui, sans-serif;
     --anikura-accent: #F472B6;
+    --accent: #F472B6;
+    --accent-rgb: 244, 114, 182;
     --anikura-palette-tint: rgba(255, 255, 255, 0.08);
     --anikura-sub-color: #ffffff;
     --anikura-sub-bg: rgba(0, 0, 0, 0.72);
@@ -37,7 +39,7 @@
 .anikura-range {
   -webkit-appearance: none;
   appearance: none;
-  height: 5px;
+  height: 4px;
   border-radius: 9999px;
   outline: none;
   cursor: pointer;
@@ -46,12 +48,12 @@
 .anikura-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 9999px;
   background: #ffffff;
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.55);
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(0, 0, 0, 0.2);
   cursor: pointer;
   transition: transform 0.12s ease;
 }
@@ -61,12 +63,12 @@
 }
 
 .anikura-range::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 9999px;
   background: #ffffff;
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.55);
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(0, 0, 0, 0.2);
   cursor: pointer;
 }
 
@@ -571,6 +573,102 @@ a,
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .community-stats-glass, .community-stats-glass-header {
-    background: rgba(23, 29, 34, 0.94);
+    background: rgba(10, 10, 10, 0.96);
   }
+}
+
+/* =========================================================================
+   FUYUTSUKI GLOBAL TOKENS: PURE BLACK SURFACES + CRISP MODERN GEOMETRY
+   ========================================================================= */
+
+html:not(.theme-light),
+html:not(.theme-light) body,
+html:not(.theme-light) .app-shell-root {
+  background-color: #000000 !important;
+  color: #ffffff;
+}
+
+/* Pure dark translucent frosted glass (preserves each element's crisp radius) */
+html:not(.theme-light) .liquid-glass {
+  background-color: rgba(10, 10, 10, 0.65);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 32px rgba(0, 0, 0, 0.65);
+}
+
+html:not(.theme-light) .liquid-glass-surface {
+  background-color: rgba(10, 10, 10, 0.88);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 40px rgba(0, 0, 0, 0.72);
+}
+
+html:not(.theme-light) .liquid-glass-ios26-pill {
+  background-color: rgba(12, 12, 12, 0.72);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 14px 36px rgba(0, 0, 0, 0.7);
+}
+
+html:not(.theme-light) .liquid-glass-ios26-button {
+  background-color: rgba(0, 0, 0, 0.55);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+html:not(.theme-light) .profile-sheet-clear-glass,
+html:not(.theme-light) .profile-sheet-glass-tile,
+html:not(.theme-light) .profile-sheet-glass-control {
+  background: rgba(10, 10, 10, 0.88);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+/* Keep face avatars circular everywhere */
+.avatar-circle,
+[data-avatar-circle="true"] {
+  border-radius: 9999px !important;
+}
+
+/* Map legacy muddy grey Tailwind/arbitrary backgrounds to pure dark surfaces */
+html:not(.theme-light) :where(
+  [class~="bg-[#1C1C1E]"],
+  [class~="bg-[#1c1c1e]"],
+  [class~="bg-[#161616]"],
+  [class~="bg-[#141414]"],
+  [class~="bg-[#141416]"],
+  [class~="bg-[#18181b]"],
+  [class~="bg-[#18181d]"],
+  [class~="bg-[#1C1C1E]/75"],
+  [class~="bg-zinc-900"],
+  [class~="bg-gray-900"],
+  [class~="bg-neutral-900"]
+) {
+  background-color: #0A0A0A !important;
+}
+
+html:not(.theme-light) :where(
+  [class~="bg-[#2C2C2E]"],
+  [class~="bg-[#2c2c2e]"],
+  [class~="bg-[#242428]"],
+  [class~="bg-zinc-700"],
+  [class~="bg-zinc-800"],
+  [class~="bg-gray-700"],
+  [class~="bg-gray-800"],
+  [class~="bg-neutral-700"],
+  [class~="bg-neutral-800"]
+) {
+  background-color: #111111 !important;
+}
+
+.anikura-fontpicker-wrap .fontpicker,
+.anikura-fontpicker-wrap .fontpicker__search,
+.anikura-fontpicker-wrap .fontpicker__popout,
+.anikura-fontpicker-wrap .fontpicker__listbox,
+.anikura-fontpicker-wrap .fontpicker__nomatches {
+  background: #0A0A0A !important;
+  border-radius: 0.75rem !important;
+}
+
+.liquid-glass-scrollbar::-webkit-scrollbar-track,
+.liquid-glass-scrollbar::-webkit-scrollbar-thumb,
+.liquid-glass-scrollbar-track,
+.liquid-glass-scrollbar-thumb {
+  border-radius: 9999px;
 }

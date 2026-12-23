@@ -14,7 +14,6 @@ import {
   Check,
   Heart,
   Bell,
-  User,
 } from 'lucide-react';
 import type { AnimeEntry } from '../types/anime';
 import { useAppState } from '../context/AppStateContext';
@@ -152,24 +151,6 @@ export function HomeHeroSection({
   return (
     <section aria-label="Featured Showcase" className="relative isolate w-full">
       <h1 className="sr-only">Home</h1>
-
-      {/* Floating Top-Right Profile Control (paired cleanly with AppSidebar top-left button) */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 mx-auto flex max-w-7xl items-center justify-end px-4 pt-4 sm:px-8 sm:pt-5">
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => setProfileOpen(true)}
-          aria-label={isAuthenticated ? `Open ${userProfile.name} profile` : 'Sign in or open account menu'}
-          className="pointer-events-auto liquid-glass-ios26-button flex h-11 w-11 items-center justify-center rounded-full text-sm font-bold tracking-tight text-white focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-        >
-          {isAuthenticated ? (
-            userProfile.name.slice(0, 2).toUpperCase()
-          ) : (
-            <User className="h-5 w-5" aria-hidden="true" />
-          )}
-        </motion.button>
-      </div>
 
       <div className="relative min-h-[590px] w-full overflow-hidden bg-black sm:min-h-[640px] lg:min-h-[680px]">
         {activeAnime ? (

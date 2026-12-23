@@ -126,7 +126,7 @@ export function AboutSheetModal({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 48 }}
             transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 max-h-[82vh] w-full overflow-y-auto rounded-t-[28px] border-t border-white/12 bg-[#1C1C1E] px-6 pt-5 pb-10 text-left text-white shadow-2xl sm:max-w-lg sm:rounded-[28px] sm:border sm:p-7"
+            className="relative z-10 max-h-[82vh] w-full overflow-y-auto rounded-t-2xl border-t border-white/10 bg-[#0A0A0A] px-6 pt-5 pb-10 text-left text-white shadow-2xl sm:max-w-lg sm:rounded-2xl sm:border sm:p-7"
           >
             {/* Header Row: Title + Circular Close (X) Button */}
             <div className="flex items-center justify-between gap-4 pb-5">
@@ -141,9 +141,9 @@ export function AboutSheetModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Close details folder"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/12 text-white transition-colors hover:bg-white/22 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-md transition-colors hover:bg-white hover:text-black"
               >
-                <X className="h-5 w-5 stroke-[2.4]" aria-hidden="true" />
+                <X className="h-4 w-4 stroke-[2.4]" aria-hidden="true" />
               </button>
             </div>
 
@@ -195,7 +195,7 @@ export function AboutSheetModal({
                   <span className="text-2xl font-extrabold tracking-tight text-white tabular-nums">
                     {commonSense.ageLabel}
                   </span>
-                  <span className="rounded-[4px] border border-white/35 px-1.5 py-0.5 text-[11px] font-bold tracking-wider text-white/85 uppercase">
+                  <span className="rounded-md border border-white/20 bg-white/10 px-1.5 py-0.5 text-[11px] font-bold tracking-wider text-white/90 uppercase">
                     {ratingLabel}
                   </span>
                 </div>

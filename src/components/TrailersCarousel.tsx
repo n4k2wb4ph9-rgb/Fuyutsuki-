@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowUpRight,
@@ -16,6 +17,8 @@ export interface TrailersCarouselProps {
   fallbackPosterUrl?: string;
   loading?: boolean;
   onCopyUrl: (url?: string, title?: string) => void;
+  trailersPageTo?: string;
+  trailersRouteState?: Record<string, unknown>;
 }
 
 function formatVideoMeta(trailer: TrailerItem): string {
@@ -110,6 +113,8 @@ export function TrailersCarousel({
   fallbackPosterUrl,
   loading = false,
   onCopyUrl,
+  trailersPageTo,
+  trailersRouteState,
 }: TrailersCarouselProps) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [activeTrailer, setActiveTrailer] = useState<TrailerItem | null>(null);
@@ -144,13 +149,32 @@ export function TrailersCarousel({
   return (
     <>
       <section aria-labelledby="heading-trailers" className="mt-8 text-left">
-        <h2
-          id="heading-trailers"
-          className="mb-3.5 flex items-center gap-1 text-xl font-bold tracking-tight text-white"
-        >
-          <span>Trailers</span>
-          <ChevronRight className="h-5 w-5 text-gray-400" aria-hidden="true" />
-        </h2>
+        {trailersPageTo ? (
+          <Link
+            to={trailersPageTo}
+            state={trailersRouteState}
+            className="group mb-3.5 inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-white"
+          >
+            <h2
+              id="heading-trailers"
+              className="text-xl font-bold tracking-tight text-white group-hover:underline"
+            >
+              Trailers
+            </h2>
+            <ChevronRight
+              className="h-5 w-5 text-gray-400 transition-transform group-hover:translate-x-0.5 group-hover:text-white"
+              aria-hidden="true"
+            />
+          </Link>
+        ) : (
+          <h2
+            id="heading-trailers"
+            className="mb-3.5 flex items-center gap-1 text-xl font-bold tracking-tight text-white"
+          >
+            <span>Trailers</span>
+            <ChevronRight className="h-5 w-5 text-gray-400" aria-hidden="true" />
+          </h2>
+        )}
 
         <div className="scrollbar-hidden -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pt-1 pb-2 sm:-mx-8 sm:scroll-px-8 sm:px-8">
           {loading
@@ -158,9 +182,9 @@ export function TrailersCarousel({
                 <div
                   key={`trailer-skeleton-${idx}`}
                   aria-hidden="true"
-                  className="aspect-video w-[280px] shrink-0 snap-start overflow-hidden rounded-2xl bg-white/[0.06] ring-1 ring-inset ring-white/10"
+                  className="aspect-video w-[280px] shrink-0 snap-start overflow-hidden rounded-xl border border-white/10 bg-[#0A0A0A]"
                 >
-                  <div className="h-full w-full animate-pulse bg-gradient-to-t from-black/80 via-white/[0.04] to-transparent" />
+                  <div className="h-full w-full animate-pulse bg-gradient-to-t from-black via-white/[0.03] to-transparent" />
                 </div>
               ))
             : trailers.map((trailer, index) => {
@@ -181,7 +205,7 @@ export function TrailersCarousel({
                 }}
                 className="relative w-[280px] shrink-0 snap-start text-left"
               >
-                <div className="group relative aspect-video w-full overflow-hidden rounded-2xl bg-white/5 ring-1 ring-white/10">
+                <div className="group relative aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-[#0A0A0A]">
                   {canEmbed ? (
                     <button
                       type="button"
@@ -329,7 +353,7 @@ export function TrailersCarousel({
               exit={{ opacity: 0, scale: 0.95, y: 12 }}
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-3xl overflow-hidden rounded-2xl border border-white/10 bg-[#141416] shadow-2xl"
+              className="w-full max-w-3xl overflow-hidden rounded-2xl border border-white/12 bg-[#0A0A0A] shadow-2xl"
             >
               <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
                 <h3 className="truncate text-sm font-bold text-white sm:text-base">
@@ -341,7 +365,7 @@ export function TrailersCarousel({
                       href={activeTrailer.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/12 bg-[#111111] px-3 text-xs font-semibold text-white transition-colors hover:bg-white hover:text-black"
                     >
                       <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>External</span>
@@ -351,7 +375,7 @@ export function TrailersCarousel({
                     type="button"
                     onClick={() => setActiveTrailer(null)}
                     aria-label="Close trailer player"
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white transition-colors hover:bg-white hover:text-black"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>

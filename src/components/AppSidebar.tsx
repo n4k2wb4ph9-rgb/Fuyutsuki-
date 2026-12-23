@@ -3,456 +3,695 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bell,
-  Dices,
-  Moon,
-  PanelLeftOpen,
+  Bookmark,
+  CalendarDays,
+  ChevronDown,
+  Compass,
+  Grid2x2,
+  Home,
+  Info,
+  Menu,
+  MoreHorizontal,
+  Play,
   Search,
   Settings,
-  Sun,
-  X,
+  Trash2,
+  User,
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
-import { pickRandomCatalogId } from '../utils/catalog';
-import { ArtworkDisplay } from './ArtworkDisplay';
-import { AnimeTitleText } from './AnimeTitleText';
+import { clampProgress, type WatchHistoryRecord } from '../utils/catalog';
+import { AnimeTitleText, useAnimeTitleResolver } from './AnimeTitleText';
+import { FuyutsukiMark } from './FuyutsukiMark';
+import {
+  NotificationsOverlay,
+  type NotificationItem,
+} from './NotificationsOverlay';
 
-const MENU_PRIMARY_CATEGORIES = [
-  { to: '/', label: 'Home' },
-  { to: '/tv', label: 'Series' },
-  { to: '/movies', label: 'Movies' },
-  { to: '/my', label: 'My Library' },
-  { to: '/profile', label: 'Profile' },
-  { to: '/random', label: 'Random', isRandom: true },
-] as const;
+const READ_NOTIFICATIONS_STORAGE_KEY = 'fuyutsuki_read_notifications_v1';
 
-const MENU_GENRE_LINKS = [
-  { to: '/genre/action', label: 'Action' },
-  { to: '/genre/romance', label: 'Romance' },
-  { to: '/genre/fantasy', label: 'Fantasy' },
-  { to: '/genre/shonen', label: 'Shonen' },
-  { to: '/genre/isekai', label: 'Isekai' },
+function readStoredNotificationIds(): string[] {
+  try {
+    const raw = localStorage.getItem(READ_NOTIFICATIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredNotificationIds(ids: string[]): void {
+  try {
+    localStorage.setItem(READ_NOTIFICATIONS_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+}
+
+const PRIMARY_NAV_ITEMS = [
+  { to: '/', label: 'Home', icon: Home, exact: true },
+  { to: '/discover', label: 'Discover', icon: Compass, exact: false },
+  { to: '/browse', label: 'New releases', icon: Grid2x2, exact: false },
+  { to: '/schedule', label: 'Schedule', icon: CalendarDays, exact: false },
+  { to: '/my', label: 'My Fuyutsuki', icon: Bookmark, exact: false, hasDot: true },
 ] as const;
 
 export function AppSidebar() {
   const location = useLocation();
   const navigate = useNavigate();
+  const getAnimeTitle = useAnimeTitleResolver();
   const openButtonRef = useRef<HTMLButtonElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const notificationsRef = useRef<HTMLDivElement>(null);
 
   const {
     trendingAnime,
     catalogMap,
+    watchHistory,
+    watchedEpisodes,
+    libraryIds,
+    followingIds,
     isSidebarOpen,
     setSidebarOpen,
-    setQuickSearchOpen,
     openSettings,
     setProfileOpen,
+    openPlayer,
+    removeHistoryItem,
     userProfile,
     isAuthenticated,
     requestAuth,
-    settings,
-    effectiveTheme,
-    toggleTheme,
   } = useAppState();
 
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [hasUnreadNotifications, setHasUnreadNotifications] = useState(true);
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>(() =>
+    readStoredNotificationIds()
+  );
+  const [continueOpen, setContinueOpen] = useState(true);
+  const [drawerMenuKey, setDrawerMenuKey] = useState<string | null>(null);
 
-  const isLight = effectiveTheme === 'light';
+  const isDetailRoute =
+    location.pathname.startsWith('/search') ||
+    location.pathname.startsWith('/anime/') ||
+    location.pathname.startsWith('/title/') ||
+    location.pathname.startsWith('/cast/') ||
+    location.pathname.startsWith('/person/') ||
+    location.pathname.startsWith('/genre/') ||
+    location.pathname.startsWith('/watch/') ||
+    location.pathname.startsWith('/library/') ||
+    location.pathname.startsWith('/profile') ||
+    location.pathname.startsWith('/settings') ||
+    location.pathname.startsWith('/continue-watching');
 
-  // Close menu on Escape key
+  // Close drawer / popovers on Escape key
   useEffect(() => {
-    if (!isSidebarOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (notificationsOpen) {
-          setNotificationsOpen(false);
-          return;
-        }
+      if (e.key !== 'Escape') return;
+      if (drawerMenuKey) {
+        setDrawerMenuKey(null);
+        return;
+      }
+      if (notificationsOpen) {
+        setNotificationsOpen(false);
+        return;
+      }
+      if (isSidebarOpen) {
         setSidebarOpen(false);
         openButtonRef.current?.focus();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isSidebarOpen, notificationsOpen, setSidebarOpen]);
+  }, [isSidebarOpen, notificationsOpen, drawerMenuKey, setSidebarOpen]);
 
-  // Close notifications popover when clicking outside
-  useEffect(() => {
-    if (!notificationsOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (
-        notificationsRef.current &&
-        !notificationsRef.current.contains(e.target as Node)
-      ) {
-        setNotificationsOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onPointerDown);
-    return () => window.removeEventListener('mousedown', onPointerDown);
-  }, [notificationsOpen]);
-
-  // Reset sub-popovers when overlay closes & move focus when opening
-  useEffect(() => {
-    if (!isSidebarOpen) {
-      setNotificationsOpen(false);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      closeButtonRef.current?.focus();
-    }, 40);
-    return () => window.clearTimeout(timer);
-  }, [isSidebarOpen]);
-
-  const handleClose = () => {
-    setNotificationsOpen(false);
-    setSidebarOpen(false);
-  };
-
-  const handleRandomClick = () => {
-    const pool =
-      trendingAnime.length > 0 ? trendingAnime : Object.values(catalogMap);
-    const currentId = location.pathname.startsWith('/anime/')
-      ? location.pathname.split('/')[2]
-      : undefined;
-    const pickedId = pickRandomCatalogId(pool, currentId);
-    handleClose();
-    if (pickedId) {
-      const entry = catalogMap[pickedId];
-      navigate(`/anime/${pickedId}`, {
-        state: entry ? { anime: entry } : undefined,
-      });
-    }
-  };
-
-  const airingAlerts = useMemo(
-    () =>
-      trendingAnime
-        .filter((a) => a.status === 'RELEASING' || a.badges.includes('New'))
-        .slice(0, 4),
-    [trendingAnime]
-  );
-
-  const isDetailRoute =
-    location.pathname.startsWith('/anime/') ||
-    location.pathname.startsWith('/title/') ||
-    location.pathname.startsWith('/cast/') ||
-    location.pathname.startsWith('/person/') ||
-    location.pathname.startsWith('/genre/') ||
-    location.pathname.startsWith('/library/') ||
-    location.pathname.startsWith('/profile') ||
-    location.pathname.startsWith('/settings') ||
-    location.pathname.startsWith('/continue-watching');
-
-  // Lock body scroll while sidebar menu is open
+  // Reset sub-menus when drawer closes & lock body scroll
   useEffect(() => {
     if (isSidebarOpen) {
       document.body.style.overflow = 'hidden';
+      setNotificationsOpen(false);
     } else {
       document.body.style.overflow = '';
+      setDrawerMenuKey(null);
     }
     return () => {
       document.body.style.overflow = '';
     };
   }, [isSidebarOpen]);
 
+  useEffect(() => {
+    writeStoredNotificationIds(readNotificationIds);
+  }, [readNotificationIds]);
+
+  useEffect(() => {
+    const syncReadIds = () => setReadNotificationIds(readStoredNotificationIds());
+    window.addEventListener('fuyutsuki-notifications-updated', syncReadIds);
+    return () => window.removeEventListener('fuyutsuki-notifications-updated', syncReadIds);
+  }, []);
+
+  const handleClose = () => {
+    setNotificationsOpen(false);
+    setDrawerMenuKey(null);
+    setSidebarOpen(false);
+  };
+
+  // Real episode notifications derived strictly from airing shows the user follows or saved
+  const notificationItems = useMemo<NotificationItem[]>(() => {
+    const trackedIds = Array.from(new Set([...followingIds, ...libraryIds]));
+    if (trackedIds.length === 0) return [];
+    const items: NotificationItem[] = [];
+    const seen = new Set<string>();
+    for (const id of trackedIds) {
+      if (seen.has(id)) continue;
+      const entry =
+        catalogMap[id] || trendingAnime.find((a) => a.id === id);
+      if (!entry || entry.status !== 'RELEASING') continue;
+      seen.add(id);
+      items.push({
+        id: `episode-airing-${entry.id}`,
+        category: 'Episodes',
+        title: entry.title,
+        subtitle: entry.genre
+          ? `${entry.genre} · Currently airing`
+          : 'Currently airing',
+        timestamp: 'Airing',
+        anime: entry,
+        targetPath: `/anime/${entry.id}`,
+      });
+    }
+    return items;
+  }, [followingIds, libraryIds, catalogMap, trendingAnime]);
+
+  const readNotificationSet = useMemo(
+    () => new Set(readNotificationIds),
+    [readNotificationIds]
+  );
+
+  const hasUnreadNotifications = useMemo(
+    () => notificationItems.some((item) => !readNotificationSet.has(item.id)),
+    [notificationItems, readNotificationSet]
+  );
+
+  const handleMarkAllNotificationsRead = () => {
+    setReadNotificationIds((prev) => {
+      const next = new Set(prev);
+      for (const item of notificationItems) {
+        next.add(item.id);
+      }
+      return Array.from(next);
+    });
+  };
+
+  const handleMarkOneNotificationRead = (id: string) => {
+    setReadNotificationIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  };
+
+  // Compact continue watching list for sidebar drawer
+  const drawerContinueItems = useMemo(() => {
+    if (!isAuthenticated) return [];
+
+    if (watchHistory.length > 0) {
+      const seenAnime = new Set<string>();
+      const unique: WatchHistoryRecord[] = [];
+      for (const rec of [...watchHistory].sort(
+        (a, b) => (b.watchedAt || 0) - (a.watchedAt || 0)
+      )) {
+        if (!rec.animeId || seenAnime.has(rec.animeId)) continue;
+        seenAnime.add(rec.animeId);
+        unique.push(rec);
+        if (unique.length >= 5) break;
+      }
+
+      return unique.map((rec) => {
+        const entry =
+          catalogMap[rec.animeId] ||
+          trendingAnime.find((a) => a.id === rec.animeId);
+        const epNumber = rec.episodeNumber ?? rec.episode ?? 1;
+        const pct =
+          typeof rec.currentTime === 'number' &&
+          typeof rec.duration === 'number' &&
+          rec.duration > 0
+            ? Math.max(4, clampProgress((rec.currentTime / rec.duration) * 100))
+            : Math.max(4, clampProgress(rec.progress));
+
+        return {
+          key: `dr-${rec.animeId}-${rec.season}-${epNumber}`,
+          animeId: rec.animeId,
+          season: rec.season || 1,
+          episodeNumber: epNumber,
+          resumeTime: rec.currentTime,
+          title: entry ? getAnimeTitle(entry) : rec.title || `Anime #${rec.animeId}`,
+          progressPct: pct,
+          isHistoryRecord: true,
+          entry,
+        };
+      });
+    }
+
+    const fallback = [
+      ...libraryIds.map((id) => catalogMap[id]).filter(Boolean),
+      ...trendingAnime.filter((a) => !libraryIds.includes(a.id)),
+    ].slice(0, 4);
+
+    return fallback.map((entry) => ({
+      key: `dr-seed-${entry.id}`,
+      animeId: entry.id,
+      season: 1,
+      episodeNumber: 1,
+      resumeTime: undefined,
+      title: getAnimeTitle(entry),
+      progressPct: 0,
+      isHistoryRecord: false,
+      entry,
+    }));
+  }, [isAuthenticated, watchHistory, catalogMap, trendingAnime, libraryIds, getAnimeTitle]);
+
+  const totalWatchedCount = useMemo(() => {
+    return Object.values(watchedEpisodes || {}).filter(Boolean).length;
+  }, [watchedEpisodes]);
+
+  const userLevel = Math.max(1, 1 + Math.floor(totalWatchedCount / 10));
+  const userInitials = useMemo(() => {
+    const raw = (userProfile?.name || 'Guest').trim();
+    const parts = raw.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    return raw.slice(0, 2).toUpperCase() || 'FY';
+  }, [userProfile?.name]);
+
   return (
     <>
-      {/* Floating Top-Left Menu Trigger (only visible when menu is closed and not on detail view) */}
-      {!isSidebarOpen && !isDetailRoute && (
-        <button
-          ref={openButtonRef}
-          type="button"
-          onClick={() => setSidebarOpen(true)}
-          aria-expanded={false}
-          aria-controls="app-navigation-drawer"
-          aria-label="Open navigation menu"
-          title="Open menu"
-          className="liquid-glass fixed top-[max(env(safe-area-inset-top),1rem)] left-[max(env(safe-area-inset-left),1rem)] z-40 flex h-11 w-11 items-center justify-center rounded-full transition-transform hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:top-5 sm:left-5"
-        >
-          <PanelLeftOpen className="h-5 w-5" aria-hidden="true" />
-        </button>
+      {/* Sticky Top App Bar (~56px, dark translucent, subtle bottom border) */}
+      {!isDetailRoute && (
+        <header className="sticky top-0 z-40 h-14 border-b border-white/10 bg-[#0A0A0A]/85 backdrop-blur-xl supports-[padding:max(0px)]:pt-[env(safe-area-inset-top)] supports-[padding:max(0px)]:h-[calc(3.5rem+env(safe-area-inset-top))]">
+          <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-3 sm:px-6">
+            {/* Left: Menu toggle + Search */}
+            <div className="flex items-center gap-1.5">
+              <button
+                ref={openButtonRef}
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                aria-expanded={isSidebarOpen}
+                aria-controls="app-navigation-drawer"
+                aria-label="Open navigation menu"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-white/12 bg-[#111111] text-white transition-colors hover:bg-white/10 active:scale-95 focus-visible:outline-2 focus-visible:outline-white/70"
+              >
+                <Menu className="h-[18px] w-[18px]" aria-hidden="true" />
+              </button>
+
+              <Link
+                to="/search"
+                aria-label="Search anime"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-gray-300 transition-colors hover:bg-white/10 hover:text-white active:scale-95 focus-visible:outline-2 focus-visible:outline-white/70"
+              >
+                <Search className="h-[18px] w-[18px]" aria-hidden="true" />
+              </Link>
+            </div>
+
+            {/* Center: Fuyutsuki Brand Emblem */}
+            <Link
+              to="/"
+              aria-label="Fuyutsuki home"
+              className="flex h-10 items-center justify-center gap-2 rounded-full px-3 text-white transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-white/70"
+            >
+              <FuyutsukiMark className="h-6 w-6 text-white" />
+              <span className="hidden text-sm font-bold tracking-tight sm:inline">
+                Fuyutsuki
+              </span>
+            </Link>
+
+            {/* Right: Notifications bell (with unread white dot) + Settings gear */}
+            <div className="relative flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setNotificationsOpen(true)}
+                aria-expanded={notificationsOpen}
+                aria-label="Notifications and airing updates"
+                className="relative flex h-10 w-10 items-center justify-center rounded-full text-gray-300 transition-colors hover:bg-white/10 hover:text-white active:scale-95 focus-visible:outline-2 focus-visible:outline-white/70"
+              >
+                <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
+                {hasUnreadNotifications && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-2 right-2 h-2 w-2 rounded-full bg-white ring-2 ring-[#0A0A0A]"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openSettings()}
+                aria-label="Open settings"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-gray-300 transition-colors hover:bg-white/10 hover:text-white active:scale-95 focus-visible:outline-2 focus-visible:outline-white/70"
+              >
+                <Settings className="h-[18px] w-[18px]" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </header>
       )}
 
+      <NotificationsOverlay
+        isOpen={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        items={notificationItems}
+        readIds={readNotificationIds}
+        onMarkAllRead={handleMarkAllNotificationsRead}
+        onMarkOneRead={handleMarkOneNotificationRead}
+      />
+
+      {/* Slide-in Left Sidebar Drawer */}
       <AnimatePresence>
         {isSidebarOpen && (
-          <motion.aside
-            id="app-navigation-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Full-screen Navigation Menu"
-            initial={{ opacity: 0, scale: 0.96, y: -8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: -8 }}
-            transition={{ type: 'spring', damping: 30, stiffness: 320, mass: 0.7 }}
-            className="fixed inset-0 z-50 h-screen w-screen overflow-y-auto bg-black/92 text-white"
-          >
-            <div className="mx-auto flex min-h-full max-w-7xl flex-col pt-[max(env(safe-area-inset-top),1rem)] pr-[max(env(safe-area-inset-right),1.5rem)] pb-[max(env(safe-area-inset-bottom),3rem)] pl-[max(env(safe-area-inset-left),1.5rem)] sm:px-10 sm:pt-6 sm:pb-16">
-              {/* Top Bar: Large 'X' left, Search + Notification Bell & Profile Avatar right (Image 4 1-to-1) */}
-              <div className="flex items-center justify-between gap-4 pb-5">
-                <button
-                  ref={closeButtonRef}
-                  type="button"
+          <div className="fixed inset-0 z-50 flex">
+            {/* Backdrop Dim */}
+            <motion.button
+              type="button"
+              aria-label="Close navigation menu"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={handleClose}
+              className="fixed inset-0 bg-black/65 backdrop-blur-xs"
+            />
+
+            {/* Drawer Panel */}
+            <motion.aside
+              id="app-navigation-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Fuyutsuki navigation drawer"
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', damping: 32, stiffness: 320, mass: 0.85 }}
+              className="relative z-10 flex h-full w-[82%] max-w-[340px] flex-col border-r border-white/10 bg-[#0A0A0A] text-white shadow-2xl"
+            >
+              {/* Top Row: Fuyutsuki Emblem + Wordmark left, Search icon right */}
+              <div className="flex items-center justify-between px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-4">
+                <Link
+                  to="/"
                   onClick={handleClose}
-                  aria-label="Close navigation menu"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/12 text-white backdrop-blur-md transition-transform hover:scale-105 hover:bg-white/22 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                  className="flex items-center gap-2.5 text-white focus-visible:outline-2 focus-visible:outline-white/70"
                 >
-                  <X className="h-5 w-5 stroke-[2.2]" aria-hidden="true" />
-                </button>
+                  <FuyutsukiMark className="h-6 w-6 text-white" />
+                  <span className="text-lg font-bold tracking-tight">Fuyutsuki</span>
+                </Link>
 
-                <div className="flex items-center gap-2.5">
-                  <Link
-                    to="/search"
-                    onClick={handleClose}
-                    aria-label="Go to Search"
-                    className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/12 text-white backdrop-blur-md transition-colors hover:bg-white/22 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-                  >
-                    <Search className="h-5 w-5" aria-hidden="true" />
-                  </Link>
+                <Link
+                  to="/search"
+                  onClick={handleClose}
+                  aria-label="Search Fuyutsuki"
+                  className="flex h-10 w-10 items-center justify-center rounded-full text-gray-300 transition-colors hover:bg-white/10 hover:text-white active:scale-95"
+                >
+                  <Search className="h-[18px] w-[18px]" aria-hidden="true" />
+                </Link>
+              </div>
 
-                  <div
-                    ref={notificationsRef}
-                    className="relative flex items-center gap-1 rounded-full border border-white/15 bg-white/12 p-1 backdrop-blur-md"
-                  >
+              {/* Scrollable Body */}
+              <div className="liquid-glass-scrollbar flex-1 overflow-y-auto px-3 pb-4">
+                {/* Primary Nav Items */}
+                <nav aria-label="Primary navigation" className="space-y-1">
+                  {PRIMARY_NAV_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const active = item.exact
+                      ? location.pathname === item.to
+                      : location.pathname.startsWith(item.to);
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        onClick={(e) => {
+                          if (!isAuthenticated && item.to === '/my') {
+                            e.preventDefault();
+                            handleClose();
+                            requestAuth('/my');
+                            return;
+                          }
+                          handleClose();
+                        }}
+                        className={`flex min-h-[44px] items-center justify-between rounded-xl px-3 py-2.5 text-[15px] font-medium transition-colors active:scale-[0.99] ${
+                          active
+                            ? 'bg-white/10 font-semibold text-white'
+                            : 'text-gray-400 hover:bg-white/[0.06] hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <Icon
+                            className={`h-[19px] w-[19px] shrink-0 ${
+                              active ? 'text-white' : 'text-gray-400'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>{item.label}</span>
+                        </span>
+                        {'hasDot' in item && item.hasDot && hasUnreadNotifications && (
+                          <span
+                            aria-hidden="true"
+                            className="h-2 w-2 shrink-0 rounded-full bg-white"
+                          />
+                        )}
+                      </NavLink>
+                    );
+                  })}
+                </nav>
+
+                {/* Collapsible Continue Watching Section */}
+                <div className="mt-6 border-t border-white/10 pt-4">
+                  <div className="flex items-center justify-between px-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setNotificationsOpen((prev) => !prev);
-                        setHasUnreadNotifications(false);
-                      }}
-                      aria-expanded={notificationsOpen}
-                      aria-label="Notifications and airing updates"
-                      className="relative flex h-9 w-9 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                      onClick={() => setContinueOpen((prev) => !prev)}
+                      aria-expanded={continueOpen}
+                      className="flex min-h-[36px] items-center gap-2 text-xs font-semibold tracking-tight text-gray-400 transition-colors hover:text-white"
                     >
-                      <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
-                      {hasUnreadNotifications && airingAlerts.length > 0 && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute top-1.5 right-2 h-2 w-2 rounded-full bg-[#0A84FF]"
-                        />
-                      )}
+                      <span>Continue watching</span>
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform duration-200 ${
+                          continueOpen ? 'rotate-0' : '-rotate-90'
+                        }`}
+                        aria-hidden="true"
+                      />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => {
                         handleClose();
-                        if (!isAuthenticated) {
-                          requestAuth('/profile');
-                        } else {
-                          setProfileOpen(true);
-                        }
+                        navigate('/continue-watching');
                       }}
-                      aria-label={
-                        isAuthenticated
-                          ? `Open ${userProfile.name} profile`
-                          : 'Sign in to Fuyu'
-                      }
-                      className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#0A84FF] to-[#5E5CE6] text-xs font-bold tracking-tight text-white ring-1 ring-white/25 transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                      aria-label="Open full continue watching list"
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-white/10 hover:text-white"
                     >
-                      {isAuthenticated
-                        ? userProfile.name.slice(0, 2).toUpperCase()
-                        : 'IN'}
+                      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                     </button>
-
-                    <AnimatePresence>
-                      {notificationsOpen && (
-                        <motion.div
-                          initial={{ opacity: 0, y: 6, scale: 0.97 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: 6, scale: 0.97 }}
-                          transition={{ duration: 0.16 }}
-                          className="liquid-glass-surface absolute top-13 right-0 z-50 w-72 overflow-hidden rounded-2xl p-3 shadow-2xl"
-                        >
-                          <div className="mb-2 flex items-center justify-between px-1">
-                            <p className="text-xs font-bold tracking-tight text-white">
-                              Airing Now
-                            </p>
-                            <Link
-                              to="/schedule"
-                              onClick={handleClose}
-                              className="text-xs font-semibold text-[#0A84FF] hover:underline"
-                            >
-                              Schedule
-                            </Link>
-                          </div>
-                          {airingAlerts.length === 0 ? (
-                            <p className="px-1 py-3 text-xs text-white/60">
-                              All caught up on current simulcasts.
-                            </p>
-                          ) : (
-                            <div className="divide-y divide-white/10">
-                              {airingAlerts.map((item) => (
-                                <Link
-                                  key={`notif-${item.id}`}
-                                  to={`/anime/${item.id}`}
-                                  state={{ anime: item }}
-                                  onClick={handleClose}
-                                  className="flex items-center gap-2.5 rounded-lg px-1 py-2 transition-colors hover:bg-white/10"
-                                >
-                                  <div className="aspect-[2/3] h-10 shrink-0 overflow-hidden rounded bg-[#1C1C1E]">
-                                    <ArtworkDisplay
-                                      imageUrl={item.posterUrl}
-                                      alt={item.title}
-                                      anime={item}
-                                      artTheme={item.artTheme}
-                                      variant="poster"
-                                      className="h-full w-full object-cover"
-                                    />
-                                  </div>
-                                  <div className="min-w-0 flex-1">
-                                    <p className="truncate text-xs font-semibold text-white">
-                                      <AnimeTitleText anime={item} />
-                                    </p>
-                                    <p className="truncate text-[11px] text-[#8E8E93]">
-                                      {item.genre} · {item.studio}
-                                    </p>
-                                  </div>
-                                </Link>
-                              ))}
-                            </div>
-                          )}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
                   </div>
+
+                  <AnimatePresence initial={false}>
+                    {continueOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                        className="overflow-hidden"
+                      >
+                        {!isAuthenticated ? (
+                          <div className="mt-2 rounded-xl border border-white/10 bg-white/[0.04] p-3">
+                            <p className="text-xs text-gray-400">
+                              Sign in to resume watched episodes.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleClose();
+                                requestAuth('/');
+                              }}
+                              className="mt-2.5 min-h-[36px] w-full rounded-full bg-white text-xs font-semibold text-black transition-colors hover:bg-gray-200"
+                            >
+                              Sign in
+                            </button>
+                          </div>
+                        ) : drawerContinueItems.length === 0 ? (
+                          <p className="px-2 py-3 text-xs text-gray-500">
+                            No episodes in progress yet.
+                          </p>
+                        ) : (
+                          <ul className="mt-1 space-y-0.5">
+                            {drawerContinueItems.map((item) => {
+                              const isMenuOpen = drawerMenuKey === item.key;
+                              return (
+                                <li key={item.key} className="relative">
+                                  <div className="flex items-center gap-2 rounded-xl px-2 py-2 transition-colors hover:bg-white/[0.06]">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        handleClose();
+                                        openPlayer(
+                                          item.animeId,
+                                          item.season,
+                                          item.episodeNumber,
+                                          item.resumeTime
+                                        );
+                                      }}
+                                      className="min-w-0 flex-1 text-left"
+                                    >
+                                      <p className="truncate text-[13px] font-medium text-white">
+                                        {item.entry ? (
+                                          <AnimeTitleText anime={item.entry} />
+                                        ) : (
+                                          item.title
+                                        )}
+                                      </p>
+                                      <div className="mt-1 flex items-center gap-2">
+                                        <span className="shrink-0 text-[11px] text-gray-400 tabular-nums">
+                                          Ep {item.episodeNumber}
+                                        </span>
+                                        <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/15">
+                                          <div
+                                            className="h-full rounded-full bg-white"
+                                            style={{
+                                              width: `${item.progressPct > 0 ? item.progressPct : 6}%`,
+                                            }}
+                                          />
+                                        </div>
+                                      </div>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDrawerMenuKey((prev) =>
+                                          prev === item.key ? null : item.key
+                                        )
+                                      }
+                                      aria-label={`Options for ${item.title}`}
+                                      aria-expanded={isMenuOpen}
+                                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-white/10 hover:text-white"
+                                    >
+                                      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                                    </button>
+                                  </div>
+
+                                  <AnimatePresence>
+                                    {isMenuOpen && (
+                                      <motion.div
+                                        initial={{ opacity: 0, y: -4, scale: 0.96 }}
+                                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                                        exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                                        transition={{ duration: 0.12 }}
+                                        className="absolute right-2 bottom-10 z-20 w-44 overflow-hidden rounded-xl border border-white/12 bg-[#0A0A0A] p-1 shadow-2xl"
+                                      >
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            handleClose();
+                                            openPlayer(
+                                              item.animeId,
+                                              item.season,
+                                              item.episodeNumber,
+                                              item.resumeTime
+                                            );
+                                          }}
+                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-white hover:bg-white/10"
+                                        >
+                                          <Play className="h-3.5 w-3.5 fill-current" />
+                                          <span>Resume</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            handleClose();
+                                            navigate(`/anime/${item.animeId}`, {
+                                              state: item.entry ? { anime: item.entry } : undefined,
+                                            });
+                                          }}
+                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-white hover:bg-white/10"
+                                        >
+                                          <Info className="h-3.5 w-3.5" />
+                                          <span>Details</span>
+                                        </button>
+                                        {item.isHistoryRecord && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setDrawerMenuKey(null);
+                                              removeHistoryItem(
+                                                item.animeId,
+                                                item.season,
+                                                item.episodeNumber
+                                              );
+                                            }}
+                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-400 hover:bg-white/10"
+                                          >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                            <span>Remove</span>
+                                          </button>
+                                        )}
+                                      </motion.div>
+                                    )}
+                                  </AnimatePresence>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               </div>
 
-              {/* Menu Body: Main Navigation Categories + Genres + Quick Utilities */}
-              <div className="flex-1 max-w-md">
-                {/* Main Categories & Genre List */}
-                <motion.div
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                  className="pt-1"
-                >
-                  <nav aria-label="Main Categories" className="space-y-2">
-                    {MENU_PRIMARY_CATEGORIES.map((item) => {
-                      if ('isRandom' in item && item.isRandom) {
-                        return (
-                          <button
-                            key={item.to}
-                            type="button"
-                            onClick={handleRandomClick}
-                            className="flex min-h-[44px] w-full items-center gap-2.5 text-left text-[26px] font-extrabold tracking-tight text-white/95 transition-transform hover:text-[#0A84FF] active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:text-[30px]"
-                          >
-                            <span>{item.label}</span>
-                            <Dices className="h-5 w-5 text-white/50" aria-hidden="true" />
-                          </button>
-                        );
+              {/* Bottom Pinned Profile Footer */}
+              <div className="border-t border-white/10 px-3 pt-3 pb-[max(env(safe-area-inset-bottom),0.875rem)]">
+                <div className="flex items-center gap-3 rounded-xl px-2 py-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleClose();
+                      if (!isAuthenticated) {
+                        requestAuth('/profile');
+                      } else {
+                        setProfileOpen(true);
                       }
-
-                      const currentFull = `${location.pathname}${location.search}`;
-                      const active =
-                        item.to === '/'
-                          ? location.pathname === '/'
-                          : currentFull === item.to || location.pathname.startsWith(item.to);
-
-                      return (
-                        <NavLink
-                          key={item.to}
-                          to={item.to}
-                          onClick={(e) => {
-                            if (
-                              !isAuthenticated &&
-                              (item.to === '/my' || item.to === '/profile')
-                            ) {
-                              e.preventDefault();
-                              handleClose();
-                              requestAuth(item.to);
-                              return;
-                            }
-                            handleClose();
-                          }}
-                          className={`flex min-h-[44px] items-center text-[26px] font-extrabold tracking-tight transition-transform focus-visible:outline-2 focus-visible:outline-[#0A84FF] active:scale-95 sm:text-[30px] ${
-                            active ? 'text-[#0A84FF]' : 'text-white hover:text-[#0A84FF]'
-                          }`}
-                        >
-                          {item.label}
-                        </NavLink>
-                      );
-                    })}
-                  </nav>
-
-                  {/* Categories Header & Divider (Image 4 1-to-1) */}
-                  <div className="mt-5">
-                    <Link
-                      to="/browse"
-                      onClick={handleClose}
-                      className="inline-flex min-h-[40px] items-center text-[21px] font-bold tracking-tight text-white transition-colors hover:text-[#0A84FF]"
-                    >
-                      Categories
-                    </Link>
-                    <div className="my-2 w-60 border-b border-white/15" aria-hidden="true" />
-                  </div>
-
-                  {/* Secondary Genre Links */}
-                  <nav aria-label="Genre Categories" className="mt-1.5 space-y-0.5">
-                    {MENU_GENRE_LINKS.map((item) => (
-                      <Link
-                        key={item.to}
-                        to={item.to}
-                        onClick={handleClose}
-                        className="flex min-h-[42px] items-center text-[17px] font-medium tracking-tight text-white/85 transition-transform hover:text-white active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
-                      >
-                        {item.label}
-                      </Link>
-                    ))}
-                  </nav>
-
-                  {/* Quick Utilities (Settings, Quick Search, Theme) */}
-                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/12 pt-4">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleClose();
-                        setQuickSearchOpen(true);
-                      }}
-                      className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold text-white transition-transform hover:bg-white/20 active:scale-95"
-                    >
-                      <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Quick Find (⌘K)</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleClose();
-                        openSettings();
-                      }}
-                      aria-label="Open settings"
-                      className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold text-white transition-transform hover:bg-white/20 active:scale-95"
-                    >
-                      <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Settings</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={toggleTheme}
-                      aria-label={isLight ? 'Switch to dark theme' : 'Switch to light theme'}
-                      className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-4 text-xs font-semibold text-white transition-transform hover:bg-white/20 active:scale-95"
-                    >
-                      {isLight ? (
-                        <>
-                          <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Dark</span>
-                        </>
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-white/70"
+                  >
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-[#1F1F23] text-xs font-bold text-white">
+                      {isAuthenticated && userProfile.avatarUrl ? (
+                        <img
+                          src={userProfile.avatarUrl}
+                          alt={userProfile.name}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : isAuthenticated ? (
+                        userInitials
                       ) : (
-                        <>
-                          <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Light</span>
-                        </>
+                        <User className="h-4 w-4 text-gray-300" aria-hidden="true" />
                       )}
-                    </button>
-                  </div>
-                </motion.div>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-white">
+                        {isAuthenticated ? userProfile.name : 'Guest'}
+                      </p>
+                      <p className="truncate text-xs text-gray-400 tabular-nums">
+                        {isAuthenticated ? `Level ${userLevel}` : 'Tap to sign in'}
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleClose();
+                      openSettings();
+                    }}
+                    aria-label="Open settings"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-white/10 hover:text-white active:scale-95"
+                  >
+                    <Settings className="h-[18px] w-[18px]" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
-            </div>
-          </motion.aside>
+            </motion.aside>
+          </div>
         )}
       </AnimatePresence>
     </>

@@ -1,5 +1,3 @@
-import { useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { PWAInstallButton } from '../PWAInstallButton';
@@ -7,9 +5,11 @@ import type {
   ArtworkStylePreference,
   InterfaceLanguage,
   ScoringFormat,
+  StartPageOption,
   TitleLanguagePreference,
 } from '../../utils/settingsData';
 import {
+  SettingsActionButton,
   SettingsRow,
   SettingsSection,
   SettingsSelect,
@@ -28,22 +28,51 @@ export function PreferencesTab() {
   const { isInstallable, isInstalled, isIOS } = usePWAInstall();
   const canShowPwaRow = !isInstalled && (isInstallable || isIOS);
 
-  const [sponsorModalOpen, setSponsorModalOpen] = useState(false);
+  const handleClearLocalCache = () => {
+    playUiFeedbackSound();
+    try {
+      const keepPrefixes = [
+        'fuyutsuki_auth_token',
+        'appletv_anime_library',
+        'appletv_anime_watched',
+        'appletv_anime_profile',
+        'appletv_anime_settings',
+        'fuyutsuki_read_notifications',
+        'fuyutsuki_blocked_accounts',
+        'fuyutsuki_muted_accounts',
+      ];
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (!key) continue;
+        if (key.includes('cache') || key.includes('metadata') || key.includes('artwork')) {
+          if (!keepPrefixes.some((prefix) => key.startsWith(prefix))) {
+            keysToRemove.push(key);
+          }
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {
+      // ignore storage errors
+    }
+    clearAppCache();
+    showToast('Cleared local caches safely');
+  };
 
   return (
     <div className="space-y-6">
-      <h2 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
+      <h2 className="text-2xl font-bold tracking-tight text-white">
         Preferences
       </h2>
 
-      {/* Browsing & language */}
-      <SettingsSection title="Browsing & language">
+      {/* General */}
+      <SettingsSection title="General">
         <SettingsRow label="Language" stacked>
           <SettingsSelect<InterfaceLanguage>
             label="Language"
             value={settings.language}
             options={[
-              { value: 'en-US', label: 'English (United States)' },
+              { value: 'en-US', label: 'English' },
               { value: 'ja-JP', label: '日本語 (Japanese)' },
               { value: 'es-ES', label: 'Español (Spanish)' },
               { value: 'fr-FR', label: 'Français (French)' },
@@ -56,11 +85,40 @@ export function PreferencesTab() {
         </SettingsRow>
 
         <SettingsRow
-          label="Autoplay hero clips"
-          description="Play video previews automatically on the home hero and series info pages."
+          label="Default Home tab / Start page"
+          description="Choose which page opens when launching Fuyutsuki."
+          stacked
+        >
+          <SettingsSelect<StartPageOption>
+            label="Start page"
+            value={settings.startPage}
+            options={[
+              { value: '/', label: 'Home' },
+              { value: '/discover', label: 'Discover' },
+              { value: '/schedule', label: 'Schedule' },
+              { value: '/my', label: 'My Fuyutsuki' },
+            ]}
+            onChange={(startPage) => updateSettings({ startPage })}
+          />
+        </SettingsRow>
+
+        <SettingsRow
+          label="Hide mature / NSFW content"
+          description="Exclude mature-rated series from Browse and search results."
         >
           <SettingsSwitch
-            label="Autoplay hero clips"
+            label="Hide mature / NSFW content"
+            checked={settings.matureFilter}
+            onChange={(matureFilter) => updateSettings({ matureFilter })}
+          />
+        </SettingsRow>
+
+        <SettingsRow
+          label="Autoplay trailers/previews"
+          description="Play video previews automatically on hero banners and detail pages."
+        >
+          <SettingsSwitch
+            label="Autoplay trailers/previews"
             checked={settings.autoplayHeroClips}
             onChange={(autoplayHeroClips) =>
               updateSettings({ autoplayHeroClips })
@@ -69,21 +127,22 @@ export function PreferencesTab() {
         </SettingsRow>
 
         <SettingsRow
-          label="Preview & trailer sound"
-          description="Play audio on home hero banners, card hover previews, and series info modals."
+          label="Reduce motion / animations"
+          description="Minimize transitions and motion effects across Fuyutsuki."
         >
           <SettingsSwitch
-            label="Preview & trailer sound"
-            checked={settings.previewTrailerSound}
-            onChange={(previewTrailerSound) =>
-              updateSettings({ previewTrailerSound })
-            }
+            label="Reduce motion / animations"
+            checked={settings.reduceMotion}
+            onChange={(reduceMotion) => updateSettings({ reduceMotion })}
           />
         </SettingsRow>
+      </SettingsSection>
 
+      {/* Catalog & Artwork */}
+      <SettingsSection title="Titles & artwork">
         <SettingsRow
           label="Title language"
-          description="How anime titles are displayed across cards, lists, and the player."
+          description="How anime titles appear across cards, lists, and the player."
         >
           <SettingsSelect<TitleLanguagePreference>
             label="Title language"
@@ -99,7 +158,7 @@ export function PreferencesTab() {
 
         <SettingsRow
           label="Artwork style"
-          description="Language preferred for posters, landscapes, and clearlogos."
+          description="Preferred style for posters, landscapes, and logos."
         >
           <SettingsSelect<ArtworkStylePreference>
             label="Artwork style"
@@ -112,13 +171,26 @@ export function PreferencesTab() {
             onChange={(artworkStyle) => updateSettings({ artworkStyle })}
           />
         </SettingsRow>
+
+        <SettingsRow
+          label="Preview & trailer sound"
+          description="Allow audio on hero clips and card hover previews."
+        >
+          <SettingsSwitch
+            label="Preview & trailer sound"
+            checked={settings.previewTrailerSound}
+            onChange={(previewTrailerSound) =>
+              updateSettings({ previewTrailerSound })
+            }
+          />
+        </SettingsRow>
       </SettingsSection>
 
       {/* Watch list & progress */}
       <SettingsSection title="Watch list & progress">
         <SettingsRow
           label="Auto-track watched episodes"
-          description="Automatically add shows to Watching and update your episode progress."
+          description="Automatically add shows to Watching and update progress."
         >
           <SettingsSwitch
             label="Auto-track watched episodes"
@@ -129,7 +201,7 @@ export function PreferencesTab() {
 
         <SettingsRow
           label="Watched threshold"
-          description="How much of an episode counts as completed for your list and history."
+          description="Percentage required to mark an episode complete."
         >
           <SettingsSelect<number>
             label="Watched threshold"
@@ -162,172 +234,41 @@ export function PreferencesTab() {
         </SettingsRow>
       </SettingsSection>
 
-      {/* Notifications */}
-      <SettingsSection title="Notifications">
-        <SettingsRow
-          label="Achievements and levels"
-          description="Tell me when I unlock an achievement or reach a new level."
-        >
-          <SettingsSwitch
-            label="Achievements and levels"
-            checked={settings.notifyAchievements}
-            onChange={(notifyAchievements) =>
-              updateSettings({ notifyAchievements })
-            }
-          />
-        </SettingsRow>
-
-        <SettingsRow
-          label="Shop drops"
-          description="Tell me when a new collection lands in the Shop."
-        >
-          <SettingsSwitch
-            label="Shop drops"
-            checked={settings.notifyShopDrops}
-            onChange={(notifyShopDrops) => updateSettings({ notifyShopDrops })}
-          />
-        </SettingsRow>
-      </SettingsSection>
-
-      {/* Content & App Install */}
-      <SettingsSection title="Content & app">
-        <SettingsRow
-          label="Safe mode filter"
-          description="Exclude mature-rated Ecchi tags from Browse results."
-        >
-          <SettingsSwitch
-            label="Safe mode filter"
-            checked={settings.matureFilter}
-            onChange={(matureFilter) => updateSettings({ matureFilter })}
-          />
-        </SettingsRow>
-
+      {/* Device & cache */}
+      <SettingsSection title="This device">
         {canShowPwaRow && (
           <SettingsRow
             label="Install App"
-            description="Install Fuyu as a standalone app on your device."
+            description="Install Fuyutsuki as a standalone app on your device."
           >
             <PWAInstallButton />
           </SettingsRow>
         )}
-      </SettingsSection>
 
-      {/* This device */}
-      <SettingsSection title="This device">
         <SettingsRow
-          label="Clear watch cache"
-          description="Clear playback resume timestamps while keeping your saved library."
+          label="Clear local cache"
+          description="Safely clear non-auth metadata and playback caches without signing out."
         >
-          <button
-            type="button"
-            onClick={() => {
-              playUiFeedbackSound();
-              clearAppCache();
-            }}
-            className="min-h-[40px] rounded-xl border border-black/15 bg-black/5 px-3.5 py-2 text-xs font-semibold text-gray-900 transition-colors hover:bg-black/10 dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10"
-          >
-            Clear Cache
-          </button>
+          <SettingsActionButton onClick={handleClearLocalCache}>
+            Clear cache
+          </SettingsActionButton>
         </SettingsRow>
 
         <SettingsRow
-          label="Reset this device"
-          description="Restore default player, subtitle, shortcut and theme settings on this device."
+          label="Reset settings"
+          description="Restore default appearance, playback, subtitle, and preference settings."
         >
-          <button
-            type="button"
+          <SettingsActionButton
+            variant="destructive"
             onClick={() => {
               playUiFeedbackSound();
               resetAllSettings();
             }}
-            className="min-h-[40px] rounded-xl border border-black/15 bg-black/5 px-4 py-2 text-xs font-semibold text-gray-900 transition-colors hover:bg-red-500/15 hover:text-red-500 dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:text-red-400"
           >
             Reset
-          </button>
+          </SettingsActionButton>
         </SettingsRow>
       </SettingsSection>
-
-      {/* Advertise */}
-      <SettingsSection title="Advertise">
-        <SettingsRow
-          label="Sponsor Fuyu"
-          description="Put your brand in front of anime fans: title sponsor, banners and pre-rolls."
-        >
-          <button
-            type="button"
-            onClick={() => setSponsorModalOpen(true)}
-            className="min-h-[40px] whitespace-nowrap rounded-xl border border-black/15 bg-black/5 px-3.5 py-2 text-xs font-semibold text-gray-900 transition-colors hover:bg-black/10 dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10"
-          >
-            See options
-          </button>
-        </SettingsRow>
-      </SettingsSection>
-
-      {/* Sponsor Modal */}
-      {sponsorModalOpen && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => setSponsorModalOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Sponsorship options"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#121214] p-5 text-white shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-pink-400" />
-                <h3 className="text-base font-bold">Sponsor Fuyu</h3>
-              </div>
-              <button
-                type="button"
-                aria-label="Close sponsor options"
-                onClick={() => setSponsorModalOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-2.5 text-xs">
-              <div className="rounded-xl border border-white/10 bg-black/40 p-3.5">
-                <p className="font-semibold text-white">Title Sponsorship</p>
-                <p className="mt-1 text-zinc-400">
-                  Featured placement across seasonal premieres and curated anime rows.
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/10 bg-black/40 p-3.5">
-                <p className="font-semibold text-white">Display & Pre-roll Units</p>
-                <p className="mt-1 text-zinc-400">
-                  Clean, non-intrusive placements tailored for anime communities.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setSponsorModalOpen(false)}
-                className="min-h-[40px] rounded-xl border border-white/15 px-3.5 text-xs font-semibold hover:bg-white/10"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSponsorModalOpen(false);
-                  showToast('Sponsorship inquiry link copied');
-                }}
-                className="min-h-[40px] rounded-xl bg-white px-4 text-xs font-bold text-black hover:bg-zinc-200"
-              >
-                Request media kit
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

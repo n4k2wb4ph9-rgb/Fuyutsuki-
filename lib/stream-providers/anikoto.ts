@@ -17,11 +17,16 @@ import {
 } from './types.ts';
 
 const DEFAULT_ANIKOTO_BASE = 'https://anikoto-api-glng.onrender.com';
+const DEFAULT_ANIKOTO_SITE_BASE = 'https://anikototv.bz';
 const MEGAPLAY_SOURCES = 'https://megaplay.buzz/stream/getSources';
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 const DATA_ID_RE = /\bdata-id=["'](\d+)["']/i;
+const WATCH_SLUG_RE = /\/watch\/([a-z0-9-]+)(?:\/|["'?])/gi;
+const HASHED_SLUG_RE = /-[a-z0-9]{4,6}$/i;
+const SEARCH_CACHE_TTL_MS = 15 * 60 * 1000;
+const slugSearchCache = new Map<string, { expiresAt: number; slugs: string[] }>();
 
 export function getAnikotoBaseUrl(): string {
   const raw =
@@ -31,16 +36,147 @@ export function getAnikotoBaseUrl(): string {
   return raw.replace(/\/+$/, '');
 }
 
+export function getAnikotoSiteBaseUrl(): string {
+  const raw = process.env.ANIKOTO_SITE_BASE?.trim() || DEFAULT_ANIKOTO_SITE_BASE;
+  return raw.replace(/\/+$/, '');
+}
+
 export function titleToAnikotoSlug(title: string): string {
   return title
     .trim()
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/['']/g, '')
+    .replace(/[\u2018\u2019'`]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 120);
+}
+
+/**
+ * Variant matching Anikoto's own slug convention where apostrophes become hyphens
+ * (e.g. "Journey's" -> "journey-s").
+ */
+export function titleToAnikotoHyphenSlug(title: string): string {
+  return title
+    .trim()
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 120);
+}
+
+function stripAnikotoHashSuffix(slug: string): string {
+  return slug.toLowerCase().replace(HASHED_SLUG_RE, '');
+}
+
+export function rankAnikotoSlugs(slugs: string[], title: string): string[] {
+  const compactTarget = titleToAnikotoSlug(title);
+  const hyphenTarget = titleToAnikotoHyphenSlug(title);
+  const targetTokens = new Set(hyphenTarget.split('-').filter((t) => t.length > 1));
+  const queryHasSeason = /\b(season\s*\d+|part\s*\d+|cour\s*\d+|s\d+|2nd|3rd|4th|ii|iii|iv|movie|ova|special|mini)\b/i.test(title);
+
+  const scored = Array.from(new Set(slugs.map((s) => s.toLowerCase().trim()).filter(Boolean)))
+    .map((slug) => {
+      const base = stripAnikotoHashSuffix(slug);
+      let score = 0;
+
+      if (base === hyphenTarget || base === compactTarget) {
+        score += 1000;
+      } else if (base.startsWith(hyphenTarget + '-') || base.startsWith(compactTarget + '-')) {
+        score += 400;
+      }
+
+      const baseTokens = base.split('-').filter((t) => t.length > 1);
+      if (targetTokens.size > 0 && baseTokens.length > 0) {
+        let overlap = 0;
+        for (const tok of baseTokens) {
+          if (targetTokens.has(tok)) overlap += 1;
+        }
+        score += (overlap / targetTokens.size) * 200;
+        score -= Math.max(0, baseTokens.length - targetTokens.size) * 18;
+      }
+
+      if (
+        !queryHasSeason &&
+        /-(season-\d+|part-\d+|cour-\d+|movie|ova|special|mini-anime|recap|chibi)(-|$)/i.test(base)
+      ) {
+        score -= 180;
+      }
+
+      return { slug, score };
+    })
+    .filter((entry) => entry.score > 40)
+    .sort((a, b) => b.score - a.score);
+
+  return scored.map((entry) => entry.slug);
+}
+
+export function extractAnikotoWatchSlugs(html: string): string[] {
+  const found: string[] = [];
+  const seen = new Set<string>();
+  for (const match of html.matchAll(WATCH_SLUG_RE)) {
+    const slug = match[1]?.toLowerCase();
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    found.push(slug);
+  }
+  return found;
+}
+
+export async function searchAnikotoSlugs(
+  title: string,
+  timeoutMs: number
+): Promise<string[]> {
+  const normalizedKey = titleToAnikotoSlug(title);
+  if (!normalizedKey) return [];
+
+  const cached = slugSearchCache.get(normalizedKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.slugs;
+  }
+
+  // Use concise primary keyword (before colon or first 4 words) so Anikoto filter returns exact matches
+  const primary = title
+    .replace(/[\u2018\u2019'`]/g, ' ')
+    .split(/[:\-–—]/)[0]
+    .trim();
+  const keyword =
+    primary.length >= 3
+      ? primary
+      : title.replace(/[\u2018\u2019'`]/g, ' ').split(/\s+/).slice(0, 4).join(' ').trim();
+  if (!keyword) return [];
+
+  const url = `${getAnikotoSiteBaseUrl()}/filter?keyword=${encodeURIComponent(keyword)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 6_000));
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'text/html,application/xhtml+xml',
+        'User-Agent': UA,
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const rawSlugs = extractAnikotoWatchSlugs(html);
+    const ranked = rankAnikotoSlugs(rawSlugs, title).slice(0, 5);
+    if (ranked.length > 0) {
+      slugSearchCache.set(normalizedKey, {
+        expiresAt: Date.now() + SEARCH_CACHE_TTL_MS,
+        slugs: ranked,
+      });
+    }
+    return ranked;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function buildAnikotoSlugCandidates(title?: string | null): string[] {
@@ -52,8 +188,10 @@ export function buildAnikotoSlugCandidates(title?: string | null): string[] {
     if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(cleaned)) {
       out.push(cleaned.toLowerCase());
     }
-    const fromTitle = titleToAnikotoSlug(cleaned);
-    if (fromTitle) out.push(fromTitle);
+    const hyphenSlug = titleToAnikotoHyphenSlug(cleaned);
+    if (hyphenSlug) out.push(hyphenSlug);
+    const compactSlug = titleToAnikotoSlug(cleaned);
+    if (compactSlug) out.push(compactSlug);
   };
 
   if (title) {
@@ -331,7 +469,22 @@ export class AnikotoProvider implements StreamProvider {
     }
 
     let lastErr = 'not found on Anikoto';
-    for (const slug of slugs.slice(0, 2)) {
+    const rawTitle = params.title?.trim() ?? '';
+    const candidateSlugs: string[] = [];
+
+    // If caller already supplied a hashed Anikoto slug, try it first without hitting search.
+    if (/^[a-z0-9]+(?:-[a-z0-9]+)*-[a-z0-9]{4,6}$/i.test(rawTitle)) {
+      candidateSlugs.push(rawTitle.toLowerCase());
+    } else if (rawTitle) {
+      const searched = await searchAnikotoSlugs(rawTitle, timeoutMs);
+      candidateSlugs.push(...searched);
+    }
+
+    for (const s of slugs) {
+      if (!candidateSlugs.includes(s)) candidateSlugs.push(s);
+    }
+
+    for (const slug of candidateSlugs.slice(0, 3)) {
       try {
         const animeId = await resolveAnimeId(base, slug, timeoutMs);
         if (!animeId) {

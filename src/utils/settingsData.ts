@@ -6,12 +6,15 @@ export type SettingsTab =
   | 'appearance'
   | 'playback'
   | 'subtitles'
+  | 'notifications'
   | 'preferences';
 
 export type ThemePreference = 'dark' | 'light' | 'system';
 export type ProfileNameFontId = 'sans' | 'serif' | 'mono' | 'rounded' | 'casual' | 'condensed' | 'impact';
 export type SoundVolumeMode = 'normal' | 'quiet' | 'off';
-export type ProfileVisibility = 'public' | 'private';
+export type ProfileVisibility = 'public' | 'friends' | 'private';
+export type EpisodeReminderTiming = 'air-time' | '15m' | '1h' | 'off';
+export type StartPageOption = '/' | '/discover' | '/schedule' | '/my';
 export type StreamServerPreference =
   | 'auto'
   | 'anikoto'
@@ -25,6 +28,26 @@ export type InterfaceLanguage = 'en-US' | 'ja-JP' | 'es-ES' | 'fr-FR';
 export type TitleLanguagePreference = 'english' | 'romaji' | 'native';
 export type ArtworkStylePreference = 'international' | 'japanese' | 'textless';
 export type ScoringFormat = '10-pt' | '100-pt' | '5-star' | 'smileys';
+export type VideoOutputPreset =
+  | 'native-edr'
+  | 'sdr-tone-mapped'
+  | 'compatibility'
+  | 'custom';
+export type ToneMappingMode =
+  | 'auto'
+  | 'bt.2390'
+  | 'mobius'
+  | 'reinhard'
+  | 'hable'
+  | 'gamma'
+  | 'clip'
+  | 'deband';
+
+export interface VideoTuningSettings {
+  outputPreset: VideoOutputPreset;
+  hdrPeakDetection: boolean;
+  toneMapping: ToneMappingMode;
+}
 
 export type SubtitlePresetId =
   | 'anikura'
@@ -54,11 +77,17 @@ export type SubtitleEdgeStyle =
   | 'raised'
   | 'none';
 
+export interface CustomFontEntry {
+  name: string;
+  dataUrl: string;
+}
+
 export interface SubtitleStyleSettings {
   preset: SubtitlePresetId;
   font: SubtitleFontId;
   customFontName?: string;
   customFontDataUrl?: string;
+  customFonts?: CustomFontEntry[];
   sizePercent: number;
   weight: SubtitleWeight;
   italic: boolean;
@@ -104,6 +133,7 @@ export interface AppSettingsState {
   preferredServerDub: StreamServerPreference;
   volumeBoost: number;
   anime4kUpscale: Anime4KMode;
+  videoTuning: VideoTuningSettings;
   autoplayNext: boolean;
   autoSkipIntro: boolean;
   seekStepSeconds: number;
@@ -121,6 +151,12 @@ export interface AppSettingsState {
   scoringFormat: ScoringFormat;
   notifyAchievements: boolean;
   notifyShopDrops: boolean;
+  notifyNewEpisodes: boolean;
+  notifySocial: boolean;
+  notifyAppUpdates: boolean;
+  episodeReminderTiming: EpisodeReminderTiming;
+  reduceMotion: boolean;
+  startPage: StartPageOption;
   matureFilter: boolean;
 }
 
@@ -204,6 +240,11 @@ export const DEFAULT_APP_SETTINGS: AppSettingsState = {
   preferredServerDub: 'auto',
   volumeBoost: 100,
   anime4kUpscale: 'off',
+  videoTuning: {
+    outputPreset: 'native-edr',
+    hdrPeakDetection: true,
+    toneMapping: 'auto',
+  },
   autoplayNext: true,
   autoSkipIntro: false,
   seekStepSeconds: 10,
@@ -221,13 +262,19 @@ export const DEFAULT_APP_SETTINGS: AppSettingsState = {
   scoringFormat: '10-pt',
   notifyAchievements: true,
   notifyShopDrops: true,
+  notifyNewEpisodes: true,
+  notifySocial: true,
+  notifyAppUpdates: true,
+  episodeReminderTiming: 'air-time',
+  reduceMotion: false,
+  startPage: '/',
   matureFilter: false,
 };
 
 export const PALETTE_PRESETS: PalettePreset[] = [
   {
     id: 'anikura',
-    name: 'Fuyu',
+    name: 'Fuyutsuki',
     dotColor: '#F472B6',
     glowGradient: 'linear-gradient(135deg, #27272A 0%, #52525B 45%, #F4F4F5 100%)',
     surfaceTint: 'rgba(255, 255, 255, 0.08)',
@@ -503,7 +550,7 @@ export const SUBTITLE_FONTS: Array<{
 export const SUBTITLE_PRESETS: SubtitlePresetDefinition[] = [
   {
     id: 'anikura',
-    name: 'Fuyu',
+    name: 'Fuyutsuki',
     patch: {
       font: 'sans',
       sizePercent: 100,
@@ -747,10 +794,195 @@ export function mergeSettingsWithDefaults(saved: unknown): AppSettingsState {
     subtitles: {
       ...DEFAULT_SUBTITLE_STYLE,
       ...rawSub,
+      customFonts: Array.isArray(rawSub.customFonts)
+        ? rawSub.customFonts.filter(
+            (f): f is CustomFontEntry =>
+              Boolean(f && typeof f.name === 'string' && typeof f.dataUrl === 'string')
+          )
+        : undefined,
     },
     keyboardShortcuts: {
       ...DEFAULT_KEYBOARD_SHORTCUTS,
       ...rawKeys,
     },
+    notifyNewEpisodes:
+      typeof obj.notifyNewEpisodes === 'boolean'
+        ? obj.notifyNewEpisodes
+        : DEFAULT_APP_SETTINGS.notifyNewEpisodes,
+    notifySocial:
+      typeof obj.notifySocial === 'boolean'
+        ? obj.notifySocial
+        : DEFAULT_APP_SETTINGS.notifySocial,
+    notifyAppUpdates:
+      typeof obj.notifyAppUpdates === 'boolean'
+        ? obj.notifyAppUpdates
+        : DEFAULT_APP_SETTINGS.notifyAppUpdates,
+    episodeReminderTiming:
+      obj.episodeReminderTiming === 'air-time' ||
+      obj.episodeReminderTiming === '15m' ||
+      obj.episodeReminderTiming === '1h' ||
+      obj.episodeReminderTiming === 'off'
+        ? obj.episodeReminderTiming
+        : DEFAULT_APP_SETTINGS.episodeReminderTiming,
+    reduceMotion:
+      typeof obj.reduceMotion === 'boolean'
+        ? obj.reduceMotion
+        : DEFAULT_APP_SETTINGS.reduceMotion,
+    startPage:
+      obj.startPage === '/' ||
+      obj.startPage === '/discover' ||
+      obj.startPage === '/schedule' ||
+      obj.startPage === '/my'
+        ? obj.startPage
+        : DEFAULT_APP_SETTINGS.startPage,
+    videoTuning: mergeVideoTuning(obj.videoTuning),
   };
 }
+
+export const DEFAULT_VIDEO_TUNING: VideoTuningSettings = {
+  outputPreset: 'native-edr',
+  hdrPeakDetection: true,
+  toneMapping: 'auto',
+};
+
+export const VIDEO_OUTPUT_PRESETS: Array<{
+  id: VideoOutputPreset;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: 'native-edr',
+    label: 'Native EDR',
+    description: 'Best for HDR-capable iPhones and iPads.',
+  },
+  {
+    id: 'sdr-tone-mapped',
+    label: 'SDR tone mapped',
+    description: 'More predictable whites and blacks on SDR-style output.',
+  },
+  {
+    id: 'compatibility',
+    label: 'Compatibility',
+    description: 'Closest to the older iOS MPV behavior.',
+  },
+  {
+    id: 'custom',
+    label: 'Custom',
+    description: 'Use your advanced values below.',
+  },
+];
+
+export const TONE_MAPPING_OPTIONS: Array<{
+  id: ToneMappingMode;
+  label: string;
+}> = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'bt.2390', label: 'BT.2390' },
+  { id: 'mobius', label: 'Mobius' },
+  { id: 'reinhard', label: 'Reinhard' },
+  { id: 'hable', label: 'Hable' },
+  { id: 'gamma', label: 'Gamma' },
+  { id: 'clip', label: 'Clip' },
+  { id: 'deband', label: 'Deband' },
+];
+
+const VALID_VIDEO_PRESETS = new Set<VideoOutputPreset>([
+  'native-edr',
+  'sdr-tone-mapped',
+  'compatibility',
+  'custom',
+]);
+
+const VALID_TONE_MAPPINGS = new Set<ToneMappingMode>([
+  'auto',
+  'bt.2390',
+  'mobius',
+  'reinhard',
+  'hable',
+  'gamma',
+  'clip',
+  'deband',
+]);
+
+export function mergeVideoTuning(raw: unknown): VideoTuningSettings {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_VIDEO_TUNING };
+  }
+  const obj = raw as Partial<VideoTuningSettings>;
+  return {
+    outputPreset:
+      obj.outputPreset && VALID_VIDEO_PRESETS.has(obj.outputPreset)
+        ? obj.outputPreset
+        : DEFAULT_VIDEO_TUNING.outputPreset,
+    hdrPeakDetection:
+      typeof obj.hdrPeakDetection === 'boolean'
+        ? obj.hdrPeakDetection
+        : DEFAULT_VIDEO_TUNING.hdrPeakDetection,
+    toneMapping:
+      obj.toneMapping && VALID_TONE_MAPPINGS.has(obj.toneMapping)
+        ? obj.toneMapping
+        : DEFAULT_VIDEO_TUNING.toneMapping,
+  };
+}
+
+/**
+ * Applies lightweight visual tone adjustments to HTML5 <video> output so
+ * tuning presets produce subtle, predictable feedback in browser playback.
+ */
+export function computeVideoTuningFilter(tuning: VideoTuningSettings): string | undefined {
+  if (tuning.outputPreset === 'native-edr' && tuning.toneMapping === 'auto') {
+    return undefined;
+  }
+  let brightness = 1;
+  let contrast = 1;
+  let saturate = 1;
+
+  if (tuning.outputPreset === 'sdr-tone-mapped') {
+    brightness = 0.99;
+    contrast = 0.96;
+    saturate = 0.97;
+  } else if (tuning.outputPreset === 'compatibility') {
+    contrast = 1.02;
+  }
+
+  switch (tuning.toneMapping) {
+    case 'bt.2390':
+      contrast *= 1.03;
+      break;
+    case 'mobius':
+      brightness *= 1.02;
+      break;
+    case 'reinhard':
+      contrast *= 0.96;
+      brightness *= 1.02;
+      break;
+    case 'hable':
+      contrast *= 1.05;
+      saturate *= 0.98;
+      break;
+    case 'gamma':
+      brightness *= 1.04;
+      break;
+    case 'clip':
+      contrast *= 1.06;
+      break;
+    case 'deband':
+      contrast *= 0.98;
+      saturate *= 1.02;
+      break;
+    case 'auto':
+    default:
+      break;
+  }
+
+  if (
+    Math.abs(brightness - 1) < 0.001 &&
+    Math.abs(contrast - 1) < 0.001 &&
+    Math.abs(saturate - 1) < 0.001
+  ) {
+    return undefined;
+  }
+
+  return `brightness(${brightness.toFixed(3)}) contrast(${contrast.toFixed(3)}) saturate(${saturate.toFixed(3)})`;
+}
+

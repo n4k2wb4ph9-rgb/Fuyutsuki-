@@ -228,7 +228,7 @@ export async function resolveStream(
         : provider.id === 'torrentio'
           ? 25_000
           : provider.id === 'anikoto'
-            ? 8_000
+            ? 14_000
             : 7_000
     );
     attemptedProviders.push(provider.id);
