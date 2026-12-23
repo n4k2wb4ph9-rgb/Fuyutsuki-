@@ -47,6 +47,9 @@ export interface VideoTuningSettings {
   outputPreset: VideoOutputPreset;
   hdrPeakDetection: boolean;
   toneMapping: ToneMappingMode;
+  brightness?: number;
+  contrast?: number;
+  saturation?: number;
 }
 
 export type SubtitlePresetId =
@@ -137,6 +140,7 @@ export interface AppSettingsState {
   autoplayNext: boolean;
   autoSkipIntro: boolean;
   seekStepSeconds: number;
+  playbackSpeed?: number;
   showFillerEpisodes: boolean;
   subtitlesEnabled: boolean;
   subtitles: SubtitleStyleSettings;
@@ -248,6 +252,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsState = {
   autoplayNext: true,
   autoSkipIntro: false,
   seekStepSeconds: 10,
+  playbackSpeed: 1,
   showFillerEpisodes: true,
   subtitlesEnabled: true,
   subtitles: DEFAULT_SUBTITLE_STYLE,
@@ -836,6 +841,13 @@ export function mergeSettingsWithDefaults(saved: unknown): AppSettingsState {
         ? obj.startPage
         : DEFAULT_APP_SETTINGS.startPage,
     videoTuning: mergeVideoTuning(obj.videoTuning),
+    playbackSpeed:
+      typeof obj.playbackSpeed === 'number' &&
+      Number.isFinite(obj.playbackSpeed) &&
+      obj.playbackSpeed >= 0.25 &&
+      obj.playbackSpeed <= 4
+        ? obj.playbackSpeed
+        : DEFAULT_APP_SETTINGS.playbackSpeed,
   };
 }
 
@@ -904,12 +916,17 @@ const VALID_TONE_MAPPINGS = new Set<ToneMappingMode>([
   'deband',
 ]);
 
+function clampVideoPercent(val: unknown, min: number, max: number): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+  return Math.round(Math.max(min, Math.min(max, val)));
+}
+
 export function mergeVideoTuning(raw: unknown): VideoTuningSettings {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ...DEFAULT_VIDEO_TUNING };
   }
   const obj = raw as Partial<VideoTuningSettings>;
-  return {
+  const merged: VideoTuningSettings = {
     outputPreset:
       obj.outputPreset && VALID_VIDEO_PRESETS.has(obj.outputPreset)
         ? obj.outputPreset
@@ -923,26 +940,43 @@ export function mergeVideoTuning(raw: unknown): VideoTuningSettings {
         ? obj.toneMapping
         : DEFAULT_VIDEO_TUNING.toneMapping,
   };
+  const brightness = clampVideoPercent(obj.brightness, 50, 150);
+  const contrast = clampVideoPercent(obj.contrast, 50, 150);
+  const saturation = clampVideoPercent(obj.saturation, 0, 200);
+  if (brightness !== undefined) merged.brightness = brightness;
+  if (contrast !== undefined) merged.contrast = contrast;
+  if (saturation !== undefined) merged.saturation = saturation;
+  return merged;
 }
 
 /**
- * Applies lightweight visual tone adjustments to HTML5 <video> output so
- * tuning presets produce subtle, predictable feedback in browser playback.
+ * Applies lightweight visual tone adjustments to HTML5 <video> output using
+ * standard CSS filters (brightness, contrast, saturate).
  */
 export function computeVideoTuningFilter(tuning: VideoTuningSettings): string | undefined {
-  if (tuning.outputPreset === 'native-edr' && tuning.toneMapping === 'auto') {
-    return undefined;
-  }
-  let brightness = 1;
-  let contrast = 1;
-  let saturate = 1;
+  const userBrightness =
+    typeof tuning.brightness === 'number' && Number.isFinite(tuning.brightness)
+      ? Math.max(0.5, Math.min(1.5, tuning.brightness / 100))
+      : 1;
+  const userContrast =
+    typeof tuning.contrast === 'number' && Number.isFinite(tuning.contrast)
+      ? Math.max(0.5, Math.min(1.5, tuning.contrast / 100))
+      : 1;
+  const userSaturate =
+    typeof tuning.saturation === 'number' && Number.isFinite(tuning.saturation)
+      ? Math.max(0, Math.min(2, tuning.saturation / 100))
+      : 1;
+
+  let brightness = userBrightness;
+  let contrast = userContrast;
+  let saturate = userSaturate;
 
   if (tuning.outputPreset === 'sdr-tone-mapped') {
-    brightness = 0.99;
-    contrast = 0.96;
-    saturate = 0.97;
+    brightness *= 0.99;
+    contrast *= 0.96;
+    saturate *= 0.97;
   } else if (tuning.outputPreset === 'compatibility') {
-    contrast = 1.02;
+    contrast *= 1.02;
   }
 
   switch (tuning.toneMapping) {

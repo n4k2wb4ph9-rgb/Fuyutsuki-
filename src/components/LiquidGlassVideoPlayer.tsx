@@ -98,10 +98,11 @@ export function LiquidGlassVideoPlayer() {
     );
   }, [activePlayer, anime]);
 
+  const isMovie = anime?.mediaFormat === 'MOVIE';
   const nextEpisode = useMemo(() => {
-    if (!episode) return undefined;
+    if (!episode || isMovie) return undefined;
     return episodes.find((ep) => ep.number > episode.number);
-  }, [episodes, episode]);
+  }, [episodes, episode, isMovie]);
 
   return (
     <AnimatePresence>
@@ -137,6 +138,29 @@ export function LiquidGlassVideoPlayer() {
             }
             posterUrl={playerArtwork}
             contentAdvisories={anime.contentAdvisories}
+            isMovie={isMovie}
+            ageRating={anime.rating}
+            playbackSpeed={settings.playbackSpeed ?? 1}
+            onPlaybackSpeedChange={(speed) => updateSettings({ playbackSpeed: speed })}
+            getEpisodeProgress={(sNum, eNum) => {
+              const match = watchHistory.find(
+                (item) =>
+                  item.animeId === anime.id &&
+                  item.season === sNum &&
+                  (item.episodeNumber ?? item.episode) === eNum
+              );
+              return match?.progress ?? 0;
+            }}
+            isEpisodeWatched={(sNum, eNum) => isEpisodeWatched(anime.id, sNum, eNum)}
+            nextEpisodeInfo={
+              nextEpisode
+                ? {
+                    episodeNumber: nextEpisode.number,
+                    title: nextEpisode.title || `Episode ${nextEpisode.number}`,
+                    imageUrl: nextEpisode.imageUrl,
+                  }
+                : undefined
+            }
             audioMode={audioMode}
             onAudioModeChange={(mode) => {
               setAudioMode(mode);

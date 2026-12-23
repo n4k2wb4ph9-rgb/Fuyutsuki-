@@ -136,4 +136,32 @@ test('mergeVideoTuning and computeVideoTuningFilter preserve defaults and valida
       toneMapping: 'hable',
     })?.includes('contrast(')
   );
+  const customFilter = computeVideoTuningFilter({
+    ...DEFAULT_VIDEO_TUNING,
+    outputPreset: 'custom',
+    brightness: 115,
+    contrast: 90,
+    saturation: 125,
+  });
+  assert.ok(customFilter?.includes('brightness(1.150)'));
+  assert.ok(customFilter?.includes('contrast(0.900)'));
+  assert.ok(customFilter?.includes('saturate(1.250)'));
 });
+
+test('buildTechnicalInfoData omits unknown fields instead of emitting dash placeholders', () => {
+  const data = buildTechnicalInfoData({
+    title: 'Your Name',
+    seasonNumber: 1,
+    episodeNumber: 1,
+    stream: null,
+    metrics: {},
+  });
+  assert.deepEqual(data.videoRows, []);
+  assert.deepEqual(data.audioRows, []);
+});
+
+test('parseContentWarnings does not invent severity when missing', () => {
+  const warnings = parseContentWarnings(['Violence']);
+  assert.deepEqual(warnings, [{ label: 'Violence', severity: '' }]);
+});
+

@@ -126,10 +126,24 @@ export function WatchPage() {
     seasons.find((s) => s.seasonNumber === seasonNum) ??
     seasons.find((s) => s.seasonNumber === 1) ??
     seasons.find((s) => s.seasonNumber > 0);
-  const episodes = activeSeason?.episodes ?? [];
+  const rawEpisodes = activeSeason?.episodes ?? [];
+  const isMovie = anime.mediaFormat === 'MOVIE';
+  const episodes = useMemo(() => {
+    if (isMovie || settings.showFillerEpisodes) return rawEpisodes;
+    return rawEpisodes.filter((ep) => {
+      const flagged = ep as unknown as { isFiller?: boolean; filler?: boolean };
+      if (flagged.isFiller || flagged.filler) return false;
+      return !/\(filler\)|\[filler\]/i.test(ep.title || '');
+    });
+  }, [rawEpisodes, settings.showFillerEpisodes, isMovie]);
   const activeEpisode =
-    episodes.find((ep) => ep.number === episodeNum) ?? episodes[0];
-  const nextEpisode = episodes.find((ep) => ep.number === episodeNum + 1);
+    episodes.find((ep) => ep.number === episodeNum) ??
+    rawEpisodes.find((ep) => ep.number === episodeNum) ??
+    episodes[0] ??
+    rawEpisodes[0];
+  const nextEpisode = isMovie
+    ? undefined
+    : episodes.find((ep) => ep.number > episodeNum);
 
   const watchHistoryRef = useRef(watchHistory);
   watchHistoryRef.current = watchHistory;
@@ -206,6 +220,29 @@ export function WatchPage() {
       }
       posterUrl={playerArtwork}
       contentAdvisories={anime.contentAdvisories}
+      isMovie={isMovie}
+      ageRating={anime.rating}
+      playbackSpeed={settings.playbackSpeed ?? 1}
+      onPlaybackSpeedChange={(speed) => updateSettings({ playbackSpeed: speed })}
+      getEpisodeProgress={(sNum, eNum) => {
+        const match = watchHistory.find(
+          (item) =>
+            item.animeId === anime.id &&
+            item.season === sNum &&
+            (item.episodeNumber ?? item.episode) === eNum
+        );
+        return match?.progress ?? 0;
+      }}
+      isEpisodeWatched={(sNum, eNum) => isEpisodeWatched(anime.id, sNum, eNum)}
+      nextEpisodeInfo={
+        nextEpisode
+          ? {
+              episodeNumber: nextEpisode.number,
+              title: nextEpisode.title || `Episode ${nextEpisode.number}`,
+              imageUrl: nextEpisode.imageUrl,
+            }
+          : undefined
+      }
       audioMode={audioMode}
       onAudioModeChange={(mode) => {
         setAudioMode(mode);

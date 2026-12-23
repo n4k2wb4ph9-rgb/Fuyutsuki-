@@ -1,43 +1,91 @@
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import type { ContentWarningItem } from '../../utils/playerMetadata';
 
 export interface PlayerContentWarningsProps {
   visible: boolean;
+  /** Real age certification from metadata (e.g. "TV-14", "PG-13") */
+  ageRating?: string;
+  /** Verified per-title advisory rows (from metadata or manual override JSON only) */
   warnings: ContentWarningItem[];
 }
 
 export function PlayerContentWarnings({
   visible,
+  ageRating,
   warnings,
 }: PlayerContentWarningsProps) {
-  if (warnings.length === 0) return null;
+  const prefersReducedMotion = useReducedMotion();
+  const normalizedRating =
+    ageRating && ageRating.trim() && !/^(nr|n\/a|unknown|tbd)$/i.test(ageRating.trim())
+      ? ageRating.trim()
+      : undefined;
+
+  const hasContent = warnings.length > 0 || Boolean(normalizedRating);
+  if (!hasContent) return null;
 
   return (
     <AnimatePresence>
       {visible && (
         <motion.div
           key="player-content-warnings"
-          initial={{ opacity: 0, x: -12 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -8 }}
-          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          className="pointer-events-none absolute top-6 left-6 z-[38] flex items-stretch gap-3"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: prefersReducedMotion ? 0.16 : 0.35, ease: [0.16, 1, 0.3, 1] }}
+          className="pointer-events-none absolute z-[38] flex items-stretch gap-3"
+          style={{
+            top: 'max(1.5rem, env(safe-area-inset-top))',
+            left: 'max(1.5rem, env(safe-area-inset-left))',
+          }}
           aria-label="Content advisories"
         >
-          <span
+          {/* Thin vertical line draws in from top via GPU scaleY */}
+          <motion.span
             aria-hidden="true"
-            className="w-0.5 shrink-0 rounded-full bg-white/80"
+            initial={prefersReducedMotion ? { scaleY: 1 } : { scaleY: 0 }}
+            animate={{ scaleY: 1 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.38, ease: [0.22, 1, 0.36, 1] }}
+            className="w-0.5 origin-top shrink-0 rounded-full bg-white/85"
           />
           <ul className="flex flex-col gap-1.5 py-0.5">
-            {warnings.map((item) => (
-              <li
+            {normalizedRating && (
+              <motion.li
+                initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{
+                  duration: prefersReducedMotion ? 0 : 0.28,
+                  delay: prefersReducedMotion ? 0 : 0.16,
+                  ease: [0.16, 1, 0.3, 1],
+                }}
+                className="text-sm leading-tight drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]"
+              >
+                <span className="font-bold tracking-wide text-white">
+                  {normalizedRating}
+                </span>
+              </motion.li>
+            )}
+            {warnings.map((item, idx) => (
+              <motion.li
                 key={item.label}
+                initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{
+                  duration: prefersReducedMotion ? 0 : 0.28,
+                  delay: prefersReducedMotion
+                    ? 0
+                    : 0.22 + (idx + (normalizedRating ? 1 : 0)) * 0.08,
+                  ease: [0.16, 1, 0.3, 1],
+                }}
                 className="text-sm leading-tight drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]"
               >
                 <span className="font-bold text-white">{item.label}</span>
-                <span className="mx-1.5 text-white/60">·</span>
-                <span className="font-normal text-white/75">{item.severity}</span>
-              </li>
+                {item.severity && (
+                  <>
+                    <span className="mx-1.5 text-white/60">·</span>
+                    <span className="font-normal text-white/80">{item.severity}</span>
+                  </>
+                )}
+              </motion.li>
             ))}
           </ul>
         </motion.div>

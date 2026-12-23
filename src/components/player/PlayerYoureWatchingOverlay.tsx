@@ -1,36 +1,48 @@
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
 export interface PlayerYoureWatchingOverlayProps {
   visible: boolean;
   title: string;
   logoUrl?: string;
+  isMovie?: boolean;
   seasonNumber: number;
   episodeNumber: number;
   episodeTitle: string;
   episodeDescription?: string;
 }
 
+/**
+ * Shared left-side "You're watching" overlay shown both on the paused-idle
+ * screen (>2s paused with no input) and alongside right-side player panels.
+ */
 export function PlayerYoureWatchingOverlay({
   visible,
   title,
   logoUrl,
+  isMovie = false,
   seasonNumber,
   episodeNumber,
   episodeTitle,
   episodeDescription,
 }: PlayerYoureWatchingOverlayProps) {
+  const prefersReducedMotion = useReducedMotion();
+
   return (
     <AnimatePresence>
       {visible && (
         <motion.div
           key="player-youre-watching"
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 12 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 10 }}
-          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-          className="pointer-events-none absolute bottom-10 left-6 z-[46] max-w-[38vw] min-w-[210px] sm:left-8"
+          exit={{ opacity: 0, y: prefersReducedMotion ? 0 : 8 }}
+          transition={{ duration: prefersReducedMotion ? 0.16 : 0.28, ease: [0.16, 1, 0.3, 1] }}
+          style={{
+            bottom: 'max(2.5rem, env(safe-area-inset-bottom))',
+            left: 'max(1.5rem, env(safe-area-inset-left))',
+          }}
+          className="pointer-events-none absolute z-[46] max-w-[38vw] min-w-[210px]"
         >
-          <p className="text-sm font-medium text-white/70">You&apos;re watching</p>
+          <p className="text-sm font-medium text-white/75">You&apos;re watching</p>
 
           <div className="mt-2.5">
             {logoUrl ? (
@@ -47,9 +59,11 @@ export function PlayerYoureWatchingOverlay({
             )}
           </div>
 
-          <p className="mt-3 text-sm font-semibold text-white/90">
-            S{seasonNumber} E{episodeNumber}
-          </p>
+          {!isMovie && (
+            <p className="mt-3 text-sm font-semibold text-white/90">
+              S{seasonNumber} E{episodeNumber}
+            </p>
+          )}
           <h2 className="mt-0.5 text-2xl font-bold leading-tight tracking-tight text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.8)] sm:text-3xl">
             {episodeTitle}
           </h2>

@@ -60,7 +60,7 @@ export function parseContentWarnings(
 
     result.push({
       label,
-      severity: severity || 'Advisory',
+      severity,
     });
     if (result.length >= 4) break;
   }
@@ -219,36 +219,43 @@ export function buildTechnicalInfoData(params: {
     stream?.providerId ? `Source: ${providerName}` : undefined,
   ].filter(Boolean);
 
-  const videoRows: Array<{ label: string; value: string }> = [
-    { label: 'Codec', value: videoCodec ?? '—' },
-    {
-      label: 'Resolution',
-      value:
-        metrics.width && metrics.height
-          ? `${metrics.width}×${metrics.height}${resShort ? ` (${resShort})` : ''}`
-          : resShort ?? '—',
-    },
-    {
+  const videoRows: Array<{ label: string; value: string }> = [];
+  if (videoCodec) {
+    videoRows.push({ label: 'Codec', value: videoCodec });
+  }
+  const resolutionValue =
+    metrics.width && metrics.height
+      ? `${metrics.width}×${metrics.height}${resShort ? ` (${resShort})` : ''}`
+      : resShort;
+  if (resolutionValue) {
+    videoRows.push({ label: 'Resolution', value: resolutionValue });
+  }
+  if (metrics.frameRate && Number.isFinite(metrics.frameRate) && metrics.frameRate > 0) {
+    videoRows.push({
       label: 'Frame Rate',
-      value:
-        metrics.frameRate && Number.isFinite(metrics.frameRate) && metrics.frameRate > 0
-          ? `${metrics.frameRate.toFixed(3).replace(/\.?0+$/, '')} fps`
-          : '—',
-    },
-  ];
+      value: `${metrics.frameRate.toFixed(3).replace(/\.?0+$/, '')} fps`,
+    });
+  }
+  if (bitrate) {
+    videoRows.push({ label: 'Bitrate', value: bitrate });
+  }
 
-  const audioRows: Array<{ label: string; value: string }> = [
-    { label: 'Codec', value: audioCodec ?? '—' },
-    { label: 'Channels', value: metrics.audioChannels ?? '—' },
-    {
+  const audioRows: Array<{ label: string; value: string }> = [];
+  if (audioCodec) {
+    audioRows.push({ label: 'Codec', value: audioCodec });
+  }
+  if (metrics.audioChannels) {
+    audioRows.push({ label: 'Channels', value: metrics.audioChannels });
+  }
+  if (metrics.sampleRateHz && metrics.sampleRateHz > 0) {
+    audioRows.push({
       label: 'Sample Rate',
-      value:
-        metrics.sampleRateHz && metrics.sampleRateHz > 0
-          ? `${(metrics.sampleRateHz / 1000).toFixed(1)} kHz`
-          : '—',
-    },
-    { label: 'Language', value: metrics.audioLanguage ?? '—' },
-  ];
+      value: `${(metrics.sampleRateHz / 1000).toFixed(1)} kHz`,
+    });
+  }
+  if (metrics.audioLanguage) {
+    audioRows.push({ label: 'Language', value: metrics.audioLanguage });
+  }
 
   return {
     providerName,
