@@ -47,7 +47,6 @@ export function TmdbPosterArtwork({
     <div ref={wrapperRef} className="h-full w-full">
       <ArtworkDisplay
         imageUrl={tmdbPosterUrl || fallbackImageUrl}
-        preferredPosterUrl={tmdbPosterUrl}
         alt={alt}
         title={tmdbPosterUrl ? undefined : title}
         anime={anime}
