@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, Pencil, Star } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import {
-  RATING_VALUES,
   applyUserRating,
   computeRatingSummary,
   formatRelativeTime,
@@ -15,6 +14,7 @@ import {
   type AnimeReviewsData,
   type StarRating,
 } from '../utils/reviewsStorage';
+import { StarRatingRow } from '../components/StarRatingRow';
 import { WriteReviewModal } from '../components/WriteReviewModal';
 
 type ReviewSortMode = 'newest' | 'highest' | 'lowest';
@@ -177,28 +177,13 @@ export function ReviewsPage() {
             </div>
           </div>
 
-          <div className="mt-4 flex flex-col gap-3 border-t border-white/10 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
-              {RATING_VALUES.map((score) => {
-                const selected = userRating === score;
-                return (
-                  <button
-                    key={score}
-                    type="button"
-                    onClick={() => handleRate(score)}
-                    aria-label={`Rate ${score} out of 10`}
-                    aria-pressed={selected}
-                    className={`flex h-9 w-full min-w-[32px] items-center justify-center rounded-full border text-xs font-bold tabular-nums transition-colors ${
-                      selected
-                        ? 'border-white bg-white text-black'
-                        : 'border-white/15 bg-[#111111] text-white/80 hover:border-white/40 hover:text-white'
-                    }`}
-                  >
-                    {score}
-                  </button>
-                );
-              })}
-            </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3.5">
+            <StarRatingRow
+              value={userRating}
+              onRate={handleRate}
+              size="sm"
+              ariaLabel={`Rate ${animeTitle}`}
+            />
             <button
               type="button"
               onClick={() => setModalOpen(true)}

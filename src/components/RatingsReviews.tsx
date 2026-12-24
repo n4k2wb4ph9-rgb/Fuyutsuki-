@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ChevronRight, Pencil, Star } from 'lucide-react';
 import {
-  RATING_VALUES,
   applyUserRating,
   computeRatingSummary,
   formatRelativeTime,
@@ -15,6 +14,7 @@ import {
   type AnimeReviewsData,
   type StarRating,
 } from '../utils/reviewsStorage';
+import { StarRatingRow } from './StarRatingRow';
 import { WriteReviewModal } from './WriteReviewModal';
 
 export interface RatingsReviewsProps {
@@ -110,29 +110,12 @@ export function RatingsReviews({
 
   const targetRouteId = routeAnimeId || animeId;
 
-  const renderScorePicker = () => (
-    <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
-      {RATING_VALUES.map((score) => {
-        const selected = userRating === score;
-        return (
-          <motion.button
-            key={score}
-            type="button"
-            whileTap={{ scale: 0.9 }}
-            onClick={() => handleRate(score)}
-            aria-label={`Rate ${score} out of 10`}
-            aria-pressed={selected}
-            className={`flex h-9 w-full min-w-[32px] items-center justify-center rounded-full border text-xs font-bold tabular-nums transition-colors ${
-              selected
-                ? 'border-white bg-white text-black'
-                : 'border-white/15 bg-[#111111] text-white/80 hover:border-white/40 hover:text-white'
-            }`}
-          >
-            {score}
-          </motion.button>
-        );
-      })}
-    </div>
+  const renderStarPicker = () => (
+    <StarRatingRow
+      value={userRating}
+      onRate={handleRate}
+      ariaLabel={`Rate ${animeTitle}`}
+    />
   );
 
   return (
@@ -160,24 +143,22 @@ export function RatingsReviews({
 
         {!hasRatings ? (
           <div className="py-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-white">
+                <p className="text-[15px] font-semibold text-white">
                   Be the first to rate
                 </p>
-                <p className="mt-0.5 truncate text-xs text-gray-400">
+                <p className="mt-0.5 truncate text-[13px] text-gray-400">
                   {animeTitle}
                 </p>
               </div>
-              <div className="w-full sm:w-auto sm:min-w-[340px]">
-                {renderScorePicker()}
-              </div>
+              {renderStarPicker()}
             </div>
 
             <button
               type="button"
               onClick={() => setModalOpen(true)}
-              className="mt-4 inline-flex items-center gap-2 rounded-lg border border-white/12 bg-[#111111] px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-white hover:text-black"
+              className="mt-4 inline-flex items-center gap-2 rounded-lg border border-white/12 bg-[#111111] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white hover:text-black"
             >
               <Pencil className="h-4 w-4" aria-hidden="true" />
               <span>Write a review</span>
@@ -236,19 +217,17 @@ export function RatingsReviews({
             </div>
 
             <div className="mt-5 border-t border-white/10 pt-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center justify-between gap-4">
                 <span className="text-[15px] font-medium text-gray-300">
-                  Tap to Rate {userRating ? `(${userRating}/10)` : ''}
+                  Tap to Rate
                 </span>
-                <div className="w-full sm:w-auto sm:min-w-[340px]">
-                  {renderScorePicker()}
-                </div>
+                {renderStarPicker()}
               </div>
 
               <button
                 type="button"
                 onClick={() => setModalOpen(true)}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg border border-white/12 bg-[#111111] px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-white hover:text-black"
+                className="mt-4 inline-flex items-center gap-2 rounded-lg border border-white/12 bg-[#111111] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white hover:text-black"
               >
                 <Pencil className="h-4 w-4" aria-hidden="true" />
                 <span>Write a review</span>
