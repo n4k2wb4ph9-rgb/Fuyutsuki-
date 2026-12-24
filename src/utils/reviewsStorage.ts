@@ -1,4 +1,5 @@
-export type StarRating = 1 | 2 | 3 | 4 | 5;
+export type StarRating = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+export type Rating10 = StarRating;
 
 export interface AnimeReview {
   id: string;
@@ -11,6 +12,7 @@ export interface AnimeReview {
 export type RatingDistribution = Record<StarRating, number>;
 
 export interface AnimeReviewsData {
+  scale?: 10;
   ratingCounts: RatingDistribution;
   reviews: AnimeReview[];
 }
@@ -30,7 +32,9 @@ export interface ReviewStorageLike {
   key?(index: number): string | null;
 }
 
-export const STAR_ROWS: readonly StarRating[] = [5, 4, 3, 2, 1];
+export const STAR_ROWS: readonly StarRating[] = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+export const RATING_VALUES: readonly StarRating[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+export const RATING_SCALE = 10;
 export const REVIEWS_STORAGE_PREFIX = 'reviews_';
 export const USER_RATING_STORAGE_PREFIX = 'user_rating_';
 export const MAX_REVIEW_LENGTH = 5000;
@@ -44,11 +48,23 @@ export function getUserRatingStorageKey(animeId: string): string {
 }
 
 export function createEmptyRatingCounts(): RatingDistribution {
-  return { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  return {
+    1: 0,
+    2: 0,
+    3: 0,
+    4: 0,
+    5: 0,
+    6: 0,
+    7: 0,
+    8: 0,
+    9: 0,
+    10: 0,
+  };
 }
 
 export function createEmptyReviewsData(): AnimeReviewsData {
   return {
+    scale: RATING_SCALE,
     ratingCounts: createEmptyRatingCounts(),
     reviews: [],
   };
@@ -59,8 +75,18 @@ export function isValidStarRating(value: unknown): value is StarRating {
     typeof value === 'number' &&
     Number.isInteger(value) &&
     value >= 1 &&
-    value <= 5
+    value <= 10
   );
+}
+
+/** Converts legacy 1–5 star ratings to the canonical 1–10 scale. */
+function convertLegacyRating(value: unknown): StarRating | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  if (rounded >= 1 && rounded <= 5) {
+    return (rounded * 2) as StarRating;
+  }
+  return null;
 }
 
 function sanitizeCount(value: unknown): number {
@@ -68,10 +94,15 @@ function sanitizeCount(value: unknown): number {
   return Math.floor(value);
 }
 
-function sanitizeReview(raw: unknown): AnimeReview | null {
+function sanitizeReview(raw: unknown, isScale10: boolean): AnimeReview | null {
   if (!raw || typeof raw !== 'object') return null;
   const candidate = raw as Record<string, unknown>;
-  if (!isValidStarRating(candidate.rating)) return null;
+  const rating = isScale10
+    ? isValidStarRating(candidate.rating)
+      ? candidate.rating
+      : null
+    : convertLegacyRating(candidate.rating);
+  if (!rating) return null;
   const text = typeof candidate.text === 'string' ? candidate.text.trim() : '';
   if (!text) return null;
   const username =
@@ -90,7 +121,7 @@ function sanitizeReview(raw: unknown): AnimeReview | null {
   return {
     id,
     username,
-    rating: candidate.rating,
+    rating,
     text,
     createdAt,
   };
@@ -100,68 +131,80 @@ export function parseReviewsData(raw: string | null): AnimeReviewsData {
   if (!raw) return createEmptyReviewsData();
   try {
     const parsed = JSON.parse(raw) as unknown;
+    // Legacy array format was always 1–5 star ratings.
     if (Array.isArray(parsed)) {
       const reviews = parsed
-        .map(sanitizeReview)
+        .map((item) => sanitizeReview(item, false))
         .filter((item): item is AnimeReview => item !== null);
       const ratingCounts = createEmptyRatingCounts();
       for (const review of reviews) {
         ratingCounts[review.rating] += 1;
       }
-      return { ratingCounts, reviews };
+      return { scale: RATING_SCALE, ratingCounts, reviews };
     }
     if (!parsed || typeof parsed !== 'object') {
       return createEmptyReviewsData();
     }
     const obj = parsed as Record<string, unknown>;
+    const rawCounts = obj.ratingCounts as Record<string, unknown> | undefined;
+    const hasHighBucket = Boolean(
+      rawCounts &&
+        typeof rawCounts === 'object' &&
+        ([6, 7, 8, 9, 10] as const).some((k) => k in rawCounts || String(k) in rawCounts)
+    );
+    const isScale10 = obj.scale === RATING_SCALE || hasHighBucket;
+
     const reviews = Array.isArray(obj.reviews)
       ? obj.reviews
-          .map(sanitizeReview)
+          .map((item) => sanitizeReview(item, isScale10))
           .filter((item): item is AnimeReview => item !== null)
       : [];
-    const rawCounts = obj.ratingCounts as Record<string, unknown> | undefined;
+
     const ratingCounts = createEmptyRatingCounts();
     if (rawCounts && typeof rawCounts === 'object') {
-      for (const star of STAR_ROWS) {
-        ratingCounts[star] = sanitizeCount(rawCounts[star] ?? rawCounts[String(star)]);
+      if (isScale10) {
+        for (const score of STAR_ROWS) {
+          ratingCounts[score] = sanitizeCount(rawCounts[score] ?? rawCounts[String(score)]);
+        }
+      } else {
+        // Legacy 1–5 bucket counts map to even 2, 4, 6, 8, 10 buckets.
+        for (const legacyStar of [1, 2, 3, 4, 5] as const) {
+          const mapped = (legacyStar * 2) as StarRating;
+          ratingCounts[mapped] = sanitizeCount(
+            rawCounts[legacyStar] ?? rawCounts[String(legacyStar)]
+          );
+        }
       }
     } else {
       for (const review of reviews) {
         ratingCounts[review.rating] += 1;
       }
     }
-    return { ratingCounts, reviews };
+    return { scale: RATING_SCALE, ratingCounts, reviews };
   } catch {
     return createEmptyReviewsData();
   }
 }
 
 export function computeRatingSummary(data: AnimeReviewsData): RatingSummary {
-  const distribution: RatingDistribution = {
-    1: sanitizeCount(data.ratingCounts[1]),
-    2: sanitizeCount(data.ratingCounts[2]),
-    3: sanitizeCount(data.ratingCounts[3]),
-    4: sanitizeCount(data.ratingCounts[4]),
-    5: sanitizeCount(data.ratingCounts[5]),
-  };
+  const distribution = createEmptyRatingCounts();
   let totalCount = 0;
   let weightedSum = 0;
-  for (const star of STAR_ROWS) {
-    const count = distribution[star];
+  for (const score of STAR_ROWS) {
+    const count = sanitizeCount(data.ratingCounts[score]);
+    distribution[score] = count;
     totalCount += count;
-    weightedSum += count * star;
+    weightedSum += count * score;
   }
 
   const average =
     totalCount > 0 ? Math.round((weightedSum / totalCount) * 10) / 10 : 0;
 
-  const percentages: Record<StarRating, number> = {
-    1: totalCount > 0 ? Math.round((distribution[1] / totalCount) * 100) : 0,
-    2: totalCount > 0 ? Math.round((distribution[2] / totalCount) * 100) : 0,
-    3: totalCount > 0 ? Math.round((distribution[3] / totalCount) * 100) : 0,
-    4: totalCount > 0 ? Math.round((distribution[4] / totalCount) * 100) : 0,
-    5: totalCount > 0 ? Math.round((distribution[5] / totalCount) * 100) : 0,
-  };
+  const percentages = createEmptyRatingCounts();
+  for (const score of STAR_ROWS) {
+    percentages[score] =
+      totalCount > 0 ? Math.round((distribution[score] / totalCount) * 100) : 0;
+  }
 
   return { average, totalCount, distribution, percentages };
 }
@@ -171,12 +214,16 @@ export function applyUserRating(
   nextRating: StarRating,
   previousUserRating: StarRating | null
 ): AnimeReviewsData {
-  const ratingCounts: RatingDistribution = { ...data.ratingCounts };
+  const ratingCounts: RatingDistribution = {
+    ...createEmptyRatingCounts(),
+    ...data.ratingCounts,
+  };
   if (previousUserRating && ratingCounts[previousUserRating] > 0) {
     ratingCounts[previousUserRating] -= 1;
   }
   ratingCounts[nextRating] += 1;
   return {
+    scale: RATING_SCALE,
     ratingCounts,
     reviews: data.reviews,
   };
@@ -201,6 +248,7 @@ export function prependReview(
   return {
     savedReview,
     nextData: {
+      scale: RATING_SCALE,
       ratingCounts: withRating.ratingCounts,
       reviews: [savedReview, ...withRating.reviews],
     },
@@ -212,7 +260,7 @@ export function validateReviewDraft(
   text: string
 ): { ok: true; rating: StarRating; text: string } | { ok: false; error: string } {
   if (!isValidStarRating(rating)) {
-    return { ok: false, error: 'Please select a star rating before submitting.' };
+    return { ok: false, error: 'Please select a rating from 1 to 10 before submitting.' };
   }
   const trimmed = text.trim();
   if (!trimmed) {
@@ -296,12 +344,21 @@ export function saveAnimeReviewsData(
   const target = getBrowserStorage(storage);
   if (!target || !animeId) return;
   try {
-    target.setItem(getReviewsStorageKey(animeId), JSON.stringify(data));
+    const payload: AnimeReviewsData = {
+      ...data,
+      scale: RATING_SCALE,
+    };
+    target.setItem(getReviewsStorageKey(animeId), JSON.stringify(payload));
   } catch {
     // Ignore storage quota errors
   }
 }
 
+/**
+ * Loads the user's rating on the canonical 1–10 scale.
+ * New values are stored as JSON `{ value, scale: 10 }` so a 1–10 score of 1–5
+ * is never misread as a legacy 5-star rating. Legacy bare values 1–5 convert via `* 2`.
+ */
 export function loadUserAnimeRating(
   animeId: string,
   storage?: ReviewStorageLike | null
@@ -311,8 +368,23 @@ export function loadUserAnimeRating(
   try {
     const raw = target.getItem(getUserRatingStorageKey(animeId));
     if (!raw) return null;
-    const parsed = Number(raw);
-    return isValidStarRating(parsed) ? parsed : null;
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('{')) {
+      const parsed = JSON.parse(trimmed) as { value?: unknown; scale?: unknown };
+      if (parsed && parsed.scale === RATING_SCALE && isValidStarRating(parsed.value)) {
+        return parsed.value;
+      }
+      if (parsed && parsed.scale === 5) {
+        return convertLegacyRating(parsed.value);
+      }
+      return null;
+    }
+    const numeric = Number(trimmed);
+    if (!Number.isFinite(numeric)) return null;
+    if (numeric >= 1 && numeric <= 5) {
+      return convertLegacyRating(numeric);
+    }
+    return isValidStarRating(numeric) ? numeric : null;
   } catch {
     return null;
   }
@@ -327,8 +399,14 @@ export function saveUserAnimeRating(
   if (!target || !animeId) return;
   try {
     const key = getUserRatingStorageKey(animeId);
-    if (rating === null) target.removeItem(key);
-    else target.setItem(key, String(rating));
+    if (rating === null) {
+      target.removeItem(key);
+    } else if (isValidStarRating(rating)) {
+      target.setItem(
+        key,
+        JSON.stringify({ value: rating, scale: RATING_SCALE })
+      );
+    }
   } catch {
     // Ignore storage quota errors
   }

@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, Pencil, Star } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import {
-  STAR_ROWS,
+  RATING_VALUES,
   applyUserRating,
   computeRatingSummary,
   formatRelativeTime,
@@ -19,7 +19,13 @@ import { WriteReviewModal } from '../components/WriteReviewModal';
 
 type ReviewSortMode = 'newest' | 'highest' | 'lowest';
 
-const RATING_STARS: readonly StarRating[] = [1, 2, 3, 4, 5];
+const BUCKET_ROWS: ReadonlyArray<{ label: string; scores: readonly StarRating[] }> = [
+  { label: '9–10', scores: [9, 10] },
+  { label: '7–8', scores: [7, 8] },
+  { label: '5–6', scores: [5, 6] },
+  { label: '3–4', scores: [3, 4] },
+  { label: '1–2', scores: [1, 2] },
+];
 
 interface ReviewsLocationState {
   reviewKey?: string;
@@ -71,13 +77,16 @@ export function ReviewsPage() {
     return list;
   }, [reviewsData.reviews, sortMode]);
 
-  const handleRate = (star: StarRating) => {
-    const nextData = applyUserRating(reviewsData, star, userRating);
+  const handleRate = (score: StarRating) => {
+    const nextData = applyUserRating(reviewsData, score, userRating);
     setReviewsData(nextData);
-    setUserRating(star);
+    setUserRating(score);
     saveAnimeReviewsData(reviewKey, nextData);
-    saveUserAnimeRating(reviewKey, star);
-    showToast(`Rated ${star} ${star === 1 ? 'star' : 'stars'}`);
+    saveUserAnimeRating(reviewKey, score);
+    window.dispatchEvent(
+      new CustomEvent('fuyutsuki:rating-updated', { detail: { animeId: reviewKey, rating: score } })
+    );
+    showToast(`Rated ${score}/10`);
   };
 
   const handleSubmitReview = (payload: { rating: StarRating; text: string }) => {
@@ -94,6 +103,9 @@ export function ReviewsPage() {
     setUserRating(payload.rating);
     saveAnimeReviewsData(reviewKey, nextData);
     saveUserAnimeRating(reviewKey, payload.rating);
+    window.dispatchEvent(
+      new CustomEvent('fuyutsuki:rating-updated', { detail: { animeId: reviewKey, rating: payload.rating } })
+    );
     showToast('Review posted');
   };
 
@@ -127,66 +139,70 @@ export function ReviewsPage() {
       </header>
 
       <main className="mx-auto max-w-3xl px-4 pt-4 sm:px-8">
-        {/* Compact Summary + Tap to Rate */}
         <section className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
           <div className="grid grid-cols-[auto_1fr] items-center gap-6">
             <div className="min-w-[76px] text-center">
               <div className="text-4xl leading-none font-black tracking-tight text-white tabular-nums">
                 {summary.totalCount > 0 ? summary.average.toFixed(1) : '0.0'}
               </div>
-              <p className="mt-1 text-xs text-gray-400">out of 5</p>
+              <p className="mt-1 text-xs text-gray-400">out of 10</p>
             </div>
             <div className="space-y-1">
-              {STAR_ROWS.map((rowStars) => (
-                <div key={rowStars} className="grid grid-cols-[44px_1fr] items-center gap-2">
-                  <div className="flex items-center justify-end gap-[1px]">
-                    {Array.from({ length: rowStars }).map((_, idx) => (
-                      <Star
-                        key={idx}
-                        className="h-2 w-2 fill-gray-400 text-gray-400"
-                        aria-hidden="true"
+              {BUCKET_ROWS.map((row) => {
+                const count = row.scores.reduce(
+                  (acc, s) => acc + summary.distribution[s],
+                  0
+                );
+                const percent =
+                  summary.totalCount > 0
+                    ? Math.round((count / summary.totalCount) * 100)
+                    : 0;
+                return (
+                  <div key={row.label} className="grid grid-cols-[40px_1fr] items-center gap-2">
+                    <span className="text-right text-[11px] font-medium text-gray-400 tabular-nums">
+                      {row.label}
+                    </span>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-white transition-all duration-300"
+                        style={{ width: `${percent}%` }}
                       />
-                    ))}
+                    </div>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className="h-full rounded-full bg-white transition-all duration-300"
-                      style={{ width: `${summary.percentages[rowStars]}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
               <p className="pt-1 text-right text-xs text-gray-400 tabular-nums">
                 {summary.totalCount} {summary.totalCount === 1 ? 'Rating' : 'Ratings'}
               </p>
             </div>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3.5">
-            <div className="flex items-center gap-1">
-              {RATING_STARS.map((star) => (
-                <button
-                  key={star}
-                  type="button"
-                  onClick={() => handleRate(star)}
-                  aria-label={`Rate ${star} out of 5 stars`}
-                  className="rounded-lg p-1 transition-colors hover:bg-white/10"
-                >
-                  <Star
-                    className={`h-5 w-5 ${
-                      star <= (userRating ?? 0)
-                        ? 'fill-white text-white'
-                        : 'fill-transparent text-white/45'
+          <div className="mt-4 flex flex-col gap-3 border-t border-white/10 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
+              {RATING_VALUES.map((score) => {
+                const selected = userRating === score;
+                return (
+                  <button
+                    key={score}
+                    type="button"
+                    onClick={() => handleRate(score)}
+                    aria-label={`Rate ${score} out of 10`}
+                    aria-pressed={selected}
+                    className={`flex h-9 w-full min-w-[32px] items-center justify-center rounded-full border text-xs font-bold tabular-nums transition-colors ${
+                      selected
+                        ? 'border-white bg-white text-black'
+                        : 'border-white/15 bg-[#111111] text-white/80 hover:border-white/40 hover:text-white'
                     }`}
-                    strokeWidth={1.6}
-                  />
-                </button>
-              ))}
+                  >
+                    {score}
+                  </button>
+                );
+              })}
             </div>
             <button
               type="button"
               onClick={() => setModalOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-white/12 bg-[#111111] px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-white hover:text-black"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-white/12 bg-[#111111] px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-white hover:text-black"
             >
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Write a review</span>
@@ -262,21 +278,12 @@ export function ReviewsPage() {
                   </div>
 
                   <div
-                    className="mt-1.5 flex items-center gap-0.5"
-                    aria-label={`${review.rating} out of 5 stars`}
+                    className="mt-1.5 inline-flex items-center gap-1 text-xs font-bold text-white tabular-nums"
+                    aria-label={`${review.rating} out of 10`}
                   >
-                    {RATING_STARS.map((star) => (
-                      <Star
-                        key={star}
-                        className={`h-3.5 w-3.5 ${
-                          star <= review.rating
-                            ? 'fill-white text-white'
-                            : 'fill-transparent text-white/25'
-                        }`}
-                        strokeWidth={1.6}
-                        aria-hidden="true"
-                      />
-                    ))}
+                    <Star className="h-3.5 w-3.5 fill-white text-white" aria-hidden="true" />
+                    <span>{review.rating}</span>
+                    <span className="font-normal text-gray-400">/ 10</span>
                   </div>
 
                   <p className="mt-2.5 text-sm leading-relaxed text-white/85 whitespace-pre-wrap">

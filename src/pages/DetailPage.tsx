@@ -2,11 +2,13 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronRight, Link2 } from 'lucide-react';
 import {
+  createFallbackAnimeEntry,
   type AnimeEntry,
   type CastMember,
   type EpisodeItem,
   type SeasonData,
 } from '../types/anime';
+import { AnimeCoverTrigger } from '../components/AnimeCoverTrigger';
 import { fetchAnimeById, fetchSequelChain } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import {
@@ -1269,13 +1271,31 @@ export function DetailPage() {
               />
             </Link>
             <div className="scrollbar-hidden -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
-              {relatedCards.map((rel) => (
+              {relatedCards.map((rel) => {
+                const relAnime = {
+                  ...createFallbackAnimeEntry(rel.id),
+                  ...getAnimeById(rel.id),
+                  id: rel.id,
+                  title: rel.title,
+                  englishTitle: 'englishTitle' in rel ? rel.englishTitle : undefined,
+                  romajiTitle: 'romajiTitle' in rel ? rel.romajiTitle : undefined,
+                  nativeTitle: rel.nativeTitle,
+                  posterUrl: rel.posterUrl,
+                  artTheme: rel.artTheme || anime.artTheme,
+                  genre: rel.genre || 'Anime',
+                };
+                return (
                 <motion.div
                   key={rel.id}
                   whileTap={{ scale: 0.97 }}
                   className="w-[114px] shrink-0 sm:w-[152px]"
                 >
-                  <Link to={`/anime/${rel.id}`} className="block text-left">
+                  <AnimeCoverTrigger
+                    anime={relAnime}
+                    onActivate={() => navigate(`/anime/${rel.id}`)}
+                    ariaLabel={rel.title}
+                    className="block text-left"
+                  >
                     <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-white/10 bg-[#0A0A0A]">
                       <ArtworkDisplay
                         imageUrl={rel.posterUrl}
@@ -1292,9 +1312,10 @@ export function DetailPage() {
                     <p className="truncate text-[11px] text-gray-400 sm:text-xs">
                       {rel.nativeTitle || rel.genre || 'Anime'}
                     </p>
-                  </Link>
+                  </AnimeCoverTrigger>
                 </motion.div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}

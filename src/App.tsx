@@ -15,6 +15,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProtectedRoute } from './components/ProtectedRoute';
+import { CollectibleCard } from './components/CollectibleCard';
 
 const LiquidGlassVideoPlayer = React.lazy(() =>
   import('./components/LiquidGlassVideoPlayer').then((module) => ({
@@ -537,6 +538,7 @@ function AppShell() {
       <AuthModal />
       <SettingsModal />
       <QuickSearchModal />
+      <CollectibleCard />
       <OfflineIndicator />
       <ToastBanner />
     </div>

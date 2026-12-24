@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ChevronRight, Pencil, Star } from 'lucide-react';
 import {
-  STAR_ROWS,
+  RATING_VALUES,
   applyUserRating,
   computeRatingSummary,
   formatRelativeTime,
@@ -26,7 +26,13 @@ export interface RatingsReviewsProps {
   onNotify?: (message: string) => void;
 }
 
-const RATING_STARS: readonly StarRating[] = [1, 2, 3, 4, 5];
+const BUCKET_ROWS: ReadonlyArray<{ label: string; scores: readonly StarRating[] }> = [
+  { label: '9–10', scores: [9, 10] },
+  { label: '7–8', scores: [7, 8] },
+  { label: '5–6', scores: [5, 6] },
+  { label: '3–4', scores: [3, 4] },
+  { label: '1–2', scores: [1, 2] },
+];
 
 export function RatingsReviews({
   animeId,
@@ -43,14 +49,21 @@ export function RatingsReviews({
   const [userRating, setUserRating] = useState<StarRating | null>(() =>
     loadUserAnimeRating(animeId)
   );
-  const [hoveredStar, setHoveredStar] = useState<number | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
   useEffect(() => {
     setReviewsData(loadAnimeReviewsData(animeId));
     setUserRating(loadUserAnimeRating(animeId));
-    setHoveredStar(null);
     setModalOpen(false);
+  }, [animeId]);
+
+  useEffect(() => {
+    const syncRating = () => {
+      setReviewsData(loadAnimeReviewsData(animeId));
+      setUserRating(loadUserAnimeRating(animeId));
+    };
+    window.addEventListener('fuyutsuki:rating-updated', syncRating);
+    return () => window.removeEventListener('fuyutsuki:rating-updated', syncRating);
   }, [animeId]);
 
   useEffect(() => {
@@ -66,13 +79,14 @@ export function RatingsReviews({
     summary.totalCount === 1 ? 'Rating' : 'Ratings'
   }`;
 
-  const handleRate = (star: StarRating) => {
-    const nextData = applyUserRating(reviewsData, star, userRating);
+  const handleRate = (score: StarRating) => {
+    const nextData = applyUserRating(reviewsData, score, userRating);
     setReviewsData(nextData);
-    setUserRating(star);
+    setUserRating(score);
     saveAnimeReviewsData(animeId, nextData);
-    saveUserAnimeRating(animeId, star);
-    onNotify?.(`Rated ${star} ${star === 1 ? 'star' : 'stars'}`);
+    saveUserAnimeRating(animeId, score);
+    window.dispatchEvent(new CustomEvent('fuyutsuki:rating-updated', { detail: { animeId, rating: score } }));
+    onNotify?.(`Rated ${score}/10`);
   };
 
   const handleSubmitReview = (payload: { rating: StarRating; text: string }) => {
@@ -90,11 +104,36 @@ export function RatingsReviews({
     setUserRating(payload.rating);
     saveAnimeReviewsData(animeId, nextData);
     saveUserAnimeRating(animeId, payload.rating);
+    window.dispatchEvent(new CustomEvent('fuyutsuki:rating-updated', { detail: { animeId, rating: payload.rating } }));
     onNotify?.('Review posted');
   };
 
-  const activeRateValue = hoveredStar ?? userRating ?? 0;
   const targetRouteId = routeAnimeId || animeId;
+
+  const renderScorePicker = () => (
+    <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
+      {RATING_VALUES.map((score) => {
+        const selected = userRating === score;
+        return (
+          <motion.button
+            key={score}
+            type="button"
+            whileTap={{ scale: 0.9 }}
+            onClick={() => handleRate(score)}
+            aria-label={`Rate ${score} out of 10`}
+            aria-pressed={selected}
+            className={`flex h-9 w-full min-w-[32px] items-center justify-center rounded-full border text-xs font-bold tabular-nums transition-colors ${
+              selected
+                ? 'border-white bg-white text-black'
+                : 'border-white/15 bg-[#111111] text-white/80 hover:border-white/40 hover:text-white'
+            }`}
+          >
+            {score}
+          </motion.button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <>
@@ -120,9 +159,8 @@ export function RatingsReviews({
         </div>
 
         {!hasRatings ? (
-          /* Empty State matching Image 6 */
           <div className="py-4">
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-white">
                   Be the first to rate
@@ -131,35 +169,8 @@ export function RatingsReviews({
                   {animeTitle}
                 </p>
               </div>
-              <div
-                className="flex shrink-0 items-center gap-0.5 sm:gap-1"
-                onMouseLeave={() => setHoveredStar(null)}
-              >
-                {RATING_STARS.map((star) => {
-                  const filled = star <= activeRateValue;
-                  return (
-                    <motion.button
-                      key={star}
-                      type="button"
-                      whileTap={{ scale: 0.85 }}
-                      onMouseEnter={() => setHoveredStar(star)}
-                      onClick={() => handleRate(star)}
-                      aria-label={`Rate ${star} out of 5 stars`}
-                      aria-pressed={userRating === star}
-                      className="rounded-lg p-1 transition-colors hover:bg-white/10"
-                    >
-                      <Star
-                        className={`h-6 w-6 transition-colors ${
-                          filled
-                            ? 'fill-white text-white'
-                            : 'fill-transparent text-white/45'
-                        }`}
-                        strokeWidth={1.6}
-                        aria-hidden="true"
-                      />
-                    </motion.button>
-                  );
-                })}
+              <div className="w-full sm:w-auto sm:min-w-[340px]">
+                {renderScorePicker()}
               </div>
             </div>
 
@@ -173,7 +184,6 @@ export function RatingsReviews({
             </button>
           </div>
         ) : (
-          /* Populated State */
           <>
             <div className="mt-4 grid grid-cols-[auto_1fr] items-center gap-6 sm:gap-10">
               <div className="min-w-[84px] text-center">
@@ -181,30 +191,29 @@ export function RatingsReviews({
                   {displayScore}
                 </div>
                 <p className="mt-1.5 text-sm font-medium text-gray-400">
-                  out of 5
+                  out of 10
                 </p>
               </div>
 
               <div className="min-w-0">
                 <div className="space-y-1.5">
-                  {STAR_ROWS.map((rowStars) => {
-                    const percent = summary.percentages[rowStars];
+                  {BUCKET_ROWS.map((row) => {
+                    const count = row.scores.reduce(
+                      (acc, s) => acc + summary.distribution[s],
+                      0
+                    );
+                    const percent =
+                      summary.totalCount > 0
+                        ? Math.round((count / summary.totalCount) * 100)
+                        : 0;
                     return (
                       <div
-                        key={rowStars}
-                        className="grid grid-cols-[54px_1fr] items-center gap-2.5"
+                        key={row.label}
+                        className="grid grid-cols-[44px_1fr] items-center gap-2.5"
                       >
-                        <div
-                          className="flex items-center justify-end gap-[2px]"
-                          aria-hidden="true"
-                        >
-                          {Array.from({ length: rowStars }).map((_, idx) => (
-                            <Star
-                              key={idx}
-                              className="h-2 w-2 fill-gray-400 text-gray-400"
-                            />
-                          ))}
-                        </div>
+                        <span className="text-right text-[11px] font-medium text-gray-400 tabular-nums">
+                          {row.label}
+                        </span>
                         <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                           <motion.div
                             initial={false}
@@ -227,39 +236,12 @@ export function RatingsReviews({
             </div>
 
             <div className="mt-5 border-t border-white/10 pt-4">
-              <div className="flex items-center justify-between gap-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <span className="text-[15px] font-medium text-gray-300">
-                  Tap to Rate
+                  Tap to Rate {userRating ? `(${userRating}/10)` : ''}
                 </span>
-                <div
-                  className="flex items-center gap-1"
-                  onMouseLeave={() => setHoveredStar(null)}
-                >
-                  {RATING_STARS.map((star) => {
-                    const filled = star <= activeRateValue;
-                    return (
-                      <motion.button
-                        key={star}
-                        type="button"
-                        whileTap={{ scale: 0.85 }}
-                        onMouseEnter={() => setHoveredStar(star)}
-                        onClick={() => handleRate(star)}
-                        aria-label={`Rate ${star} out of 5 stars`}
-                        aria-pressed={userRating === star}
-                        className="rounded-lg p-1 transition-colors hover:bg-white/10"
-                      >
-                        <Star
-                          className={`h-6 w-6 transition-colors ${
-                            filled
-                              ? 'fill-white text-white'
-                              : 'fill-transparent text-white/45'
-                          }`}
-                          strokeWidth={1.6}
-                          aria-hidden="true"
-                        />
-                      </motion.button>
-                    );
-                  })}
+                <div className="w-full sm:w-auto sm:min-w-[340px]">
+                  {renderScorePicker()}
                 </div>
               </div>
 
@@ -300,21 +282,12 @@ export function RatingsReviews({
                     </div>
 
                     <div
-                      className="mt-1.5 flex items-center gap-0.5"
-                      aria-label={`${review.rating} out of 5 stars`}
+                      className="mt-1.5 inline-flex items-center gap-1 text-xs font-bold text-white tabular-nums"
+                      aria-label={`${review.rating} out of 10`}
                     >
-                      {RATING_STARS.map((star) => (
-                        <Star
-                          key={star}
-                          className={`h-3.5 w-3.5 ${
-                            star <= review.rating
-                              ? 'fill-white text-white'
-                              : 'fill-transparent text-white/25'
-                          }`}
-                          strokeWidth={1.6}
-                          aria-hidden="true"
-                        />
-                      ))}
+                      <Star className="h-3.5 w-3.5 fill-white text-white" aria-hidden="true" />
+                      <span>{review.rating}</span>
+                      <span className="font-normal text-gray-400">/ 10</span>
                     </div>
 
                     <p className="mt-2.5 line-clamp-3 text-sm leading-relaxed text-white/80">

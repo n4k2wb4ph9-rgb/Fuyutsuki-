@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ChevronRight } from 'lucide-react';
 import { fetchAnimeById } from '../api/anilist';
@@ -10,6 +10,7 @@ import {
   useAnimeTitleResolver,
 } from './AnimeTitleText';
 import { ContinueWatchingCard } from './ContinueWatchingCard';
+import { AnimeCoverTrigger } from './AnimeCoverTrigger';
 import { useAppState } from '../context/AppStateContext';
 import { deriveContinueWatchingItems } from '../utils/continueWatchingData';
 
@@ -166,6 +167,7 @@ export function HomeContinueWatchingCarousel() {
 }
 
 export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
+  const navigate = useNavigate();
   const getAnimeTitle = useAnimeTitleResolver();
   if (items.length === 0) return null;
 
@@ -199,11 +201,11 @@ export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
               whileTap={{ scale: 0.96 }}
               className="w-[144px] shrink-0 sm:w-[168px]"
             >
-              <Link
-                to={`/anime/${show.id}`}
-                state={{ anime: show }}
-                aria-label={`#${rank} ${getAnimeTitle(show)}, ${show.genre}`}
-                className="group relative block aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E] focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+              <AnimeCoverTrigger
+                anime={show}
+                onActivate={() => navigate(`/anime/${show.id}`, { state: { anime: show } })}
+                ariaLabel={`#${rank} ${getAnimeTitle(show)}, ${show.genre}`}
+                className="group relative block aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E]"
               >
                 <ArtworkDisplay
                   imageUrl={show.posterUrl}
@@ -239,7 +241,7 @@ export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
                     {show.genre}
                   </p>
                 </div>
-              </Link>
+              </AnimeCoverTrigger>
             </motion.div>
           );
         })}
@@ -261,6 +263,7 @@ export function HomePosterCarousel({
   to,
   items,
 }: HomePosterCarouselProps) {
+  const navigate = useNavigate();
   const getAnimeTitle = useAnimeTitleResolver();
   if (items.length === 0) return null;
 
@@ -296,11 +299,11 @@ export function HomePosterCarousel({
             whileTap={{ scale: 0.96 }}
             className="w-[136px] shrink-0 sm:w-[162px]"
           >
-            <Link
-              to={`/anime/${item.id}`}
-              state={{ anime: item }}
-              aria-label={getAnimeTitle(item)}
-              className="group block text-left focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+            <AnimeCoverTrigger
+              anime={item}
+              onActivate={() => navigate(`/anime/${item.id}`, { state: { anime: item } })}
+              ariaLabel={getAnimeTitle(item)}
+              className="group block text-left"
             >
               <div className="aspect-[2/3] w-full overflow-hidden rounded-[14px] border border-white/10 bg-[#1C1C1E] sm:rounded-2xl">
                 <ArtworkDisplay
@@ -319,7 +322,7 @@ export function HomePosterCarousel({
               <p className="truncate text-[11px] font-medium text-white/60">
                 {item.genre || item.categoryLabel || 'Anime'}
               </p>
-            </Link>
+            </AnimeCoverTrigger>
           </motion.div>
         ))}
       </div>

@@ -24,6 +24,7 @@ import { splitDetailTitle } from '../utils/detailFormatters';
 import { formatHomeHeroMeta } from '../utils/homeCarousels';
 import { getAnimeDisplayTitle } from '../utils/animePresentation';
 import { buildLogoCrossfadeKey } from '../services/artworkResolver';
+import { useLongPress } from '../hooks/useLongPress';
 
 const STATUS_OPTIONS: WatchStatus[] = [
   'watching',
@@ -79,7 +80,16 @@ export function HomeHeroSection({
     getWatchStatus,
     setWatchStatus,
     settings,
+    openCollectibleCard,
+    anyModalOpen,
   } = useAppState();
+
+  const heroLongPress = useLongPress({
+    disabled: anyModalOpen || !activeAnime,
+    onLongPress: (el) => {
+      if (activeAnime) openCollectibleCard(activeAnime, el);
+    },
+  });
 
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -177,15 +187,31 @@ export function HomeHeroSection({
                     drag="x"
                     dragConstraints={{ left: 0, right: 0 }}
                     dragElastic={0.18}
-                    onDragStart={() => onPauseChange(true)}
+                    onDragStart={() => {
+                      heroLongPress.cancel();
+                      onPauseChange(true);
+                    }}
                     onDragEnd={handleHeroDragEnd}
-                    onClick={() =>
+                    onPointerDown={heroLongPress.bind.onPointerDown}
+                    onPointerMove={heroLongPress.bind.onPointerMove}
+                    onPointerUp={heroLongPress.bind.onPointerUp}
+                    onPointerCancel={heroLongPress.bind.onPointerCancel}
+                    onTouchCancel={heroLongPress.bind.onTouchCancel}
+                    onContextMenu={heroLongPress.bind.onContextMenu}
+                    onClickCapture={heroLongPress.bind.onClickCapture}
+                    onClick={() => {
+                      if (heroLongPress.shouldSuppressClick()) return;
                       navigate(`/anime/${activeAnime.id}`, {
                         state: { anime: activeAnime },
-                      })
-                    }
-                    className="absolute inset-0 cursor-grab active:cursor-grabbing touch-pan-y"
-                    style={{ touchAction: 'pan-y' }}
+                      });
+                    }}
+                    className="no-cover-callout absolute inset-0 cursor-grab active:cursor-grabbing touch-pan-y"
+                    style={{
+                      touchAction: 'pan-y',
+                      WebkitTouchCallout: 'none',
+                      WebkitUserSelect: 'none',
+                      userSelect: 'none',
+                    }}
                   >
                     {/* Hero backdrop: ambient blur fill + sharper foreground (avoids zoomed low-res poster) */}
                     <div className="relative h-full w-full overflow-hidden">

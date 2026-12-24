@@ -9,6 +9,11 @@ import {
 } from '../utils/settingsData';
 export type { AppSettingsState, SettingsTab, SubtitleStyleSettings } from '../utils/settingsData';
 import { clearAllUserRatingHighlights } from '../utils/reviewsStorage';
+import {
+  canAutoCompleteOnWatch,
+  formatCardDate,
+  shouldPreserveCompletedAt,
+} from '../utils/collectibleCard';
 import React, {
   createContext,
   useContext,
@@ -220,6 +225,23 @@ interface AppStateContextValue {
   markNotificationRead: (id: string) => void;
   clearAllNotifications: () => void;
   hasUnreadNotifications: boolean;
+  completedAtMap: Record<string, number>;
+  getCompletedAt: (animeId: string) => number | null;
+  markAnimeCompleted: (animeId: string, title?: string) => { alreadyCompleted: boolean; completedAt: number };
+  recordCompletionIfFinal: (params: {
+    animeId: string;
+    totalEpisodes?: number | null;
+    animeStatus?: string | null;
+    isMovie?: boolean;
+    currentEpisode?: number | null;
+    currentTime?: number | null;
+    duration?: number | null;
+    ended?: boolean;
+  }) => void;
+  activeCard: { anime: AnimeEntry; sourceRect?: { left: number; top: number; width: number; height: number } | null } | null;
+  openCollectibleCard: (anime: AnimeEntry, sourceEl?: HTMLElement | null) => void;
+  closeCollectibleCard: () => void;
+  anyModalOpen: boolean;
 }
 
 const STORAGE_KEYS = {
@@ -231,6 +253,7 @@ const STORAGE_KEYS = {
   history: CONTINUE_WATCHING_STORAGE_KEY,
   settings: 'anikura_settings_v1',
   profile: 'anikura_profile_v1',
+  completedAt: 'fuyutsuki_completed_at_v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -1078,6 +1101,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       setWatchStatusMap((prev) => setAnimeWatchStatus(prev, animeId, status));
+      if (status === 'completed') {
+        setCompletedAtMap((prev) => {
+          const { value, preserved } = shouldPreserveCompletedAt(prev[animeId], Date.now());
+          if (preserved) return prev;
+          const next = { ...prev, [animeId]: value };
+          writeStorage(STORAGE_KEYS.completedAt, next);
+          return next;
+        });
+      }
       if (status) {
         setLibraryIds((prev) => (prev.includes(animeId) ? prev : [animeId, ...prev]));
         showToast(
@@ -1639,6 +1671,114 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return notifications.some((n) => !n.read) || scheduledShowIds.length > 0;
   }, [notifications, scheduledShowIds]);
 
+  const [completedAtMap, setCompletedAtMap] = useState<Record<string, number>>(() => {
+    const raw = readRecord<unknown>(STORAGE_KEYS.completedAt);
+    const cleaned: Record<string, number> = {};
+    for (const [key, value] of Object.entries(raw)) {
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+        cleaned[key] = value;
+      }
+    }
+    return cleaned;
+  });
+  const completedAtRef = useRef<Record<string, number>>(completedAtMap);
+  useEffect(() => {
+    completedAtRef.current = completedAtMap;
+  }, [completedAtMap]);
+
+  const getCompletedAt = useCallback(
+    (animeId: string): number | null => {
+      const value = completedAtMap[animeId];
+      return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+    },
+    [completedAtMap]
+  );
+
+  const markAnimeCompleted = useCallback(
+    (animeId: string, title?: string): { alreadyCompleted: boolean; completedAt: number } => {
+      const existing = completedAtRef.current[animeId];
+      const { value, preserved } = shouldPreserveCompletedAt(existing, Date.now());
+      if (preserved) {
+        const formatted = formatCardDate(value);
+        showToast(formatted ? `Already marked completed · ${formatted}` : 'Already marked completed');
+        return { alreadyCompleted: true, completedAt: value };
+      }
+      const next = { ...completedAtRef.current, [animeId]: value };
+      completedAtRef.current = next;
+      setCompletedAtMap(next);
+      writeStorage(STORAGE_KEYS.completedAt, next);
+      if (isAuthenticatedRef.current) {
+        setWatchStatusMap((prev) => setAnimeWatchStatus(prev, animeId, 'completed'));
+      }
+      showToast(title ? `Marked ${title} completed` : 'Marked as completed');
+      return { alreadyCompleted: false, completedAt: value };
+    },
+    [showToast]
+  );
+
+  const recordCompletionIfFinal = useCallback(
+    (params: {
+      animeId: string;
+      totalEpisodes?: number | null;
+      animeStatus?: string | null;
+      isMovie?: boolean;
+      currentEpisode?: number | null;
+      currentTime?: number | null;
+      duration?: number | null;
+      ended?: boolean;
+    }) => {
+      if (!params.animeId) return;
+      if (!canAutoCompleteOnWatch(params)) return;
+      const existing = completedAtRef.current[params.animeId];
+      const { value, preserved } = shouldPreserveCompletedAt(existing, Date.now());
+      if (preserved) return;
+      const next = { ...completedAtRef.current, [params.animeId]: value };
+      completedAtRef.current = next;
+      setCompletedAtMap(next);
+      writeStorage(STORAGE_KEYS.completedAt, next);
+      if (isAuthenticatedRef.current) {
+        setWatchStatusMap((prev) => setAnimeWatchStatus(prev, params.animeId, 'completed'));
+      }
+    },
+    []
+  );
+
+  const [activeCard, setActiveCard] = useState<{
+    anime: AnimeEntry;
+    sourceRect?: { left: number; top: number; width: number; height: number } | null;
+  } | null>(null);
+
+  const anyModalOpen = Boolean(
+    activePlayer || isSettingsOpen || isProfileOpen || isAuthOpen || isQuickSearchOpen || activeCard
+  );
+
+  const openCollectibleCard = useCallback(
+    (anime: AnimeEntry, sourceEl?: HTMLElement | null) => {
+      if (!anime?.id) return;
+      if (activePlayer || isSettingsOpen || isProfileOpen || isAuthOpen || isQuickSearchOpen || activeCard) {
+        return;
+      }
+      let sourceRect: { left: number; top: number; width: number; height: number } | null = null;
+      if (sourceEl && typeof sourceEl.getBoundingClientRect === 'function') {
+        const rect = sourceEl.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          sourceRect = {
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height,
+          };
+        }
+      }
+      setActiveCard({ anime, sourceRect });
+    },
+    [activePlayer, isSettingsOpen, isProfileOpen, isAuthOpen, isQuickSearchOpen, activeCard]
+  );
+
+  const closeCollectibleCard = useCallback(() => {
+    setActiveCard(null);
+  }, []);
+
   const bannerCandidates = filterHeroBannerItems(trendingAnime, 15);
   const heroAnime =
     bannerCandidates.length > 0
@@ -1729,6 +1869,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         markNotificationRead,
         clearAllNotifications,
         hasUnreadNotifications,
+        completedAtMap,
+        getCompletedAt,
+        markAnimeCompleted,
+        recordCompletionIfFinal,
+        activeCard,
+        openCollectibleCard,
+        closeCollectibleCard,
+        anyModalOpen,
       }}
     >
       {children}

@@ -89,6 +89,7 @@ export function ArtworkDisplay({
         src={selectedImageUrl}
         alt={displayAlt}
         referrerPolicy="no-referrer"
+        draggable={false}
         onLoad={(event) => {
           if (
             strictWideArtwork &&

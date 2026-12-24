@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ChevronRight, Tv } from 'lucide-react';
 import type { AnimeEntry } from '../types/anime';
 import { ArtworkDisplay } from './ArtworkDisplay';
 import { HeroTitle } from './HeroTitle';
+import { AnimeCoverTrigger } from './AnimeCoverTrigger';
 import { useAppState } from '../context/AppStateContext';
 import { useAnimeTitleLogo } from '../hooks/useAnimeTitleLogo';
 import { getAnimeDisplayTitle } from '../utils/animePresentation';
@@ -17,6 +18,7 @@ interface SpotlightCardProps {
 }
 
 function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
+  const navigate = useNavigate();
   const { settings } = useAppState();
   const displayTitle = getAnimeDisplayTitle(anime, settings.titleLanguage);
   const logoUrl = useAnimeTitleLogo(anime);
@@ -30,11 +32,11 @@ function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
       whileTap={{ scale: 0.985 }}
       className="w-[300px] shrink-0 sm:w-[340px]"
     >
-      <Link
-        to={`/anime/${anime.id}`}
-        state={{ anime }}
-        aria-label={`${displayTitle} — ${callout.callout}`}
-        className="group relative block aspect-[2/3] w-full overflow-hidden rounded-[22px] border border-white/14 bg-[#141416] text-left shadow-[0_18px_42px_rgba(0,0,0,0.65)] focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+      <AnimeCoverTrigger
+        anime={anime}
+        onActivate={() => navigate(`/anime/${anime.id}`, { state: { anime } })}
+        ariaLabel={`${displayTitle} — ${callout.callout}`}
+        className="group relative block aspect-[2/3] w-full overflow-hidden rounded-[22px] border border-white/14 bg-[#141416] text-left shadow-[0_18px_42px_rgba(0,0,0,0.65)]"
       >
         <ArtworkDisplay
           imageUrl={anime.posterUrl || anime.heroUrl || anime.bannerImage}
@@ -78,7 +80,7 @@ function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
             {callout.callout}
           </p>
         </div>
-      </Link>
+      </AnimeCoverTrigger>
     </motion.div>
   );
 }

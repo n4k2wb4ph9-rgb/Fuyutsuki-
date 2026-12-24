@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { fetchAnimeById } from '../api/anilist';
 import { useAppState } from '../context/AppStateContext';
-import type { RelatedAnimePreview } from '../types/anime';
+import { createFallbackAnimeEntry, type RelatedAnimePreview } from '../types/anime';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { AnimeTitleText } from '../components/AnimeTitleText';
+import { AnimeCoverTrigger } from '../components/AnimeCoverTrigger';
 
 interface RelatedLocationState {
   related?: RelatedAnimePreview[];
@@ -151,10 +152,25 @@ export function RelatedPage() {
                     ? rel.nativeTitle
                     : undefined;
 
+              const relAnime = {
+                ...createFallbackAnimeEntry(rel.id),
+                ...getAnimeById(rel.id),
+                id: rel.id,
+                title: rel.title,
+                englishTitle: rel.englishTitle,
+                romajiTitle: rel.romajiTitle,
+                nativeTitle: rel.nativeTitle,
+                posterUrl: rel.posterUrl,
+                artTheme: rel.artTheme || cachedAnime.artTheme,
+                genre: rel.genre || 'Anime',
+              };
+
               return (
                 <li key={rel.id}>
-                  <Link
-                    to={`/anime/${rel.id}`}
+                  <AnimeCoverTrigger
+                    anime={relAnime}
+                    onActivate={() => navigate(`/anime/${rel.id}`)}
+                    ariaLabel={rel.title}
                     className="group flex items-center gap-3.5 py-3 transition-colors hover:bg-white/[0.03]"
                   >
                     <div className="relative aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#0A0A0A]">
@@ -179,7 +195,7 @@ export function RelatedPage() {
                         </p>
                       )}
                     </div>
-                  </Link>
+                  </AnimeCoverTrigger>
                 </li>
               );
             })}

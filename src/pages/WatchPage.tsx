@@ -46,6 +46,7 @@ export function WatchPage() {
     showToast,
     getWatchStatus,
     setWatchStatus,
+    recordCompletionIfFinal,
   } = useAppState();
 
   const rawSeasonNumber = searchParams.get('s');
@@ -342,6 +343,16 @@ export function WatchPage() {
             logoUrl: activeSeason?.logoUrl || anime.logoUrl,
             isMovie,
             totalEpisodes: totalEps,
+          });
+          recordCompletionIfFinal({
+            animeId: anime.id,
+            totalEpisodes: totalEps,
+            animeStatus: anime.status,
+            isMovie,
+            currentEpisode: episodeNum,
+            currentTime: curTime,
+            duration: dur,
+            ended: progressPercent >= 100,
           });
         }
       }}

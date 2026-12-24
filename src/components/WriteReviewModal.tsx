@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Star, X } from 'lucide-react';
 import {
   MAX_REVIEW_LENGTH,
+  RATING_VALUES,
   validateReviewDraft,
   type StarRating,
 } from '../utils/reviewsStorage';
@@ -15,8 +16,6 @@ export interface WriteReviewModalProps {
   onSubmit: (payload: { rating: StarRating; text: string }) => void;
 }
 
-const PICKER_STARS: readonly StarRating[] = [1, 2, 3, 4, 5];
-
 export function WriteReviewModal({
   open,
   animeTitle,
@@ -27,14 +26,12 @@ export function WriteReviewModal({
   const [selectedRating, setSelectedRating] = useState<StarRating | null>(
     initialRating
   );
-  const [hoveredRating, setHoveredRating] = useState<number | null>(null);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setSelectedRating(initialRating);
-    setHoveredRating(null);
     setText('');
     setError(null);
   }, [open, initialRating]);
@@ -48,7 +45,6 @@ export function WriteReviewModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  const activeStarValue = hoveredRating ?? selectedRating ?? 0;
   const isReadyToPost = Boolean(selectedRating && text.trim().length > 0);
 
   const handleSubmit = (e: FormEvent) => {
@@ -110,44 +106,45 @@ export function WriteReviewModal({
               </p>
             </div>
 
-            {/* Interactive star picker row */}
-            <div
-              className="mt-5 flex items-center gap-3"
-              onMouseLeave={() => setHoveredRating(null)}
-            >
-              <div className="flex items-center gap-1.5">
-                {PICKER_STARS.map((star) => {
-                  const filled = star <= activeStarValue;
+            {/* Interactive 1-10 rating selector */}
+            <div className="mt-5">
+              <div className="mb-2 flex items-center justify-between text-xs font-medium text-gray-400">
+                <span>Your rating</span>
+                <span className="inline-flex items-center gap-1 tabular-nums text-white">
+                  {selectedRating ? (
+                    <>
+                      <Star className="h-3.5 w-3.5 fill-white text-white" aria-hidden="true" />
+                      <span>{selectedRating} / 10</span>
+                    </>
+                  ) : (
+                    'Select 1–10'
+                  )}
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-2 sm:grid-cols-10 sm:gap-1.5">
+                {RATING_VALUES.map((score) => {
+                  const selected = selectedRating === score;
                   return (
                     <button
-                      key={star}
+                      key={score}
                       type="button"
                       onClick={() => {
-                        setSelectedRating(star);
+                        setSelectedRating(score);
                         setError(null);
                       }}
-                      onMouseEnter={() => setHoveredRating(star)}
-                      aria-label={`Rate ${star} ${star === 1 ? 'star' : 'stars'}`}
-                      aria-pressed={selectedRating === star}
-                      className="p-0.5 transition-transform hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-white/70"
+                      aria-label={`Rate ${score} out of 10`}
+                      aria-pressed={selected}
+                      className={`flex h-9 w-full items-center justify-center rounded-full border text-sm font-bold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-white/70 ${
+                        selected
+                          ? 'border-white bg-white text-black'
+                          : 'border-white/15 bg-[#111111] text-white/80 hover:border-white/40 hover:text-white'
+                      }`}
                     >
-                      <Star
-                        className={`h-7 w-7 transition-colors ${
-                          filled
-                            ? 'fill-white text-white'
-                            : 'fill-transparent text-white/75'
-                        }`}
-                        strokeWidth={1.65}
-                        aria-hidden="true"
-                      />
+                      {score}
                     </button>
                   );
                 })}
               </div>
-
-              <span className="text-sm font-medium text-gray-400 tabular-nums">
-                {activeStarValue > 0 ? `${activeStarValue} / 5` : 'Tap a star'}
-              </span>
             </div>
 
             {/* Review textarea */}

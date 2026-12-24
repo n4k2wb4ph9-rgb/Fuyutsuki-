@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search as SearchIcon, SlidersHorizontal, X } from 'lucide-react';
 import {
@@ -14,6 +14,7 @@ import {
 } from '../services/anikuraCatalog';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { AnimeCoverTrigger } from '../components/AnimeCoverTrigger';
 import {
   AnimeTitleText,
   useAnimeTitleResolver,
@@ -183,6 +184,7 @@ export function SchedulePage() {
     watchStatusMap,
     showToast,
   } = useAppState();
+  const navigate = useNavigate();
   const getAnimeTitle = useAnimeTitleResolver();
   const filterRef = useRef<HTMLDivElement>(null);
 
@@ -588,10 +590,13 @@ export function SchedulePage() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.2 }}
                 >
-                  <Link
-                    to={`/anime/${item.media.id}`}
-                    state={{ anime: item.media }}
-                    className="group block focus-visible:outline-2 focus-visible:outline-white/70"
+                  <AnimeCoverTrigger
+                    anime={item.media}
+                    onActivate={() =>
+                      navigate(`/anime/${item.media.id}`, { state: { anime: item.media } })
+                    }
+                    ariaLabel={getAnimeTitle(item.media)}
+                    className="group block"
                   >
                     <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-white/10 bg-[#0A0A0A]">
                       <ArtworkDisplay
@@ -619,7 +624,7 @@ export function SchedulePage() {
                     <p className="truncate text-xs text-gray-400 tabular-nums">
                       {clock} · Ep {item.episode}
                     </p>
-                  </Link>
+                  </AnimeCoverTrigger>
                 </motion.div>
               );
             })}
@@ -646,15 +651,16 @@ export function SchedulePage() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.2 }}
                   >
-                    <Link
-                      to={targetTo}
-                      state={{ anime: item.media }}
-                      onClick={() => {
+                    <AnimeCoverTrigger
+                      anime={item.media}
+                      onActivate={() => {
                         if (!isReady) {
                           showToast('Stream not ready yet');
                         }
+                        navigate(targetTo, { state: { anime: item.media } });
                       }}
-                      className="group block focus-visible:outline-2 focus-visible:outline-white/70"
+                      ariaLabel={getAnimeTitle(item.media)}
+                      className="group block"
                     >
                       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-white/10 bg-[#0A0A0A]">
                         <ArtworkDisplay
@@ -682,7 +688,7 @@ export function SchedulePage() {
                       <p className="mt-0.5 truncate text-xs text-gray-400 tabular-nums">
                         {clock} · Ep {item.episode}
                       </p>
-                    </Link>
+                    </AnimeCoverTrigger>
                   </motion.div>
                 );
               })}

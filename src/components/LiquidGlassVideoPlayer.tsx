@@ -33,6 +33,7 @@ export function LiquidGlassVideoPlayer() {
     isEpisodeWatched,
     toggleEpisodeWatched,
     showToast,
+    recordCompletionIfFinal,
   } = useAppState();
 
   const [audioMode, setAudioMode] = useState<'SUB' | 'DUB'>(settings.defaultAudio);
@@ -272,6 +273,16 @@ export function LiquidGlassVideoPlayer() {
                 logoUrl: seasonData?.logoUrl || anime.logoUrl,
                 isMovie,
                 totalEpisodes: totalEps,
+              });
+              recordCompletionIfFinal({
+                animeId: anime.id,
+                totalEpisodes: totalEps,
+                animeStatus: anime.status,
+                isMovie,
+                currentEpisode: episode.number,
+                currentTime: curTime,
+                duration: dur,
+                ended: progressPercent >= 100,
               });
             }}
             onNotify={showToast}

@@ -16,7 +16,8 @@ import {
   searchAnimeEverywhere as searchAnime,
   searchLocalAnime,
 } from '../api/searchCatalog';
-import type { AnimeEntry } from '../types/anime';
+import { createFallbackAnimeEntry, type AnimeEntry } from '../types/anime';
+import { AnimeCoverTrigger } from '../components/AnimeCoverTrigger';
 import type { WatchHistoryRecord } from '../utils/catalog';
 import { groupSequelsForSearch } from '../utils/searchGrouping';
 import {
@@ -850,13 +851,24 @@ export function SearchPage() {
                             item.totalEpisodes ?? getEntryTotalEpisodes(catalogMatch),
                         });
 
+                        const historyAnime: AnimeEntry = catalogMatch
+                          ? { ...catalogMatch, posterUrl: posterUrl || catalogMatch.posterUrl }
+                          : {
+                              ...createFallbackAnimeEntry(item.id),
+                              id: item.id,
+                              title: item.title,
+                              posterUrl,
+                              mediaFormat: item.mediaFormat,
+                              rawFormat: item.rawFormat,
+                              releaseYear: item.releaseYear,
+                              totalEpisodes: item.totalEpisodes,
+                            };
+
                         return (
                           <li key={`hist-${item.id}`} className="flex items-center gap-1">
-                            <Link
-                              to={`/anime/${item.id}`}
-                              state={catalogMatch ? { anime: catalogMatch } : undefined}
-                              onClick={(e) => {
-                                e.preventDefault();
+                            <AnimeCoverTrigger
+                              anime={historyAnime}
+                              onActivate={() => {
                                 handleOpenAnime({
                                   ...item,
                                   posterUrl,
@@ -865,6 +877,7 @@ export function SearchPage() {
                                   animeEntry: catalogMatch,
                                 });
                               }}
+                              ariaLabel={getAnimeTitle(catalogMatch || item)}
                               className="flex min-h-[68px] min-w-0 flex-1 items-center gap-3.5 rounded-2xl px-2 py-2 transition-colors hover:bg-white/[0.05]"
                             >
                               <div className="h-16 w-12 shrink-0 overflow-hidden rounded-md bg-[#0A0A0A]">
@@ -886,7 +899,7 @@ export function SearchPage() {
                                   {metaLine}
                                 </p>
                               </div>
-                            </Link>
+                            </AnimeCoverTrigger>
                             <button
                               type="button"
                               onClick={() =>
@@ -924,11 +937,9 @@ export function SearchPage() {
 
                         return (
                           <li key={`trend-${item.id}`}>
-                            <Link
-                              to={`/anime/${item.id}`}
-                              state={{ anime: item }}
-                              onClick={(e) => {
-                                e.preventDefault();
+                            <AnimeCoverTrigger
+                              anime={item}
+                              onActivate={() => {
                                 handleOpenAnime({
                                   id: item.id,
                                   title: item.title,
@@ -941,6 +952,7 @@ export function SearchPage() {
                                   animeEntry: item,
                                 });
                               }}
+                              ariaLabel={getAnimeTitle(item)}
                               className="flex min-h-[68px] w-full items-center gap-3.5 rounded-2xl px-2 py-2 transition-colors hover:bg-white/[0.05]"
                             >
                               <div className="h-16 w-12 shrink-0 overflow-hidden rounded-md bg-[#0A0A0A]">
@@ -962,7 +974,7 @@ export function SearchPage() {
                                   {metaLine}
                                 </p>
                               </div>
-                            </Link>
+                            </AnimeCoverTrigger>
                           </li>
                         );
                       })}
@@ -1126,11 +1138,9 @@ export function SearchPage() {
 
                     return (
                       <li key={`res-${item.id}`}>
-                        <Link
-                          to={`/anime/${item.id}`}
-                          state={{ anime: item }}
-                          onClick={(e) => {
-                            e.preventDefault();
+                        <AnimeCoverTrigger
+                          anime={item}
+                          onActivate={() => {
                             handleOpenAnime({
                               id: item.id,
                               title: item.title,
@@ -1143,6 +1153,7 @@ export function SearchPage() {
                               animeEntry: item,
                             });
                           }}
+                          ariaLabel={getAnimeTitle(item)}
                           className={`flex min-h-[68px] w-full items-center gap-3.5 rounded-2xl px-3 py-2.5 transition-colors ${
                             idx === 0
                               ? 'bg-white/10 hover:bg-white/15'
@@ -1168,7 +1179,7 @@ export function SearchPage() {
                               {metaLine}
                             </p>
                           </div>
-                        </Link>
+                        </AnimeCoverTrigger>
                       </li>
                     );
                   })}

@@ -5,6 +5,7 @@ import { Check, Info, MoreHorizontal, Play, Trash2 } from 'lucide-react';
 import { ArtworkDisplay } from './ArtworkDisplay';
 import { useAnimeTitleResolver } from './AnimeTitleText';
 import { useAppState } from '../context/AppStateContext';
+import { useLongPress } from '../hooks/useLongPress';
 import {
   normalizeMediaType,
   useResolvedArtwork,
@@ -33,8 +34,23 @@ export function ContinueWatchingCard({
     openPlayer,
     markContinueEpisodeWatched,
     removeAnimeHistory,
+    getAnimeById,
+    openCollectibleCard,
+    anyModalOpen,
   } = useAppState();
   const [logoImgFailed, setLogoImgFailed] = useState(false);
+
+  const cardAnime = useMemo(
+    () => item.anime ?? getAnimeById(item.animeId),
+    [item.anime, item.animeId, getAnimeById]
+  );
+
+  const longPress = useLongPress({
+    disabled: anyModalOpen || isMenuOpen || !item.animeId,
+    onLongPress: (el) => {
+      openCollectibleCard(cardAnime, el);
+    },
+  });
 
   const displayTitle = item.anime ? getAnimeTitle(item.anime) : item.title;
   const numericId = Number(item.animeId);
@@ -120,16 +136,22 @@ export function ContinueWatchingCard({
       <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-[#0A0A0A]">
         <button
           type="button"
-          onClick={() =>
+          onClick={(e) => {
+            if (longPress.shouldSuppressClick()) {
+              e.preventDefault();
+              e.stopPropagation();
+              return;
+            }
             openPlayer(
               item.animeId,
               item.season,
               item.episodeNumber,
               item.resumeTime
-            )
-          }
-          aria-label={`Continue watching ${displayTitle} ${item.label}`}
-          className="group relative block h-full w-full text-left focus-visible:outline-2 focus-visible:outline-white/70"
+            );
+          }}
+          {...longPress.bind}
+          aria-label={`Continue watching ${displayTitle} ${item.label}. Long press for collectible card.`}
+          className="no-cover-callout group relative block h-full w-full text-left focus-visible:outline-2 focus-visible:outline-white/70"
         >
           <ArtworkDisplay
             imageUrl={resolvedBackdrop}

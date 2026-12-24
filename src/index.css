@@ -679,3 +679,28 @@ html:not(.theme-light) :where(
   -webkit-touch-callout: none;
 }
 
+.no-cover-callout {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+
+@keyframes collectible-card-idle-tilt {
+  0%, 100% {
+    transform: rotateY(-2deg);
+  }
+  50% {
+    transform: rotateY(2deg);
+  }
+}
+
+.collectible-card-idle {
+  animation: collectible-card-idle-tilt 4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collectible-card-idle {
+    animation: none !important;
+  }
+}
