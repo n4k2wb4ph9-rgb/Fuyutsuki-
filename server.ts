@@ -1782,4 +1782,17 @@ async function createServer() {
   });
 }
 
-void createServer();
+void createServer().catch((err: unknown) => {
+  console.error('[server] failed to start:', err);
+  process.exit(1);
+});
+
+process.on('SIGTERM', () => {
+  console.warn('[server] received SIGTERM — shutting down');
+  process.exit(0);
+});
+
+process.on('SIGINT', () => {
+  console.warn('[server] received SIGINT — shutting down');
+  process.exit(0);
+});
