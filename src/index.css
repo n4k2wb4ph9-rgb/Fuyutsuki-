@@ -688,15 +688,15 @@ html:not(.theme-light) :where(
 
 @keyframes collectible-card-idle-tilt {
   0%, 100% {
-    transform: rotateY(-2deg);
+    transform: rotateY(-2.4deg) rotateX(0.6deg);
   }
   50% {
-    transform: rotateY(2deg);
+    transform: rotateY(2.4deg) rotateX(-0.6deg);
   }
 }
 
 .collectible-card-idle {
-  animation: collectible-card-idle-tilt 4s ease-in-out infinite;
+  animation: collectible-card-idle-tilt 4.6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -148,7 +148,7 @@ export function HomeContinueWatchingCarousel() {
         {cards.map((card) => (
           <div
             key={card.key}
-            className="w-[198px] shrink-0 sm:w-[292px] lg:w-[330px]"
+            className="w-[268px] shrink-0 sm:w-[312px] lg:w-[352px]"
           >
             <ContinueWatchingCard
               item={card}
@@ -197,15 +197,16 @@ export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
           return (
             <motion.div
               key={`top10-${show.id}`}
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.96 }}
-              className="w-[144px] shrink-0 sm:w-[168px]"
+              whileHover={{ scale: 1.035, y: -2 }}
+              whileTap={{ scale: 0.965 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+              className="w-[146px] shrink-0 sm:w-[172px]"
             >
               <AnimeCoverTrigger
                 anime={show}
                 onActivate={() => navigate(`/anime/${show.id}`, { state: { anime: show } })}
                 ariaLabel={`#${rank} ${getAnimeTitle(show)}, ${show.genre}`}
-                className="group relative block aspect-[2/3] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#1C1C1E]"
+                className="group relative block aspect-[2/3] w-full overflow-hidden rounded-[18px] border border-white/12 bg-[#0A0A0A] shadow-[0_12px_28px_rgba(0,0,0,0.52)] ring-1 ring-white/10 ring-inset transition-shadow duration-300 hover:shadow-[0_18px_36px_rgba(0,0,0,0.72)]"
               >
                 <ArtworkDisplay
                   imageUrl={show.posterUrl}
@@ -213,17 +214,17 @@ export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
                   anime={show}
                   artTheme={show.artTheme}
                   variant="poster"
-                  className="transition-transform duration-300 group-hover:scale-[1.03]"
+                  className="transition-transform duration-500 ease-out group-hover:scale-[1.035]"
                 />
 
                 {/* Top-left contrast scrim & bold solid rank numeral */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-0 left-0 h-20 w-20 bg-[radial-gradient(circle_at_top_left,rgba(0,0,0,0.68),transparent_72%)]"
+                  className="pointer-events-none absolute top-0 left-0 h-20 w-20 bg-[radial-gradient(circle_at_top_left,rgba(0,0,0,0.72),transparent_72%)]"
                 />
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-2 left-2.5 text-[34px] leading-none font-black tracking-tighter text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] sm:text-[40px]"
+                  className="pointer-events-none absolute top-2 left-2.5 text-[34px] leading-none font-black tracking-tighter text-white tabular-nums drop-shadow-[0_2px_10px_rgba(0,0,0,0.88)] sm:text-[40px]"
                 >
                   {rank}
                 </span>
@@ -231,13 +232,18 @@ export function HomeTop10Carousel({ items }: { items: AnimeEntry[] }) {
                 {/* Bottom atmospheric scrim + centered title & genre */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-black/72 via-32% to-transparent"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-black/70 via-32% to-transparent"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-[17px]"
+                  style={{ boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.16)' }}
                 />
                 <div className="absolute right-2.5 bottom-2.5 left-2.5 text-center">
                   <p className="line-clamp-2 text-[13px] leading-tight font-bold tracking-tight text-white drop-shadow">
                     <AnimeTitleText anime={show} />
                   </p>
-                  <p className="mt-0.5 truncate text-[11px] font-medium text-white/75">
+                  <p className="mt-0.5 truncate text-[11px] font-medium text-white/65">
                     {show.genre}
                   </p>
                 </div>
@@ -295,9 +301,10 @@ export function HomePosterCarousel({
         {items.map((item) => (
           <motion.div
             key={`${id}-${item.id}`}
-            whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.96 }}
-            className="w-[136px] shrink-0 sm:w-[162px]"
+            whileHover={{ scale: 1.035, y: -2 }}
+            whileTap={{ scale: 0.965 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            className="w-[138px] shrink-0 sm:w-[164px]"
           >
             <AnimeCoverTrigger
               anime={item}
@@ -305,7 +312,7 @@ export function HomePosterCarousel({
               ariaLabel={getAnimeTitle(item)}
               className="group block text-left"
             >
-              <div className="aspect-[2/3] w-full overflow-hidden rounded-[14px] border border-white/10 bg-[#1C1C1E] sm:rounded-2xl">
+              <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[16px] border border-white/10 bg-[#0A0A0A] shadow-[0_10px_24px_rgba(0,0,0,0.45)] ring-1 ring-white/8 ring-inset transition-shadow duration-300 group-hover:shadow-[0_16px_34px_rgba(0,0,0,0.68)] sm:rounded-[18px]">
                 <ArtworkDisplay
                   imageUrl={item.posterUrl}
                   alt={getAnimeTitle(item)}
@@ -313,13 +320,18 @@ export function HomePosterCarousel({
                   anime={item}
                   artTheme={item.artTheme}
                   variant="poster"
-                  className="transition-transform duration-300 group-hover:scale-[1.03]"
+                  className="transition-transform duration-500 ease-out group-hover:scale-[1.035]"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-[15px] sm:rounded-[17px]"
+                  style={{ boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.14)' }}
                 />
               </div>
-              <p className="mt-2 truncate text-[13px] font-bold tracking-tight text-white">
+              <p className="mt-2 truncate text-[13px] font-semibold tracking-tight text-white/95">
                 <AnimeTitleText anime={item} />
               </p>
-              <p className="truncate text-[11px] font-medium text-white/60">
+              <p className="truncate text-[11px] font-medium text-white/55">
                 {item.genre || item.categoryLabel || 'Anime'}
               </p>
             </AnimeCoverTrigger>

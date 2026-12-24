@@ -124,6 +124,7 @@ export function CollectibleCard() {
 
   const [shareImage, setShareImage] = useState<GeneratedShareImage | null>(null);
   const [isGeneratingShare, setIsGeneratingShare] = useState(false);
+  const [sharePendingClick, setSharePendingClick] = useState(false);
   const shareUrlRef = useRef<string | null>(null);
 
   const [announcement, setAnnouncement] = useState('');
@@ -133,8 +134,12 @@ export function CollectibleCard() {
   // Refs for smooth 60fps imperative 3D transform updates
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const cardTransformRef = useRef<HTMLDivElement | null>(null);
+  const frontSheenRef = useRef<HTMLDivElement | null>(null);
+  const backSheenRef = useRef<HTMLDivElement | null>(null);
   const rotationRef = useRef(0);
   const velocityRef = useRef(0);
+  const verticalVelocityRef = useRef(0);
+  const tiltXRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const swipeYRef = useRef(0);
   const contentShiftRef = useRef<HTMLDivElement | null>(null);
@@ -152,10 +157,21 @@ export function CollectibleCard() {
     startRotation: number;
   } | null>(null);
 
-  const applyCardRotation = useCallback((angleDeg: number) => {
+  const applyCardRotation = useCallback((angleDeg: number, tiltXDeg = tiltXRef.current) => {
     rotationRef.current = angleDeg;
+    tiltXRef.current = tiltXDeg;
     if (cardTransformRef.current) {
-      cardTransformRef.current.style.transform = `rotateY(${angleDeg}deg)`;
+      cardTransformRef.current.style.transform = `rotateX(${tiltXDeg.toFixed(2)}deg) rotateY(${angleDeg.toFixed(2)}deg)`;
+    }
+    // Dynamic specular highlight glides smoothly with card angle
+    const sheenPos = 50 + Math.sin((angleDeg * Math.PI) / 180) * 42;
+    const sheenOpacity = 0.14 + Math.min(0.28, Math.abs(Math.sin((angleDeg * Math.PI) / 180)) * 0.28);
+    if (frontSheenRef.current) {
+      frontSheenRef.current.style.background = `linear-gradient(115deg, transparent ${sheenPos - 28}%, rgba(255,255,255,${sheenOpacity.toFixed(2)}) ${sheenPos}%, transparent ${sheenPos + 28}%)`;
+    }
+    if (backSheenRef.current) {
+      const bPos = 100 - sheenPos;
+      backSheenRef.current.style.background = `linear-gradient(115deg, transparent ${bPos - 30}%, rgba(255,255,255,${(sheenOpacity + 0.08).toFixed(2)}) ${bPos}%, transparent ${bPos + 30}%)`;
     }
   }, []);
 
@@ -176,6 +192,7 @@ export function CollectibleCard() {
       // Short momentum coast (~800ms max) then smooth spring-out to snap target
       if (Math.abs(initialVelocityDegPerMs) > 0.04) {
         let currentDeg = startDeg;
+        let currentTiltX = tiltXRef.current;
         let vel = initialVelocityDegPerMs;
         let prevTime = startTime;
         const decayPerMs = 0.0042; // ~800ms decay
@@ -185,19 +202,24 @@ export function CollectibleCard() {
           prevTime = now;
           currentDeg += vel * dt;
           vel *= Math.exp(-decayPerMs * dt);
-          applyCardRotation(currentDeg);
+          currentTiltX *= Math.exp(-0.008 * dt);
+          applyCardRotation(currentDeg, currentTiltX);
 
           if (Math.abs(vel) > 0.04 && now - startTime < 780) {
             rafRef.current = window.requestAnimationFrame(step);
           } else {
             const snapTarget = snapRotationAngle(currentDeg);
             const settleStart = currentDeg;
+            const settleStartTilt = currentTiltX;
             const settleStartTime = performance.now();
             const settleDuration = 280;
             const settle = (tNow: number) => {
               const p = Math.min(1, (tNow - settleStartTime) / settleDuration);
               const eased = 1 - Math.pow(1 - p, 3);
-              applyCardRotation(settleStart + (snapTarget - settleStart) * eased);
+              applyCardRotation(
+                settleStart + (snapTarget - settleStart) * eased,
+                settleStartTilt * (1 - eased)
+              );
               if (p < 1) {
                 rafRef.current = window.requestAnimationFrame(settle);
               } else {
@@ -212,11 +234,15 @@ export function CollectibleCard() {
         return;
       }
 
-      const duration = 300;
+      const startTiltX = tiltXRef.current;
+      const duration = 320;
       const settle = (now: number) => {
         const p = Math.min(1, (now - startTime) / duration);
         const eased = 1 - Math.pow(1 - p, 3);
-        applyCardRotation(startDeg + (targetDeg - startDeg) * eased);
+        applyCardRotation(
+          startDeg + (targetDeg - startDeg) * eased,
+          startTiltX * (1 - eased)
+        );
         if (p < 1) {
           rafRef.current = window.requestAnimationFrame(settle);
         } else {
@@ -261,9 +287,12 @@ export function CollectibleCard() {
     setIsFlippedStatic(false);
     rotationRef.current = 0;
     velocityRef.current = 0;
+    verticalVelocityRef.current = 0;
+    tiltXRef.current = 0;
     swipeYRef.current = 0;
+    setSharePendingClick(false);
     if (cardTransformRef.current) {
-      cardTransformRef.current.style.transform = 'rotateY(0deg)';
+      cardTransformRef.current.style.transform = 'rotateX(0deg) rotateY(0deg)';
     }
     if (contentShiftRef.current) {
       contentShiftRef.current.style.transform = '';
@@ -318,7 +347,10 @@ export function CollectibleCard() {
         if (!cancelled) setShareImage(null);
       })
       .finally(() => {
-        if (!cancelled) setIsGeneratingShare(false);
+        if (!cancelled) {
+          setIsGeneratingShare(false);
+          setSharePendingClick(false);
+        }
       });
 
     return () => {
@@ -505,9 +537,13 @@ export function CollectibleCard() {
         const nextAngle = state.startRotation + dxTotal * degPerPx;
         const instantVel = ((e.clientX - state.lastX) * degPerPx) / dt;
         velocityRef.current = velocityRef.current * 0.4 + instantVel * 0.6;
-        applyCardRotation(nextAngle);
+        const nextTiltX = Math.max(-7, Math.min(7, -dyTotal * 0.04));
+        applyCardRotation(nextAngle, nextTiltX);
       } else if (state.mode === 'dismiss') {
         const shift = Math.max(0, dyTotal);
+        const instantVyPxPerSec = ((e.clientY - state.lastY) / dt) * 1000;
+        verticalVelocityRef.current =
+          verticalVelocityRef.current * 0.35 + instantVyPxPerSec * 0.65;
         swipeYRef.current = shift;
         if (contentShiftRef.current) {
           contentShiftRef.current.style.transform = `translate3d(0, ${shift}px, 0)`;
@@ -554,8 +590,8 @@ export function CollectibleCard() {
 
       if (state.mode === 'dismiss') {
         const dy = swipeYRef.current;
-        const dt = Math.max(1, performance.now() - state.lastTime);
-        const vyPxPerSec = ((e.clientY - state.lastY) / dt) * 1000;
+        const vyPxPerSec = verticalVelocityRef.current;
+        verticalVelocityRef.current = 0;
         if (dy >= 80 || vyPxPerSec > 500) {
           handleRequestClose();
         } else {
@@ -612,6 +648,9 @@ export function CollectibleCard() {
 
   const handleShareClick = useCallback(() => {
     if (!shareImage) {
+      if (isGeneratingShare) {
+        setSharePendingClick(true);
+      }
       showToast('Share image is still preparing');
       return;
     }
@@ -635,8 +674,15 @@ export function CollectibleCard() {
         });
       return;
     }
-    window.open(shareImage.objectUrl, '_blank', 'noopener,noreferrer');
-  }, [shareImage, showToast]);
+    const anchor = document.createElement('a');
+    anchor.href = shareImage.objectUrl;
+    anchor.download = shareImage.filename;
+    anchor.rel = 'noopener';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    showToast('Saved share card image');
+  }, [isGeneratingShare, shareImage, showToast]);
 
   const handleGoToAnime = useCallback(() => {
     if (!anime) return;
@@ -691,8 +737,11 @@ export function CollectibleCard() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: shouldReduceMotion ? 0.16 : 0.22 }}
-          className="fixed inset-0 z-[110] flex flex-col items-center justify-center overflow-hidden bg-black/82 px-4 outline-none"
+          className="fixed inset-0 z-[110] flex flex-col items-center justify-center overflow-hidden bg-black/90 px-4 outline-none backdrop-blur-2xl"
           style={{
+            backgroundColor: 'rgba(5, 5, 7, 0.90)',
+            backdropFilter: 'blur(36px) saturate(160%)',
+            WebkitBackdropFilter: 'blur(36px) saturate(160%)',
             paddingTop: 'max(16px, env(safe-area-inset-top))',
             paddingBottom: 'max(20px, env(safe-area-inset-bottom))',
           }}
@@ -722,12 +771,12 @@ export function CollectibleCard() {
             {announcement}
           </span>
 
-          {/* Subtle static dominant-color glow (no expensive live blur during spin) */}
+          {/* Deep Apple TV ambient dominant-color spotlight */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
             style={{
-              background: `radial-gradient(ellipse 68% 48% at 50% 45%, rgba(${dominantColor.r}, ${dominantColor.g}, ${dominantColor.b}, 0.26) 0%, rgba(0, 0, 0, 0) 72%)`,
+              background: `radial-gradient(ellipse 75% 56% at 50% 42%, rgba(${dominantColor.r}, ${dominantColor.g}, ${dominantColor.b}, 0.34) 0%, rgba(${dominantColor.r}, ${dominantColor.g}, ${dominantColor.b}, 0.08) 42%, rgba(0, 0, 0, 0.35) 75%, rgba(0, 0, 0, 0.72) 100%)`,
             }}
           />
 
@@ -737,63 +786,52 @@ export function CollectibleCard() {
             className="relative z-10 flex w-full max-w-[440px] flex-col items-center"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Top Fuyutsuki wordmark + star mark */}
-            <div className="mb-4 flex items-center gap-2 select-none" style={{ marginBottom: `${Math.round(18 * scale)}px` }}>
-              <FuyutsukiMark className="h-6 w-6 text-white" />
-              <span
-                className="font-bold tracking-tight text-white"
-                style={{ fontSize: `${Math.round(24 * scale)}px` }}
-              >
-                Fuyutsuki
-              </span>
-            </div>
-
-            {/* Avatar + Username */}
+            {/* Compact Apple TV brand & user lockup */}
             <div
-              className="flex items-center justify-center gap-2.5 select-none"
-              style={{ marginBottom: `${Math.round(22 * scale)}px` }}
+              className="flex flex-col items-center gap-2 select-none"
+              style={{ marginBottom: `${Math.round(20 * scale)}px` }}
             >
-              <div
-                className="avatar-circle flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-[#141416] text-sm font-bold text-white"
-                style={{
-                  width: `${Math.round(33 * scale)}px`,
-                  height: `${Math.round(33 * scale)}px`,
-                }}
-              >
-                {avatarUrl && !avatarFailed ? (
-                  <img
-                    src={avatarUrl}
-                    alt={displayUsername}
-                    className="h-full w-full object-cover"
-                    referrerPolicy="no-referrer"
-                    draggable={false}
-                    onError={() => setAvatarFailed(true)}
-                  />
-                ) : (
-                  <span aria-hidden="true">{avatarInitial}</span>
-                )}
+              <div className="flex items-center gap-1.5 opacity-90">
+                <FuyutsukiMark className="h-4 w-4 text-white" />
+                <span className="text-[13px] font-semibold tracking-[0.02em] text-white/90">
+                  Fuyutsuki
+                </span>
               </div>
-              <span
-                className="truncate font-semibold tracking-tight text-white"
-                style={{ fontSize: `${Math.round(24 * scale)}px`, maxWidth: '240px' }}
-              >
-                {displayUsername}
-              </span>
+
+              <div className="flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.06] py-1 pr-3 pl-1 backdrop-blur-md">
+                <div className="avatar-circle flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-[#141416] text-[11px] font-bold text-white">
+                  {avatarUrl && !avatarFailed ? (
+                    <img
+                      src={avatarUrl}
+                      alt={displayUsername}
+                      className="h-full w-full object-cover"
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                      onError={() => setAvatarFailed(true)}
+                    />
+                  ) : (
+                    <span aria-hidden="true">{avatarInitial}</span>
+                  )}
+                </div>
+                <span className="max-w-[180px] truncate text-[13px] font-medium tracking-tight text-white/80">
+                  {displayUsername}
+                </span>
+              </div>
             </div>
 
-            {/* 3D Card Row + External "..." Button */}
+            {/* 3D Spatial Collectible Card */}
             <div className="relative flex w-full items-center justify-center">
               <motion.div
-                initial={shouldReduceMotion ? { opacity: 0 } : { scale: 0.72, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={shouldReduceMotion ? { opacity: 0 } : { scale: 0.85, opacity: 0 }}
+                initial={shouldReduceMotion ? { opacity: 0 } : { scale: 0.78, opacity: 0, y: 12 }}
+                animate={{ scale: 1, opacity: 1, y: 0 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { scale: 0.88, opacity: 0, y: 8 }}
                 transition={
                   shouldReduceMotion
                     ? { duration: 0.18 }
-                    : { type: 'spring', stiffness: 360, damping: 28 }
+                    : { type: 'spring', stiffness: 360, damping: 30 }
                 }
                 style={{
-                  perspective: '1000px',
+                  perspective: '1100px',
                   width: `${cardWidth}px`,
                   height: `${cardHeight}px`,
                 }}
@@ -833,30 +871,30 @@ export function CollectibleCard() {
                       WebkitTouchCallout: 'none',
                     }}
                   >
-                    {/* 4 stacked depth layers creating real ~6px card thickness */}
+                    {/* 4 stacked depth layers creating real ~5.5px card thickness */}
                     {!shouldReduceMotion &&
                       EDGE_LAYERS.map((layer) => (
                         <div
                           key={layer.z}
                           aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 rounded-[20px]"
+                          className="pointer-events-none absolute inset-0 rounded-[24px]"
                           style={{
                             transform: `translateZ(${layer.z}px)`,
                             backgroundColor:
-                              layer.tone === 'front' ? dominantColor.edgeCss : '#B8B8BE',
+                              layer.tone === 'front' ? dominantColor.edgeCss : '#C8C9D0',
                           }}
                         />
                       ))}
 
                     {/* Front Face */}
                     <div
-                      className="absolute inset-0 overflow-hidden rounded-[20px] bg-[#0A0A0A]"
+                      className="absolute inset-0 overflow-hidden rounded-[24px] bg-[#0A0A0A]"
                       style={{
                         backfaceVisibility: 'hidden',
                         WebkitBackfaceVisibility: 'hidden',
                         transform: 'translateZ(0.5px)',
-                        border: `1.5px solid ${dominantColor.borderCss}`,
-                        boxShadow: '0 24px 60px rgba(0, 0, 0, 0.72)',
+                        border: `1px solid ${dominantColor.borderCss}`,
+                        boxShadow: `0 30px 72px rgba(0, 0, 0, 0.8), 0 0 48px rgba(${dominantColor.r}, ${dominantColor.g}, ${dominantColor.b}, 0.2)`,
                       }}
                     >
                       {posterUrl && !posterFailed ? (
@@ -869,7 +907,7 @@ export function CollectibleCard() {
                           className="h-full w-full object-cover"
                         />
                       ) : (
-                        <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-b from-[#111113] to-[#050506] px-5 text-center">
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-b from-[#141417] to-[#050506] px-5 text-center">
                           <FuyutsukiMark className="h-10 w-10 text-white/45" />
                           <p className="line-clamp-3 text-base font-bold text-white/90">
                             {displayTitle}
@@ -879,234 +917,258 @@ export function CollectibleCard() {
                           </span>
                         </div>
                       )}
-                      {/* Crisp subtle inner highlight */}
+                      {/* Dynamic specular light sheen tracking 3D rotation */}
+                      <div
+                        ref={frontSheenRef}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 mix-blend-screen"
+                        style={{
+                          background:
+                            'linear-gradient(115deg, transparent 22%, rgba(255,255,255,0.14) 50%, transparent 78%)',
+                        }}
+                      />
+                      {/* Hairline specular inner glass rim */}
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 rounded-[19px]"
+                        className="pointer-events-none absolute inset-0 rounded-[23px]"
                         style={{
-                          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.22)',
+                          boxShadow:
+                            'inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14)',
                         }}
                       />
                     </div>
 
-                    {/* Back Face (matte silver-gray matching IMG_5948) */}
+                    {/* Back Face (Apple TV anodized pearl-titanium card) */}
                     <div
-                      className="absolute inset-0 flex flex-col items-center justify-between overflow-hidden rounded-[20px] px-5 py-7 text-center"
+                      className="absolute inset-0 flex flex-col items-center justify-between overflow-hidden rounded-[24px] px-5 py-6 text-center"
                       style={{
                         backfaceVisibility: 'hidden',
                         WebkitBackfaceVisibility: 'hidden',
                         transform: 'rotateY(180deg) translateZ(5.5px)',
                         background:
-                          'linear-gradient(148deg, #C8C8CC 0%, #ECECF0 44%, #B4B4BA 100%)',
-                        border: '1.5px solid rgba(255, 255, 255, 0.52)',
-                        boxShadow: '0 24px 60px rgba(0, 0, 0, 0.68)',
+                          'linear-gradient(152deg, #DCDCE2 0%, #F5F5F7 42%, #C2C3CB 100%)',
+                        border: '1px solid rgba(255, 255, 255, 0.72)',
+                        boxShadow: '0 30px 72px rgba(0, 0, 0, 0.75)',
                       }}
                     >
-                      {/* Soft specular sheen */}
+                      {/* Dynamic specular sheen */}
                       <div
+                        ref={backSheenRef}
                         aria-hidden="true"
                         className="pointer-events-none absolute inset-0"
                         style={{
                           background:
-                            'linear-gradient(125deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0) 46%, rgba(0,0,0,0.06) 100%)',
+                            'linear-gradient(115deg, transparent 20%, rgba(255,255,255,0.42) 50%, transparent 80%)',
+                        }}
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-[23px]"
+                        style={{
+                          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.9)',
                         }}
                       />
 
-                      <p
-                        className="relative z-10 w-full truncate font-semibold tracking-tight text-[#2A2A2D]"
-                        style={{ fontSize: `${Math.round(18 * scale)}px` }}
-                      >
-                        {displayUsername}
-                      </p>
-
-                      <div className="relative z-10 flex flex-col items-center gap-4">
+                      <div className="relative z-10 w-full">
                         <p
-                          className="font-medium tracking-tight text-[#3A3A3E]"
-                          style={{ fontSize: `${Math.round(17 * scale)}px` }}
+                          className="truncate font-semibold tracking-tight text-[#1D1D1F]"
+                          style={{ fontSize: `${Math.round(15 * scale)}px` }}
                         >
+                          {displayUsername}
+                        </p>
+                        <p className="mt-0.5 text-[11px] font-semibold tracking-[0.12em] text-[#55555B] uppercase">
                           {backStatusLabel}
                         </p>
+                      </div>
 
+                      <div className="relative z-10 flex flex-col items-center gap-3">
                         <div
-                          className="flex items-center justify-center rounded-full"
+                          className="flex flex-col items-center justify-center rounded-full"
                           style={{
-                            width: `${Math.round(92 * scale)}px`,
-                            height: `${Math.round(92 * scale)}px`,
-                            backgroundColor: 'rgba(255, 255, 255, 0.34)',
-                            boxShadow: 'inset 0 1px 2px rgba(255,255,255,0.55)',
+                            width: `${Math.round(96 * scale)}px`,
+                            height: `${Math.round(96 * scale)}px`,
+                            backgroundColor: effectiveDisplayRating
+                              ? 'rgba(29, 29, 31, 0.92)'
+                              : 'rgba(255, 255, 255, 0.5)',
+                            boxShadow: effectiveDisplayRating
+                              ? '0 10px 26px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.25)'
+                              : 'inset 0 1px 2px rgba(255, 255, 255, 0.8), 0 4px 12px rgba(0, 0, 0, 0.06)',
                           }}
                         >
-                          <Star
-                            className="fill-[#7A7A80] text-[#7A7A80]"
-                            style={{
-                              width: `${Math.round(52 * scale)}px`,
-                              height: `${Math.round(52 * scale)}px`,
-                            }}
-                            strokeWidth={1.2}
-                            aria-hidden="true"
-                          />
+                          {effectiveDisplayRating ? (
+                            <>
+                              <div className="flex items-baseline gap-0.5 leading-none text-white tabular-nums">
+                                <span
+                                  className="font-bold tracking-tight"
+                                  style={{ fontSize: `${Math.round(32 * scale)}px` }}
+                                >
+                                  {effectiveDisplayRating}
+                                </span>
+                                <span className="text-[12px] font-semibold text-white/55">
+                                  /10
+                                </span>
+                              </div>
+                              <Star
+                                className="mt-1 h-3.5 w-3.5 fill-white text-white"
+                                aria-hidden="true"
+                              />
+                            </>
+                          ) : (
+                            <Star
+                              className="fill-[#8E8E93]/45 text-[#6E6E73]"
+                              style={{
+                                width: `${Math.round(44 * scale)}px`,
+                                height: `${Math.round(44 * scale)}px`,
+                              }}
+                              strokeWidth={1.3}
+                              aria-hidden="true"
+                            />
+                          )}
                         </div>
 
                         {formattedCompletionDate && (
                           <p
-                            className="font-medium tracking-tight text-[#3A3A3E]"
-                            style={{ fontSize: `${Math.round(16 * scale)}px` }}
+                            className="font-medium tracking-tight text-[#424245] tabular-nums"
+                            style={{ fontSize: `${Math.round(13 * scale)}px` }}
                           >
                             {formattedCompletionDate}
                           </p>
                         )}
                       </div>
 
-                      <div className="relative z-10 flex items-center gap-1.5 opacity-80">
-                        <FuyutsukiMark className="h-4 w-4 text-[#2A2A2D]" />
-                        <span
-                          className="font-bold tracking-tight text-[#2A2A2D]"
-                          style={{ fontSize: `${Math.round(19 * scale)}px` }}
+                      <div className="relative z-10 w-full">
+                        <p
+                          className="line-clamp-2 px-1 leading-tight font-semibold tracking-tight text-[#1D1D1F]/90"
+                          style={{ fontSize: `${Math.round(13 * scale)}px` }}
                         >
-                          Fuyutsuki
-                        </span>
+                          {displayTitle}
+                        </p>
+                        <div className="mt-2.5 flex items-center justify-center gap-1 opacity-65">
+                          <FuyutsukiMark className="h-3.5 w-3.5 text-[#1D1D1F]" />
+                          <span className="text-[12px] font-bold tracking-tight text-[#1D1D1F]">
+                            Fuyutsuki
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
               </motion.div>
-
-              {/* External circular "..." button positioned outside right edge */}
-              <button
-                type="button"
-                onClick={() => setActionSheetOpen(true)}
-                aria-label="More options"
-                className="absolute flex h-11 w-11 items-center justify-center rounded-full border border-white/18 bg-[#121214]/90 text-white transition-colors hover:border-white/35 hover:bg-white/18 focus-visible:outline-2 focus-visible:outline-white"
-                style={{
-                  right: isDesktop
-                    ? `calc(50% - ${Math.round(cardWidth / 2)}px - 62px)`
-                    : '0px',
-                }}
-              >
-                <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
-              </button>
             </div>
 
-            {/* Reduced-motion explicit Flip button */}
-            {shouldReduceMotion && (
-              <button
-                type="button"
-                onClick={handleFlipButton}
-                className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/18 bg-[#111111] px-3.5 py-1.5 text-xs font-semibold text-white/90 hover:border-white/35"
-              >
-                <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{isFlippedStatic ? 'Show front' : 'Flip'}</span>
-              </button>
-            )}
-
-            {/* Title (2-line max) */}
+            {/* Balanced Anime Title */}
             <h2
-              className="line-clamp-2 max-w-[320px] px-2 text-center leading-snug font-bold tracking-tight text-white"
+              className="line-clamp-2 max-w-[320px] px-2 text-center leading-snug font-bold tracking-tight text-balance text-white"
               style={{
                 marginTop: `${Math.round(24 * scale)}px`,
-                fontSize: `${Math.round(22 * scale)}px`,
+                fontSize: `${Math.round(21 * scale)}px`,
               }}
             >
               {displayTitle}
             </h2>
 
-            {/* Rating Display or "rate it" CTA */}
+            {/* Refined Rating Readout or Frosted Rate CTA */}
             <div
               className="flex flex-col items-center"
-              style={{ marginTop: `${Math.round(14 * scale)}px` }}
+              style={{ marginTop: `${Math.round(10 * scale)}px` }}
             >
               {effectiveDisplayRating ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleOpenRatingPicker}
-                    aria-label={`Your rating is ${effectiveDisplayRating} out of 10. Tap to edit rating.`}
-                    className="group flex items-center gap-2.5 rounded-xl px-3 py-1 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-white"
-                  >
+                <button
+                  type="button"
+                  onClick={handleOpenRatingPicker}
+                  aria-label={`Your rating is ${effectiveDisplayRating} out of 10. Tap to edit rating.`}
+                  className="group flex flex-col items-center rounded-2xl px-4 py-1 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  <div className="flex items-center gap-2">
                     <span
                       className="leading-none font-bold tracking-tight text-white tabular-nums"
-                      style={{ fontSize: `${Math.round(48 * scale)}px` }}
+                      style={{ fontSize: `${Math.round(42 * scale)}px` }}
                     >
                       {effectiveDisplayRating}
                     </span>
                     <span
-                      className="flex items-center justify-center rounded-full bg-white"
+                      className="flex items-center justify-center rounded-full bg-white shadow-sm"
                       style={{
-                        width: `${Math.round(38 * scale)}px`,
-                        height: `${Math.round(38 * scale)}px`,
+                        width: `${Math.round(30 * scale)}px`,
+                        height: `${Math.round(30 * scale)}px`,
                       }}
                     >
                       <Star
                         className="fill-black text-black"
                         style={{
-                          width: `${Math.round(22 * scale)}px`,
-                          height: `${Math.round(22 * scale)}px`,
+                          width: `${Math.round(17 * scale)}px`,
+                          height: `${Math.round(17 * scale)}px`,
                         }}
                         aria-hidden="true"
                       />
                     </span>
-                  </button>
-                  <span
-                    className="mt-1 font-medium text-white/55"
-                    style={{ fontSize: `${Math.round(15 * scale)}px` }}
-                  >
-                    my rating
+                  </div>
+                  <span className="mt-1 text-[12px] font-medium tracking-wide text-white/55">
+                    Your rating
                   </span>
-                </>
+                </button>
               ) : (
-                <>
-                  <span
-                    className="leading-none font-bold text-white/75 tabular-nums"
-                    style={{ fontSize: `${Math.round(42 * scale)}px` }}
-                  >
-                    —
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleOpenRatingPicker}
-                    className="mt-1.5 rounded-lg border border-white/18 bg-[#111111] px-3.5 py-1.5 text-sm font-semibold text-white transition-colors hover:border-white/40 hover:bg-white hover:text-black focus-visible:outline-2 focus-visible:outline-white"
-                  >
-                    rate it
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={handleOpenRatingPicker}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-4 py-1.5 text-[13px] font-semibold text-white/90 backdrop-blur-md transition-colors hover:border-white/30 hover:bg-white/[0.14] hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  <Star className="h-3.5 w-3.5 text-white/75" aria-hidden="true" />
+                  <span>Rate</span>
+                </button>
               )}
             </div>
 
-            {/* White rounded Share button (138x52pt equivalent) */}
-            <button
-              type="button"
-              onClick={handleShareClick}
-              disabled={isGeneratingShare && !shareImage}
-              aria-label="Share collectible card"
-              className="flex items-center justify-center gap-2 rounded-[16px] bg-white font-semibold text-black shadow-lg transition-transform hover:scale-[1.02] active:scale-[0.97] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-              style={{
-                marginTop: `${Math.round(26 * scale)}px`,
-                minWidth: `${Math.round(142 * scale)}px`,
-                height: `${Math.round(52 * scale)}px`,
-                paddingInline: '22px',
-                fontSize: `${Math.round(17 * scale)}px`,
-              }}
+            {/* Centered Apple TV Liquid Glass Action Bar */}
+            <div
+              className="flex items-center justify-center gap-3"
+              style={{ marginTop: `${Math.round(22 * scale)}px` }}
             >
-              {isGeneratingShare && !shareImage ? (
-                <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-              ) : (
-                <Share className="h-5 w-5 stroke-[2.2]" aria-hidden="true" />
-              )}
-              <span>share</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleFlipButton}
+                aria-label={isFlippedStatic ? 'Show front' : 'Flip card'}
+                className="flex h-12 w-12 items-center justify-center rounded-full border border-white/16 bg-white/[0.1] text-white backdrop-blur-xl transition-colors hover:border-white/35 hover:bg-white/[0.18] active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <RotateCw className="h-5 w-5" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleShareClick}
+                aria-label="Share collectible card"
+                className="flex h-12 min-w-[138px] items-center justify-center gap-2 rounded-full bg-white px-6 text-[16px] font-semibold text-black shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-transform hover:scale-[1.02] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                {sharePendingClick && isGeneratingShare && !shareImage ? (
+                  <Loader2 className="h-4.5 w-4.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Share className="h-4.5 w-4.5 stroke-[2.2]" aria-hidden="true" />
+                )}
+                <span>Share</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActionSheetOpen(true)}
+                aria-label="More options"
+                className="flex h-12 w-12 items-center justify-center rounded-full border border-white/16 bg-white/[0.1] text-white backdrop-blur-xl transition-colors hover:border-white/35 hover:bg-white/[0.18] active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
-          {/* Close button top-right on desktop/accessible fallback */}
+          {/* Close button top-right (44px+ touch target, frosted glass) */}
           <button
             type="button"
             onClick={() => handleRequestClose()}
             aria-label="Close collectible card"
-            className="absolute top-4 right-4 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white/80 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white sm:top-6 sm:right-6"
+            className="absolute top-4 right-4 z-20 flex h-11 w-11 items-center justify-center rounded-full border border-white/16 bg-white/[0.08] text-white/85 backdrop-blur-xl transition-colors hover:border-white/35 hover:bg-white/[0.16] hover:text-white focus-visible:outline-2 focus-visible:outline-white sm:top-6 sm:right-6"
           >
-            <X className="h-4.5 w-4.5" aria-hidden="true" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
 
-          {/* iOS-style bottom "..." Action Sheet */}
+          {/* Apple TV frosted bottom "..." Action Sheet */}
           <AnimatePresence>
             {isActionSheetOpen && (
               <motion.div
@@ -1114,7 +1176,7 @@ export function CollectibleCard() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.16 }}
-                className="fixed inset-0 z-[120] flex items-end justify-center bg-black/65 p-4"
+                className="fixed inset-0 z-[120] flex items-end justify-center bg-black/68 p-4 backdrop-blur-sm"
                 style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }}
                 onClick={() => setActionSheetOpen(false)}
               >
@@ -1126,25 +1188,25 @@ export function CollectibleCard() {
                   className="w-full max-w-sm space-y-2.5"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="overflow-hidden rounded-2xl border border-white/12 bg-[#0A0A0A] divide-y divide-white/10">
+                  <div className="divide-y divide-white/10 overflow-hidden rounded-2xl border border-white/12 bg-[#0C0C0E]/92 backdrop-blur-2xl">
                     <button
                       type="button"
                       onClick={handleOpenRatingPicker}
-                      className="flex w-full items-center justify-center py-3.5 text-[16px] font-medium text-white transition-colors hover:bg-white/10"
+                      className="flex min-h-[50px] w-full items-center justify-center py-3.5 text-[16px] font-medium text-white transition-colors hover:bg-white/10"
                     >
                       Edit rating
                     </button>
                     <button
                       type="button"
                       onClick={handleMarkCompleted}
-                      className="flex w-full items-center justify-center py-3.5 text-[16px] font-medium text-white transition-colors hover:bg-white/10"
+                      className="flex min-h-[50px] w-full items-center justify-center py-3.5 text-[16px] font-medium text-white transition-colors hover:bg-white/10"
                     >
                       Mark as completed
                     </button>
                     <button
                       type="button"
                       onClick={handleGoToAnime}
-                      className="flex w-full items-center justify-center py-3.5 text-[16px] font-medium text-white transition-colors hover:bg-white/10"
+                      className="flex min-h-[50px] w-full items-center justify-center py-3.5 text-[16px] font-medium text-white transition-colors hover:bg-white/10"
                     >
                       Go to anime
                     </button>
@@ -1153,7 +1215,7 @@ export function CollectibleCard() {
                   <button
                     type="button"
                     onClick={() => setActionSheetOpen(false)}
-                    className="flex w-full items-center justify-center rounded-2xl border border-white/12 bg-[#111111] py-3.5 text-[16px] font-semibold text-white transition-colors hover:bg-white/15"
+                    className="flex min-h-[50px] w-full items-center justify-center rounded-2xl border border-white/12 bg-[#0C0C0E]/92 py-3.5 text-[16px] font-semibold text-white backdrop-blur-2xl transition-colors hover:bg-white/15"
                   >
                     Cancel
                   </button>
@@ -1170,7 +1232,7 @@ export function CollectibleCard() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.16 }}
-                className="fixed inset-0 z-[125] flex items-end justify-center bg-black/70 p-4 sm:items-center"
+                className="fixed inset-0 z-[125] flex items-end justify-center bg-black/72 p-4 backdrop-blur-sm sm:items-center"
                 style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }}
                 onClick={() => {
                   setPreviewRating(savedRating);
@@ -1182,13 +1244,13 @@ export function CollectibleCard() {
                   animate={{ y: 0, opacity: 1, scale: 1 }}
                   exit={{ y: 30, opacity: 0, scale: 0.96 }}
                   transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                  className="w-full max-w-sm rounded-2xl border border-white/12 bg-[#0A0A0A] p-5"
+                  className="w-full max-w-sm rounded-2xl border border-white/12 bg-[#0C0C0E]/95 p-5 shadow-2xl backdrop-blur-2xl"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="mb-4 flex items-center justify-between">
                     <div>
-                      <h3 className="text-lg font-bold text-white">Edit rating</h3>
-                      <p className="mt-0.5 text-xs text-white/55">
+                      <h3 className="text-lg font-bold tracking-tight text-white">Edit rating</h3>
+                      <p className="mt-0.5 text-xs text-white/55 tabular-nums">
                         {previewRating ? `${previewRating} / 10` : 'Choose a score from 1 to 10'}
                       </p>
                     </div>
@@ -1199,7 +1261,7 @@ export function CollectibleCard() {
                         setRatingPickerOpen(false);
                       }}
                       aria-label="Cancel rating edit"
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#111111] text-white/80 hover:text-white"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-white/14 bg-white/[0.08] text-white/80 hover:text-white"
                     >
                       <X className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -1218,7 +1280,7 @@ export function CollectibleCard() {
                           className={`flex h-11 w-full items-center justify-center rounded-full border text-sm font-bold tabular-nums transition-colors ${
                             active
                               ? 'border-white bg-white text-black'
-                              : 'border-white/15 bg-[#111111] text-white/85 hover:border-white/40 hover:text-white'
+                              : 'border-white/14 bg-[#111111] text-white/85 hover:border-white/40 hover:text-white'
                           }`}
                         >
                           {score}
@@ -1232,7 +1294,7 @@ export function CollectibleCard() {
                       type="button"
                       disabled={!previewRating}
                       onClick={handleSaveRating}
-                      className="flex-1 rounded-xl bg-white py-2.5 text-sm font-bold text-black transition-opacity hover:opacity-90 disabled:opacity-40"
+                      className="min-h-[44px] flex-1 rounded-xl bg-white py-2.5 text-sm font-bold text-black transition-opacity hover:opacity-90 disabled:opacity-40"
                     >
                       Save
                     </button>
@@ -1242,7 +1304,7 @@ export function CollectibleCard() {
                         setPreviewRating(savedRating);
                         setRatingPickerOpen(false);
                       }}
-                      className="flex-1 rounded-xl border border-white/15 bg-[#111111] py-2.5 text-sm font-semibold text-white transition-colors hover:border-white/35"
+                      className="min-h-[44px] flex-1 rounded-xl border border-white/14 bg-[#111111] py-2.5 text-sm font-semibold text-white transition-colors hover:border-white/35"
                     >
                       Cancel
                     </button>

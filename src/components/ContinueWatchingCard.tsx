@@ -133,7 +133,7 @@ export function ContinueWatchingCard({
       data-testid={`continue-card-${item.animeId}`}
       data-cw-card-menu
     >
-      <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-[#0A0A0A]">
+      <div className="relative aspect-video w-full overflow-hidden rounded-[18px] border border-white/10 bg-[#0A0A0A] shadow-[0_14px_34px_rgba(0,0,0,0.55)] ring-1 ring-white/8 ring-inset transition-shadow duration-300 hover:shadow-[0_18px_42px_rgba(0,0,0,0.72)]">
         <button
           type="button"
           onClick={(e) => {
@@ -159,12 +159,21 @@ export function ContinueWatchingCard({
             anime={item.anime}
             artTheme={item.artTheme}
             variant="hero"
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.035]"
           />
 
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/95 via-black/35 via-45% to-black/10"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/95 via-black/40 via-48% to-black/10"
+          />
+
+          {/* Subtle Apple TV inner top specular rim */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[17px]"
+            style={{
+              boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.16)',
+            }}
           />
 
           {/* Centered transparent anime title logo with crisp white text fallback */}
@@ -178,12 +187,12 @@ export function ContinueWatchingCard({
                   setLogoImgFailed(true);
                   resolvedArtwork.reportLogoError();
                 }}
-                className="h-auto max-h-[82%] w-auto max-w-[82%] object-contain drop-shadow-[0_4px_14px_rgba(0,0,0,0.88)]"
+                className="h-auto max-h-[80%] w-auto max-w-[80%] object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.88)]"
               />
             ) : (
               <span
-                className={`line-clamp-2 text-center font-black tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] ${
-                  compact ? 'text-base sm:text-xl' : 'text-xl sm:text-2xl'
+                className={`line-clamp-2 text-center font-black tracking-tight text-balance text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)] ${
+                  compact ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl'
                 }`}
               >
                 {displayTitle}
@@ -192,21 +201,21 @@ export function ContinueWatchingCard({
           </div>
 
           {/* Bottom-left play icon + progress bar + concise label */}
-          <div className="absolute right-12 bottom-2.5 left-3.5 flex min-w-0 items-center gap-2 sm:bottom-3.5 sm:left-4 sm:gap-2.5">
+          <div className="absolute right-12 bottom-3 left-3.5 flex min-w-0 items-center gap-2 sm:bottom-3.5 sm:left-4 sm:gap-2.5">
             <Play
               className="h-3.5 w-3.5 shrink-0 fill-white text-white sm:h-4 sm:w-4"
               aria-hidden="true"
             />
             <div
               aria-hidden="true"
-              className="h-1 w-9 shrink-0 overflow-hidden rounded-full bg-white/30 sm:w-14"
+              className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-white/25 sm:w-14"
             >
               <div
                 className="h-full rounded-full bg-white transition-all"
                 style={{ width: `${Math.max(0, Math.min(100, item.progressPct))}%` }}
               />
             </div>
-            <span className="min-w-0 truncate text-xs font-bold text-white tabular-nums sm:text-sm">
+            <span className="min-w-0 truncate text-[12px] font-semibold tracking-tight text-white/95 tabular-nums sm:text-[13px]">
               {item.label}
             </span>
           </div>
@@ -237,7 +246,7 @@ export function ContinueWatchingCard({
             transition={{ duration: 0.14 }}
             role="menu"
             data-testid={`continue-menu-popover-${item.animeId}`}
-            className="absolute right-1.5 bottom-13 z-50 w-48 overflow-hidden rounded-2xl border border-white/10 bg-[#0A0A0A]/95 p-1.5 shadow-2xl backdrop-blur-xl"
+            className="absolute right-1.5 bottom-13 z-50 w-48 overflow-hidden rounded-2xl border border-white/12 bg-[#0C0C0E]/95 p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.75)] backdrop-blur-2xl"
           >
             <button
               type="button"
