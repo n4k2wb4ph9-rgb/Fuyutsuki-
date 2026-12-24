@@ -1,7 +1,7 @@
 import type { AnimeEntry, ArtTheme, CastMember, EpisodeItem } from '../types/anime';
 import { filterHeroBannerItems, stripHtmlTags } from '../utils/catalog';
 import { parseSeasonDescriptor } from '../utils/seasonNumber';
-import { isLiveActionOrNonAnime } from '../utils/seasonMedia';
+import { isLiveActionOrNonAnime, isUnreleasedStatus } from '../utils/seasonMedia';
 import { extractWhitelistedAdvisoryTags } from '../utils/playerMetadata';
 import {
   computePersonInitials,
@@ -296,11 +296,18 @@ export function mapAniListMediaToAnimeEntry(
   const cleanDescription = stripHtmlTags(media.description) || `${title}`;
   const theme = THEME_PALETTES[index % THEME_PALETTES.length];
   const isMovie = media.format === 'MOVIE';
+  const unreleased = isUnreleasedStatus(media.status);
   const totalEpisodes = media.episodes != null ? media.episodes : (isMovie ? 1 : undefined);
-  const episodeCount = isMovie ? 1 : Math.min(Math.max(totalEpisodes || 12, 1), 12);
-  const durationMinutes = media.duration || (isMovie ? 108 : 24);
-  const durationLabel = `${durationMinutes}m`;
-  const backdropUrl = media.bannerImage || media.coverImage?.extraLarge || undefined;
+  const episodeCount = unreleased
+    ? 0
+    : isMovie
+      ? 1
+      : totalEpisodes && totalEpisodes > 0
+        ? Math.min(totalEpisodes, 24)
+        : 12;
+  const durationMinutes = media.duration || (isMovie ? 108 : unreleased ? 0 : 24);
+  const durationLabel = durationMinutes > 0 ? `${durationMinutes}m` : 'TBA';
+  const backdropUrl = media.bannerImage || media.coverImage?.extraLarge || media.coverImage?.large || undefined;
 
   const streamingEps = (media.streamingEpisodes ?? []).filter(
     (se) => se?.title || se?.thumbnail
@@ -445,6 +452,7 @@ export function mapAniListMediaToAnimeEntry(
     season: media.season || undefined,
     source: media.source || undefined,
     status: media.status || undefined,
+    isUpcoming: unreleased || undefined,
     totalEpisodes: media.episodes != null ? media.episodes : undefined,
     episodeDurationMinutes: durationMinutes,
     contentAdvisories: extractWhitelistedAdvisoryTags(media.tags),

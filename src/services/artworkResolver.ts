@@ -84,12 +84,17 @@ export function buildArtworkCacheKey(params: {
   seasonNumber?: number | null;
   artworkType: ArtworkType;
 }): string {
-  const idPart =
+  const tmdbPart =
     params.tmdbId !== undefined && params.tmdbId !== null && String(params.tmdbId).trim()
       ? String(params.tmdbId).trim()
-      : params.anilistId !== undefined && params.anilistId !== null && String(params.anilistId).trim()
-        ? `al-${String(params.anilistId).trim()}`
-        : 'unknown';
+      : '';
+  const anilistPart =
+    params.anilistId !== undefined && params.anilistId !== null && String(params.anilistId).trim()
+      ? `al-${String(params.anilistId).trim()}`
+      : '';
+  const idPart = tmdbPart && anilistPart
+    ? `${tmdbPart}_${anilistPart}`
+    : tmdbPart || anilistPart || 'unknown';
   const seasonPart =
     typeof params.seasonNumber === 'number' && Number.isInteger(params.seasonNumber) && params.seasonNumber >= 0
       ? `s${params.seasonNumber}`

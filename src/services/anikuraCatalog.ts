@@ -1066,12 +1066,14 @@ export function mergeAnikuraMetadataIntoAnimeEntry(
   const mapped = mapToAnimeEntry(metadata, 0, anime);
   const anikuraPoster = resolveAnikuraPosterUrl(metadata);
   const anikuraBanner = resolveAnikuraBannerUrl(metadata);
+  const resolvedBanner = anime.bannerImage || anikuraBanner || undefined;
   return {
     ...mapped,
-    posterUrl: anikuraPoster || aioMeta?.poster || anime.posterUrl,
+    posterUrl: anikuraPoster || aioMeta?.poster || anime.posterUrl || anime.anilistPoster,
+    anilistPoster: anime.anilistPoster || mapped.anilistPoster,
     anikuraPoster: anikuraPoster || anime.anikuraPoster,
-    bannerImage: anikuraBanner || undefined,
-    heroUrl: anikuraBanner || undefined,
+    bannerImage: resolvedBanner,
+    heroUrl: resolvedBanner || anime.heroUrl || anime.anilistPoster || anime.posterUrl || undefined,
     anikuraBanner: anikuraBanner || anime.anikuraBanner,
     logoUrl: aioMeta?.logo || anime.logoUrl,
     cast: anime.cast,

@@ -11,6 +11,7 @@ import {
 import type { AnimeEntry, EpisodeItem, SeasonData } from '../types/anime';
 import type { TitleLanguagePreference } from '../utils/settingsData';
 import { getAnimeDisplayTitle } from '../utils/animePresentation';
+import { isUnreleasedStatus } from '../utils/seasonMedia';
 
 export interface EpisodeCarouselProps {
   anime: AnimeEntry;
@@ -278,9 +279,14 @@ export function EpisodeCarousel({
                       (entry) => entry.id === (season.animeId || season.id)
                     ) || anime;
                   const seasonDisplayTitle = getSeasonDisplayTitle(season);
-                  const epCount =
-                    season.episodeCount ??
-                    (season.episodes?.length || 0);
+                  const seasonUnreleased = Boolean(
+                    isUnreleasedStatus(season.status) ||
+                    isUnreleasedStatus(seasonAnime.status) ||
+                    seasonAnime.isUpcoming
+                  );
+                  const epCount = seasonUnreleased
+                    ? (season.episodeCount && season.episodeCount > 0 ? season.episodeCount : 0)
+                    : (season.episodeCount ?? (season.episodes?.length || 0));
                   const subParts: string[] = [];
                   const seriesSubtitle =
                     seasonDisplayTitle ||
@@ -290,6 +296,8 @@ export function EpisodeCarousel({
                   if (seriesSubtitle) subParts.push(seriesSubtitle);
                   if (epCount > 0) {
                     subParts.push(`${epCount} ${epCount === 1 ? 'Episode' : 'Episodes'}`);
+                  } else if (seasonUnreleased) {
+                    subParts.push('Coming Soon');
                   }
                   const subtitleLine = subParts.join(' · ');
 

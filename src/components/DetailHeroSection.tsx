@@ -490,7 +490,9 @@ export function DetailHeroSection({
             {displayYear}
             {anime.mediaFormat !== 'MOVIE' && displayStatus === 'RELEASING' ? '–' : ''}
           </span>
-          <span className="tabular-nums text-white/90">{runtimeLabel}</span>
+          {runtimeLabel && (
+            <span className="tabular-nums text-white/90">{runtimeLabel}</span>
+          )}
           <span className="inline-flex items-center gap-1 tabular-nums text-white/85">
             <AgeCheckIcon />
             <span>{ageRating}</span>

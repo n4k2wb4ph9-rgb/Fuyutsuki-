@@ -328,13 +328,28 @@ export function mergeDetailSeasons(params: {
 
   // If fetchSequelChain found multiple sequel entries (e.g., Black Clover -> Season 2, Clannad -> After Story)
   if (safeSequelChain.length > 1) {
+    let nextRegularSeason = 1;
     const merged: SeasonData[] = safeSequelChain.map((entry, idx) => {
-      const isPrimary = entry.id === baseAnime.id;
-      const descriptor = parseSeasonDescriptor(entry.title, idx + 1, entry.rawFormat);
-      const seasonNumber = isPrimary ? 1 : descriptor.seasonNumber;
+      const isPrimary = idx === 0 || entry.id === baseAnime.id;
+      const preliminary = isPrimary
+        ? { seasonNumber: 1, isSpecials: false, label: baseAnime.mediaFormat === 'MOVIE' ? 'Feature Film' : 'Season 1' }
+        : parseSeasonDescriptor(entry.title, nextRegularSeason, entry.rawFormat);
+      const isSpecials = !isPrimary && preliminary.isSpecials;
+      const seasonNumber = isPrimary
+        ? 1
+        : isSpecials
+          ? 0
+          : preliminary.seasonNumber >= nextRegularSeason
+            ? preliminary.seasonNumber
+            : nextRegularSeason;
+      if (!isSpecials) {
+        nextRegularSeason = Math.max(nextRegularSeason + 1, seasonNumber + 1);
+      }
       const seasonLabel = isPrimary
         ? (baseAnime.mediaFormat === 'MOVIE' ? 'Feature Film' : 'Season 1')
-        : descriptor.label;
+        : isSpecials
+          ? 'Specials'
+          : `Season ${seasonNumber}`;
       const rawEntryAioMeta = isPrimary
         ? baseAioMeta
         : (seasonAioMetaMap[entry.id] ?? null);
@@ -353,14 +368,17 @@ export function mergeDetailSeasons(params: {
         (s) => s.seasonNumber === seasonNumber
       );
 
+      const entryUnreleased = Boolean(entry.isUpcoming || isUnreleasedStatus(entry.status));
       const entryAnikuraEpisodes = entry.anikuraEpisodes
         ? (entry.seasons ?? []).find((season) => season.seasonNumber === 1)?.episodes
         : undefined;
-      let episodes = entryAnikuraEpisodes ??
-        (entry.seasons ?? []).find((season) => season.seasonNumber === 1)?.episodes ?? [];
-      if (isPrimary && matchingAioSeason && matchingAioSeason.episodes.length > 0) {
+      let episodes = entryUnreleased
+        ? []
+        : entryAnikuraEpisodes ??
+          (entry.seasons ?? []).find((season) => season.seasonNumber === 1)?.episodes ?? [];
+      if (!entryUnreleased && isPrimary && matchingAioSeason && matchingAioSeason.episodes.length > 0) {
         episodes = entryAnikuraEpisodes?.length ? entryAnikuraEpisodes : matchingAioSeason.episodes;
-      } else if (!isPrimary && entryAioMeta && entryAioMeta.videos.length > 0) {
+      } else if (!entryUnreleased && !isPrimary && entryAioMeta && entryAioMeta.videos.length > 0) {
         const seqAioSeasons = buildSeasonsFromAioVideos(
           entryAioMeta.videos,
           entry.artTheme,
@@ -377,6 +395,7 @@ export function mergeDetailSeasons(params: {
           episodes = preferred.episodes;
         }
       } else if (
+        !entryUnreleased &&
         !isPrimary &&
         matchingAioSeason &&
         matchingAioSeason.episodes.length > 0
@@ -392,7 +411,6 @@ export function mergeDetailSeasons(params: {
         matchingAioSeason?.posterUrl ||
         (isPrimary ? basePoster : undefined);
 
-      const entryUnreleased = Boolean(entry.isUpcoming || isUnreleasedStatus(entry.status));
       const posterCandidates = [entry.anikuraPoster, entryAioMeta?.poster, entry.posterUrl];
 
       const heroImageUrl = entryUnreleased
@@ -405,15 +423,24 @@ export function mergeDetailSeasons(params: {
             (isPrimary ? baseBackdrop : undefined)
           )
         : firstWideArtwork(
-            [
-              entryAioMeta?.background,
-              entry.anikuraBanner,
-              entry.bannerImage,
-              entry.heroUrl,
-              ...(isPrimary ? [baseAioMeta?.background, baseAnime.anikuraBanner, baseBackdrop] : []),
-            ],
+            isPrimary
+              ? [
+                  entryAioMeta?.background,
+                  entry.anikuraBanner,
+                  entry.bannerImage,
+                  entry.heroUrl,
+                  baseAioMeta?.background,
+                  baseAnime.anikuraBanner,
+                  baseBackdrop,
+                ]
+              : [
+                  entry.bannerImage,
+                  entryAioMeta?.background,
+                  entry.anikuraBanner,
+                  entry.heroUrl,
+                ],
             [...posterCandidates, matchingAioSeason?.posterUrl, baseAnime.anikuraPoster, baseAioMeta?.poster, baseAnime.posterUrl]
-          );
+          ) || entry.anilistPoster || entry.posterUrl;
 
       const seqLogo = entryAioMeta?.logo || entry.logoUrl;
       const logoUrl = isPrimary
@@ -422,7 +449,7 @@ export function mergeDetailSeasons(params: {
           ? seqLogo
           : '';
 
-      return applyCanonicalSeasonBinding({
+      const boundSeason = applyCanonicalSeasonBinding({
         id: entry.id,
         seasonNumber,
         label: seasonLabel,
@@ -433,7 +460,7 @@ export function mergeDetailSeasons(params: {
         tmdbId: entryUnreleased ? undefined : entry.tmdbId,
         status: entry.status || (entryUnreleased ? 'NOT_YET_RELEASED' : undefined),
         format: entry.rawFormat,
-        isSpecials: !isPrimary && descriptor.isSpecials,
+        isSpecials,
         title: entryAioMeta?.name?.trim() || entry.title,
         englishTitle: entry.englishTitle,
         nativeTitle: entry.nativeTitle,
@@ -452,12 +479,15 @@ export function mergeDetailSeasons(params: {
         heroImageUrl,
         logoUrl,
       }, baseAnime);
+      return isUnreleasedStatus(boundSeason.status)
+        ? { ...boundSeason, episodes: [] }
+        : boundSeason;
     });
 
     // Include any remaining AIO-only seasons (e.g. Specials or extra seasons)
     for (const aioSeason of safeAioSeasons) {
       if (!merged.some((season) => season.seasonNumber === aioSeason.seasonNumber)) {
-        merged.push(applyCanonicalSeasonBinding({
+        const boundAio = applyCanonicalSeasonBinding({
           ...aioSeason,
           id: aioSeason.id || baseAnime.id,
           animeId: aioSeason.animeId || baseAnime.id,
@@ -473,7 +503,10 @@ export function mergeDetailSeasons(params: {
           heroImageUrl: aioSeason.heroImageUrl || (aioSeason.seasonNumber === 1 ? baseBackdrop : undefined),
           logoUrl: aioSeason.logoUrl ?? (aioSeason.seasonNumber === 1 ? parentLogo : ''),
           isSpecials: aioSeason.seasonNumber === 0 || aioSeason.isSpecials,
-        }, baseAnime));
+        }, baseAnime);
+        merged.push(
+          isUnreleasedStatus(boundAio.status) ? { ...boundAio, episodes: [] } : boundAio
+        );
       }
     }
 
@@ -512,7 +545,7 @@ export function mergeDetailSeasons(params: {
 
     const rest = cleanedBaseSeasons.slice(1).map((s, idx) => {
       const sId = s.id || s.animeId || baseAnime.id;
-      return applyCanonicalSeasonBinding({
+      const bound = applyCanonicalSeasonBinding({
         ...s,
         id: sId,
         animeId: sId,
@@ -525,6 +558,7 @@ export function mergeDetailSeasons(params: {
         logoUrl: s.logoUrl || (s.seasonNumber === 1 ? parentLogo : ''),
         isSpecials: s.seasonNumber === 0 || s.isSpecials,
       }, baseAnime);
+      return isUnreleasedStatus(bound.status) ? { ...bound, episodes: [] } : bound;
     });
 
     return groupSpecialSeasonEntries([enrichedFirst, ...rest], baseAnime.title);
@@ -534,7 +568,7 @@ export function mergeDetailSeasons(params: {
   if (safeAioSeasons.length > 0) {
     return groupSpecialSeasonEntries(safeAioSeasons.map((season) => {
       const isSeasonOne = season.seasonNumber === 1;
-      return applyCanonicalSeasonBinding({
+      const bound = applyCanonicalSeasonBinding({
         ...season,
         episodes:
           season.seasonNumber === 1 && baseAnime.anikuraEpisodes
@@ -560,6 +594,7 @@ export function mergeDetailSeasons(params: {
         logoUrl: season.logoUrl ?? (isSeasonOne ? parentLogo : ''),
         isSpecials: season.seasonNumber === 0 || season.isSpecials,
       }, baseAnime);
+      return isUnreleasedStatus(bound.status) ? { ...bound, episodes: [] } : bound;
     }), baseAnime.title);
   }
 
@@ -568,7 +603,7 @@ export function mergeDetailSeasons(params: {
     return groupSpecialSeasonEntries(cleanedBaseSeasons.map((season) => {
       const sId = season.id || season.animeId || baseAnime.id;
       const isSeasonOne = season.seasonNumber === 1;
-      return applyCanonicalSeasonBinding({
+      const bound = applyCanonicalSeasonBinding({
         ...season,
         id: sId,
         animeId: sId,
@@ -587,6 +622,7 @@ export function mergeDetailSeasons(params: {
         logoUrl: season.logoUrl ?? (season.seasonNumber === 1 ? parentLogo : ''),
         isSpecials: season.seasonNumber === 0 || season.isSpecials,
       }, baseAnime);
+      return isUnreleasedStatus(bound.status) ? { ...bound, episodes: [] } : bound;
     }), baseAnime.title);
   }
 
@@ -595,16 +631,18 @@ export function mergeDetailSeasons(params: {
       id: baseAnime.id,
       seasonNumber: 1,
       label: 'Season 1',
-      episodes: [
-        {
-          number: 1,
-          title: baseAnime.title,
-          duration: fallbackDuration,
-          description: stripHtmlTags(baseAnime.synopsis),
-          imageUrl: baseBackdrop,
-          artTheme: baseAnime.artTheme,
-        },
-      ],
+      episodes: baseIsUnreleased
+        ? []
+        : [
+            {
+              number: 1,
+              title: baseAnime.title,
+              duration: fallbackDuration,
+              description: stripHtmlTags(baseAnime.synopsis),
+              imageUrl: baseBackdrop,
+              artTheme: baseAnime.artTheme,
+            },
+          ],
       animeId: baseAnime.id,
       anilistId: baseAnime.anilistId || Number(baseAnime.id) || undefined,
       malId: baseAnime.malId,
@@ -695,6 +733,7 @@ export function resolveActiveSeasonMedia(params: {
   const aioBackground = targetAioMeta?.background || (!seasonIsUnreleased && isBaseSeries ? baseAioMeta?.background : undefined);
   const primaryBanner =
     currentSeason?.heroImageUrl ||
+    (!isSpecialsSeason && allowSeasonAnimeArtwork && !isBaseSeries ? seasonAnime.bannerImage : undefined) ||
     (!isSpecialsSeason && allowSeasonAnimeArtwork ? seasonAnime.anikuraBanner : undefined) ||
     (!isSpecialsSeason && allowSeasonAnimeArtwork ? seasonAnime.bannerImage : undefined) ||
     aioBackground ||
@@ -751,9 +790,9 @@ export function resolveActiveSeasonMedia(params: {
   const hasUniqueSeasonLogo = Boolean(
     targetLogoCandidate && (!isBaseSeries ? targetLogoCandidate !== parentLogo : true)
   );
-  // Prefer season-specific title art, but retain the original series logo as a
-  // deliberate fallback when a season has no distinct logo of its own.
-  const fallbackLogo = hasUniqueSeasonLogo ? targetLogoCandidate : parentLogo;
+  // Strictly scope logos to the selected season: only Season 1 uses parentLogo when present.
+  // Sequels and Specials without their own distinct season logo render their text title instead.
+  const fallbackLogo = isBaseSeries ? parentLogo : '';
 
   const resolved = resolveDetailHeroMedia({
     aioMeta: targetAioMeta,
@@ -772,16 +811,18 @@ export function resolveActiveSeasonMedia(params: {
 
   const finalLogoUrl = logoFailed
     ? ''
-    : hasUniqueSeasonLogo && targetLogoCandidate !== parentLogo
-      ? targetLogoCandidate
-      : parentLogo;
+    : isBaseSeries
+      ? (targetLogoCandidate || parentLogo)
+      : (hasUniqueSeasonLogo ? targetLogoCandidate : '');
 
-  const usingParentLogoFallback = Boolean(
-    !isBaseSeries && parentLogo && finalLogoUrl === parentLogo && !hasUniqueSeasonLogo
-  );
+  const usingParentLogoFallback = false;
 
   const heroImageUrl =
-    resolved.heroImageUrl || (isBaseSeries && !backgroundFailed ? parentBackdrop : undefined);
+    resolved.heroImageUrl ||
+    (!backgroundFailed && !isSpecialsSeason && allowSeasonAnimeArtwork
+      ? seasonAnime.anilistPoster || seasonAnime.posterUrl || currentSeason?.posterUrl
+      : undefined) ||
+    (isBaseSeries && !backgroundFailed ? parentBackdrop : undefined);
 
   const posterUrl =
     currentSeason?.posterUrl || resolved.posterUrl || (isBaseSeries ? parentPoster : undefined);
@@ -842,7 +883,8 @@ export function resolveActiveSeasonMedia(params: {
         (hasOwnAnimeRecord ? seasonAnime.totalEpisodes : isBaseSeries ? baseAnime.totalEpisodes : undefined),
     episodeDurationMinutes: currentSeason?.runtimeMinutes ||
       (hasOwnAnimeRecord ? seasonAnime.episodeDurationMinutes : 0) ||
-      (isBaseSeries ? baseAnime.episodeDurationMinutes : 0) || 24,
+      (isBaseSeries ? baseAnime.episodeDurationMinutes : 0) ||
+      (seasonIsUnreleased ? 0 : 24),
     genres,
     studio: currentSeason?.studio ||
       (hasOwnAnimeRecord ? seasonAnime.studio : '') ||
