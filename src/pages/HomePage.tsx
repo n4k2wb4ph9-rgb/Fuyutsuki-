@@ -14,6 +14,7 @@ import {
   browseAniListAnime,
   fetchAnimeMovies,
   fetchSimulcasts,
+  fetchUnreleasedAnime,
 } from '../api/anilist';
 import type { AioMetaData } from '../api/aioMeta';
 import type { AnimeEntry } from '../types/anime';
@@ -43,6 +44,7 @@ export function HomePage() {
   const [currentHeroIndex, setCurrentHeroIndex] = useState(0);
   const [simulcasts, setSimulcasts] = useState<AnimeEntry[]>([]);
   const [moviesPool, setMoviesPool] = useState<AnimeEntry[]>([]);
+  const [unreleasedAnime, setUnreleasedAnime] = useState<AnimeEntry[]>([]);
   const [anikuraTrending, setAnikuraTrending] = useState<AnimeEntry[]>([]);
   const [anikuraTop, setAnikuraTop] = useState<AnimeEntry[]>([]);
   const [genrePools, setGenrePools] = useState<Record<string, AnimeEntry[]>>({});
@@ -68,12 +70,13 @@ export function HomePage() {
     const controller = new AbortController();
 
     async function loadHomeFeeds() {
-      const [trendingResult, airingTopResult, popularTopResult, simResult, moviesResult, ...genreResults] = await Promise.allSettled([
+      const [trendingResult, airingTopResult, popularTopResult, simResult, moviesResult, unreleasedResult, ...genreResults] = await Promise.allSettled([
         fetchAnikuraTrending({ window: '24h', limit: 10, signal: controller.signal }),
         fetchAnikuraTop('airing', { page: 1, limit: 24, signal: controller.signal }),
         fetchAnikuraTop('popular', { page: 1, limit: 24, signal: controller.signal }),
         fetchSimulcasts(14, controller.signal),
         fetchAnimeMovies(14, controller.signal),
+        fetchUnreleasedAnime(14, controller.signal),
         ...HOME_GENRES.map((genre) =>
           browseAniListAnime(
             { genre, sort: 'POPULARITY', perPage: 14 },
@@ -114,6 +117,11 @@ export function HomePage() {
       if (moviesResult.status === 'fulfilled' && moviesResult.value.length > 0) {
         setMoviesPool(moviesResult.value);
         allToRegister.push(...moviesResult.value);
+      }
+
+      if (unreleasedResult.status === 'fulfilled' && unreleasedResult.value.length > 0) {
+        setUnreleasedAnime(unreleasedResult.value);
+        allToRegister.push(...unreleasedResult.value);
       }
 
       const nextGenres: Record<string, AnimeEntry[]> = {};
@@ -404,6 +412,15 @@ export function HomePage() {
 
       <main className="relative z-10 mx-auto mt-6 max-w-7xl space-y-9 sm:mt-8 sm:space-y-11">
         <HomeContinueWatchingCarousel />
+
+        {unreleasedAnime.length > 0 && (
+          <HomePosterCarousel
+            id="heading-coming-soon"
+            title="Coming Soon"
+            to="/schedule"
+            items={unreleasedAnime}
+          />
+        )}
 
         <HomeTop10Carousel items={anikuraTop.length > 0 ? anikuraTop.slice(0, 10) : collections.top10} />
 

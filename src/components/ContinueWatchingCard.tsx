@@ -1,0 +1,275 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Check, Info, MoreHorizontal, Play, Trash2 } from 'lucide-react';
+import { ArtworkDisplay } from './ArtworkDisplay';
+import { useAnimeTitleResolver } from './AnimeTitleText';
+import { useAppState } from '../context/AppStateContext';
+import {
+  normalizeMediaType,
+  useResolvedArtwork,
+  type ArtworkResolveRequest,
+} from '../services/artworkResolver';
+import type { ContinueWatchingCardItem } from '../utils/continueWatchingData';
+
+interface ContinueWatchingCardProps {
+  item: ContinueWatchingCardItem;
+  isMenuOpen: boolean;
+  onToggleMenu: () => void;
+  onCloseMenu: () => void;
+  compact?: boolean;
+}
+
+export function ContinueWatchingCard({
+  item,
+  isMenuOpen,
+  onToggleMenu,
+  onCloseMenu,
+  compact = false,
+}: ContinueWatchingCardProps) {
+  const navigate = useNavigate();
+  const getAnimeTitle = useAnimeTitleResolver();
+  const {
+    openPlayer,
+    markContinueEpisodeWatched,
+    removeAnimeHistory,
+  } = useAppState();
+  const [logoImgFailed, setLogoImgFailed] = useState(false);
+
+  const displayTitle = item.anime ? getAnimeTitle(item.anime) : item.title;
+  const numericId = Number(item.animeId);
+  const anilistId =
+    item.anime?.anilistId ??
+    (Number.isSafeInteger(numericId) && numericId > 0 ? numericId : undefined);
+
+  const artworkRequest = useMemo<ArtworkResolveRequest | null>(() => {
+    if (!item.animeId) return null;
+    if (item.logoUrl && item.backdropUrl && item.backdropUrl !== item.posterUrl) {
+      return null;
+    }
+    const format = item.isMovie
+      ? 'MOVIE'
+      : item.anime?.mediaFormat || item.anime?.rawFormat || 'TV';
+    return {
+      selectedAnimeId: item.animeId,
+      selectedSeasonNumber: item.isMovie ? 1 : item.season,
+      selectedMediaType: normalizeMediaType(format),
+      tmdbId: item.anime?.tmdbId,
+      anilistId,
+      malId: item.anime?.malId,
+      kitsuId: item.anime?.kitsuId,
+      anikuraId: item.anime?.anikuraId,
+      title: item.anime?.title || item.title,
+      nativeTitle: item.anime?.nativeTitle,
+      year: item.anime?.releaseYear,
+      format,
+    };
+  }, [
+    item.animeId,
+    item.anime?.tmdbId,
+    item.anime?.malId,
+    item.anime?.kitsuId,
+    item.anime?.anikuraId,
+    item.anime?.title,
+    item.anime?.nativeTitle,
+    item.anime?.releaseYear,
+    item.anime?.mediaFormat,
+    item.anime?.rawFormat,
+    item.logoUrl,
+    item.backdropUrl,
+    item.posterUrl,
+    item.isMovie,
+    item.season,
+    item.title,
+    anilistId,
+  ]);
+
+  const resolvedArtwork = useResolvedArtwork(artworkRequest);
+
+  const resolvedBackdrop =
+    resolvedArtwork.heroUrl ||
+    item.backdropUrl ||
+    resolvedArtwork.posterUrl ||
+    item.posterUrl;
+  const resolvedLogo =
+    item.logoUrl || (!logoImgFailed ? resolvedArtwork.logoUrl : null) || undefined;
+
+  const seasonEpisodeCount = item.anime?.seasons?.find(
+    (s) => s.seasonNumber === item.season
+  )?.episodes?.length;
+  const effectiveTotalEpisodes =
+    item.totalEpisodes ??
+    (typeof seasonEpisodeCount === 'number' && seasonEpisodeCount > 0
+      ? seasonEpisodeCount
+      : item.anime?.totalEpisodes);
+  const hasNextSeason = Boolean(
+    item.anime?.seasons?.some(
+      (s) =>
+        s.seasonNumber === item.season + 1 &&
+        ((typeof s.episodeCount === 'number' && s.episodeCount > 0) ||
+          (Array.isArray(s.episodes) && s.episodes.length > 0))
+    )
+  );
+
+  return (
+    <div
+      className="relative"
+      data-testid={`continue-card-${item.animeId}`}
+      data-cw-card-menu
+    >
+      <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-[#0A0A0A]">
+        <button
+          type="button"
+          onClick={() =>
+            openPlayer(
+              item.animeId,
+              item.season,
+              item.episodeNumber,
+              item.resumeTime
+            )
+          }
+          aria-label={`Continue watching ${displayTitle} ${item.label}`}
+          className="group relative block h-full w-full text-left focus-visible:outline-2 focus-visible:outline-white/70"
+        >
+          <ArtworkDisplay
+            imageUrl={resolvedBackdrop}
+            alt={displayTitle}
+            anime={item.anime}
+            artTheme={item.artTheme}
+            variant="hero"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          />
+
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/95 via-black/35 via-45% to-black/10"
+          />
+
+          {/* Centered transparent anime title logo with crisp white text fallback */}
+          <div className="pointer-events-none absolute inset-x-5 top-3 bottom-11 flex items-center justify-center">
+            {resolvedLogo && !logoImgFailed ? (
+              <img
+                src={resolvedLogo}
+                alt={displayTitle}
+                referrerPolicy="no-referrer"
+                onError={() => {
+                  setLogoImgFailed(true);
+                  resolvedArtwork.reportLogoError();
+                }}
+                className="h-auto max-h-[82%] w-auto max-w-[82%] object-contain drop-shadow-[0_4px_14px_rgba(0,0,0,0.88)]"
+              />
+            ) : (
+              <span
+                className={`line-clamp-2 text-center font-black tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] ${
+                  compact ? 'text-base sm:text-xl' : 'text-xl sm:text-2xl'
+                }`}
+              >
+                {displayTitle}
+              </span>
+            )}
+          </div>
+
+          {/* Bottom-left play icon + progress bar + concise label */}
+          <div className="absolute right-12 bottom-2.5 left-3.5 flex min-w-0 items-center gap-2 sm:bottom-3.5 sm:left-4 sm:gap-2.5">
+            <Play
+              className="h-3.5 w-3.5 shrink-0 fill-white text-white sm:h-4 sm:w-4"
+              aria-hidden="true"
+            />
+            <div
+              aria-hidden="true"
+              className="h-1 w-9 shrink-0 overflow-hidden rounded-full bg-white/30 sm:w-14"
+            >
+              <div
+                className="h-full rounded-full bg-white transition-all"
+                style={{ width: `${Math.max(0, Math.min(100, item.progressPct))}%` }}
+              />
+            </div>
+            <span className="min-w-0 truncate text-xs font-bold text-white tabular-nums sm:text-sm">
+              {item.label}
+            </span>
+          </div>
+        </button>
+
+        {/* Bottom-right three-dots menu button (44px+ touch target) */}
+        <button
+          type="button"
+          aria-label={`Options for ${displayTitle}`}
+          aria-expanded={isMenuOpen}
+          data-testid={`continue-menu-trigger-${item.animeId}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleMenu();
+          }}
+          className="absolute right-1 bottom-1 z-20 flex h-11 w-11 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/15 hover:text-white active:scale-95 focus-visible:outline-2 focus-visible:outline-white/70"
+        >
+          <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
+
+      <AnimatePresence>
+        {isMenuOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 6, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 6, scale: 0.96 }}
+            transition={{ duration: 0.14 }}
+            role="menu"
+            data-testid={`continue-menu-popover-${item.animeId}`}
+            className="absolute right-1.5 bottom-13 z-50 w-48 overflow-hidden rounded-2xl border border-white/10 bg-[#0A0A0A]/95 p-1.5 shadow-2xl backdrop-blur-xl"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onCloseMenu();
+                navigate(`/anime/${item.animeId}`, {
+                  state: item.anime ? { anime: item.anime } : undefined,
+                });
+              }}
+              className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-white transition-colors hover:bg-white/10"
+            >
+              <Info className="h-4 w-4 shrink-0 text-white/80" />
+              <span>Details</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onCloseMenu();
+                markContinueEpisodeWatched({
+                  animeId: item.animeId,
+                  season: item.season,
+                  episodeNumber: item.episodeNumber,
+                  totalEpisodes: effectiveTotalEpisodes,
+                  isMovie: item.isMovie,
+                  durationSeconds: item.durationSeconds,
+                  title: displayTitle,
+                  heroUrl: resolvedBackdrop,
+                  posterUrl: item.posterUrl,
+                  logoUrl: resolvedLogo,
+                  hasNextSeason,
+                });
+              }}
+              className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-semibold text-white transition-colors hover:bg-white/10"
+            >
+              <Check className="h-4 w-4 shrink-0 text-white/80" />
+              <span>Mark as watched</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onCloseMenu();
+                removeAnimeHistory(item.animeId);
+              }}
+              className="mt-0.5 flex min-h-[44px] w-full items-center gap-2.5 rounded-xl border-t border-white/10 px-3 text-left text-xs font-semibold text-rose-400 transition-colors hover:bg-white/10"
+            >
+              <Trash2 className="h-4 w-4 shrink-0" />
+              <span>Remove</span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

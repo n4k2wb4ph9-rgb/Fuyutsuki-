@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { fetchAnimeById } from '../api/anilist';
 import { useAppState } from '../context/AppStateContext';
 import { getSavedResumeTime } from '../utils/catalog';
 import {
@@ -20,6 +21,8 @@ export function LiquidGlassVideoPlayer() {
     closePlayer,
     openPlayer,
     getAnimeById,
+    registerEntries,
+    catalogMap,
     settings,
     updateSettings,
     updateSubtitles,
@@ -51,6 +54,25 @@ export function LiquidGlassVideoPlayer() {
     setProvider(nextProvider);
   }, [settings.defaultAudio, settings.preferredServerDub, settings.preferredServerSub]);
 
+  // Ensure activePlayer always hydrates metadata if triggered before catalog loaded it
+  useEffect(() => {
+    if (!activePlayer?.animeId) return;
+    if (catalogMap[activePlayer.animeId]) return;
+    const numericId = Number(activePlayer.animeId);
+    if (!Number.isInteger(numericId) || numericId <= 0) return;
+
+    const controller = new AbortController();
+    fetchAnimeById(numericId, controller.signal)
+      .then((entry) => {
+        if (!controller.signal.aborted && entry) {
+          registerEntries([entry]);
+        }
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [activePlayer?.animeId, catalogMap, registerEntries]);
+
   const anime = activePlayer ? getAnimeById(activePlayer.animeId) : undefined;
   const displayTitle = anime ? getAnimeDisplayTitle(anime, settings.titleLanguage) : '';
   const seasonData =
@@ -65,11 +87,25 @@ export function LiquidGlassVideoPlayer() {
       return !/\(filler\)|\[filler\]/i.test(ep.title || '');
     });
   }, [rawEpisodes, settings.showFillerEpisodes]);
-  const episode =
-    episodes.find((ep) => ep.number === activePlayer?.episodeNumber) ??
-    rawEpisodes.find((ep) => ep.number === activePlayer?.episodeNumber) ??
-    episodes[0] ??
-    rawEpisodes[0];
+  const episode = useMemo(() => {
+    if (!activePlayer || !anime) return undefined;
+    const matched =
+      episodes.find((ep) => ep.number === activePlayer.episodeNumber) ??
+      rawEpisodes.find((ep) => ep.number === activePlayer.episodeNumber) ??
+      episodes[0] ??
+      rawEpisodes[0];
+    if (matched) return matched;
+    return {
+      number: activePlayer.episodeNumber,
+      title:
+        anime.mediaFormat === 'MOVIE'
+          ? anime.subtitle || 'Feature Film'
+          : `Episode ${activePlayer.episodeNumber}`,
+      duration: `${anime.episodeDurationMinutes ?? 24}m`,
+      description: anime.synopsis || '',
+      artTheme: anime.artTheme,
+    };
+  }, [activePlayer, anime, episodes, rawEpisodes]);
   const playerArtwork = anime
     ? getAnimeArtworkUrl(
         anime,
@@ -99,6 +135,10 @@ export function LiquidGlassVideoPlayer() {
   }, [activePlayer, anime]);
 
   const isMovie = anime?.mediaFormat === 'MOVIE';
+  const totalEps =
+    seasonData?.episodeCount ??
+    (seasonData?.episodes.length ? seasonData.episodes.length : undefined) ??
+    anime?.totalEpisodes;
   const nextEpisode = useMemo(() => {
     if (!episode || isMovie) return undefined;
     return episodes.find((ep) => ep.number > episode.number);
@@ -229,6 +269,9 @@ export function LiquidGlassVideoPlayer() {
                 title: anime.title,
                 heroUrl: anime.heroUrl || anime.bannerImage || anime.posterUrl,
                 posterUrl: anime.posterUrl,
+                logoUrl: seasonData?.logoUrl || anime.logoUrl,
+                isMovie,
+                totalEpisodes: totalEps,
               });
             }}
             onNotify={showToast}

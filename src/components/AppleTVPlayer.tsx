@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   CloudDownload,
+  FastForward,
   Gauge,
   Info,
   ListVideo,
@@ -68,12 +69,17 @@ import {
   cycleAspectRatio,
   formatAppleTvClock,
   formatPlayerClock,
+  HOLD_2X_THRESHOLD_MS,
   PLAYER_CONTROLS_HIDE_DELAY_MS,
+  PAUSE_IDLE_OVERLAY_DELAY_MS,
   PLAYBACK_SPEED_OPTIONS,
+  didPointerExceedHoldSlop,
   releaseBrowserLandscape,
   requestBrowserLandscape,
   shouldAutoHidePlayerControls,
+  shouldEngageHold2x,
   shouldRotatePortraitStage,
+  shouldShowPauseIdleOverlay,
   type VideoAspectRatioMode,
 } from '../utils/playerControls';
 import {
@@ -98,7 +104,8 @@ import {
   buildPlayerMetadataBadges,
   buildTechnicalInfoData,
   formatReleaseYearRange,
-  parseContentWarnings,
+  resolveContentAdvisoryDisplay,
+  type ContentAdvisoryOverrideMap,
   type StreamVideoMetrics,
 } from '../utils/playerMetadata';
 import { VideoPlayer } from './VideoPlayer';
@@ -114,7 +121,7 @@ import { PlayerYoureWatchingOverlay } from './player/PlayerYoureWatchingOverlay'
 import { PlayerTechInfoOverlay } from './player/PlayerTechInfoOverlay';
 import { PlayerVideoTuningPanel } from './player/PlayerVideoTuningPanel';
 import { PlayerNextEpisodeCard } from './player/PlayerNextEpisodeCard';
-import contentAdvisoryOverridesRaw from '../data/contentAdvisories.json';
+import contentAdvisoryOverridesRaw from '../data/contentAdvisories.override.json';
 import {
   fetchAnikuraComments,
   resolveAnikuraIds,
@@ -122,8 +129,8 @@ import {
   type AnikuraCommentsResult,
 } from '../services/anikuraCatalog';
 
-const CONTENT_ADVISORY_OVERRIDES = contentAdvisoryOverridesRaw as Record<string, string[]>;
-const PAUSE_IDLE_OVERLAY_DELAY_MS = 2000;
+const CONTENT_ADVISORY_OVERRIDES = contentAdvisoryOverridesRaw as ContentAdvisoryOverrideMap;
+const CONTENT_ADVISORY_DELAY_MS = 400;
 const CONTENT_ADVISORY_DISPLAY_MS = 5000;
 const NEXT_EPISODE_TRIGGER_SECONDS = 30;
 const NEXT_EPISODE_COUNTDOWN_SECONDS = 12;
@@ -399,11 +406,27 @@ export function AppleTVPlayer({
     typeof playbackSpeed === 'number' && playbackSpeed > 0
       ? playbackSpeed
       : localPlaybackRate;
+  const playbackRateRef = useRef(playbackRate);
+  playbackRateRef.current = playbackRate;
+  const [hold2xActive, setHold2xActive] = useState(false);
+  const hold2xActiveRef = useRef(false);
+  const hold2xTimerRef = useRef<number | null>(null);
+  const hold2xOriginRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const suppressNextBackdropClickRef = useRef(false);
+  const effectivePlaybackRate = hold2xActive ? 2 : playbackRate;
+  const effectivePlaybackRateRef = useRef(effectivePlaybackRate);
+  effectivePlaybackRateRef.current = effectivePlaybackRate;
   const [speedToast, setSpeedToast] = useState<string | null>(null);
   const speedToastTimerRef = useRef<number | null>(null);
   const [rewindSpin, setRewindSpin] = useState(0);
   const [forwardSpin, setForwardSpin] = useState(0);
   const [pauseIdleOverlay, setPauseIdleOverlay] = useState(false);
+  const pauseIdleOverlayRef = useRef(pauseIdleOverlay);
+  pauseIdleOverlayRef.current = pauseIdleOverlay;
+  const [pauseIdleResetTick, setPauseIdleResetTick] = useState(0);
+  const resetPauseIdleTimer = useCallback(() => {
+    setPauseIdleResetTick((n) => n + 1);
+  }, []);
   const pauseIdleTimerRef = useRef<number | null>(null);
   const [nextEpDismissed, setNextEpDismissed] = useState(false);
   const nextEpAutoFiredRef = useRef(false);
@@ -447,9 +470,11 @@ export function AppleTVPlayer({
   const [streamMetrics, setStreamMetrics] = useState<StreamVideoMetrics>({});
   const [toolbarCollapsed, setToolbarCollapsed] = useState(false);
 
-  // Content warnings auto-hide after 8s of playback start
-  const [warningsVisible, setWarningsVisible] = useState(true);
-  const hasStartedPlaybackRef = useRef(false);
+  // Content advisories: shown 400ms after video.playing, held 5s, persisted once per episode
+  const [warningsVisible, setWarningsVisible] = useState(false);
+  const [hasStartedPlayback, setHasStartedPlayback] = useState(false);
+  const advisoriesHandledEpisodeRef = useRef<string | null>(null);
+  const advisoryDelayTimerRef = useRef<number | null>(null);
   const warningsTimerRef = useRef<number | null>(null);
 
   // Single-tap vs double-tap seek gesture state
@@ -741,8 +766,16 @@ export function AppleTVPlayer({
     syncTimelineDom(0, 0, 0);
     lastReportedTimeRef.current = -1;
     hasAppliedInitialSeekRef.current = false;
-    hasStartedPlaybackRef.current = false;
-    setWarningsVisible(true);
+    advisoriesHandledEpisodeRef.current = null;
+    if (advisoryDelayTimerRef.current) {
+      window.clearTimeout(advisoryDelayTimerRef.current);
+      advisoryDelayTimerRef.current = null;
+    }
+    if (warningsTimerRef.current) {
+      window.clearTimeout(warningsTimerRef.current);
+      warningsTimerRef.current = null;
+    }
+    setWarningsVisible(false);
     setPauseIdleOverlay(false);
     setNextEpDismissed(false);
     nextEpAutoFiredRef.current = false;
@@ -1056,8 +1089,8 @@ export function AppleTVPlayer({
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    video.playbackRate = playbackRate;
-  }, [playbackRate]);
+    video.playbackRate = effectivePlaybackRate;
+  }, [effectivePlaybackRate]);
 
   // Fullscreen sync
   useEffect(() => {
@@ -1108,9 +1141,10 @@ export function AppleTVPlayer({
       syncTimelineDom(clamped, cap, bufferedEndRef.current);
       setCurrentTime(clamped);
       setPauseIdleOverlay(false);
+      resetPauseIdleTimer();
       showControlsTemporarily();
     },
-    [skipIntervals, stream?.intro, syncTimelineDom, showControlsTemporarily]
+    [skipIntervals, stream?.intro, syncTimelineDom, showControlsTemporarily, resetPauseIdleTimer]
   );
 
   const seekRelative = useCallback(
@@ -1161,6 +1195,7 @@ export function AppleTVPlayer({
         }
         return;
       }
+      resetPauseIdleTimer();
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -1223,7 +1258,11 @@ export function AppleTVPlayer({
 
   const handleScrubPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault();
+    e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    setPauseIdleOverlay(false);
+    setControlsVisible(true);
+    resetPauseIdleTimer();
     setIsScrubbing(true);
     const pct = computePercentFromPointer(scrubberRef.current, e.clientX, e.clientY);
     if (duration > 0) {
@@ -1324,7 +1363,12 @@ export function AppleTVPlayer({
   const handleBackdropPointerClick = (
     e: React.MouseEvent<HTMLDivElement>
   ) => {
+    if (suppressNextBackdropClickRef.current) {
+      suppressNextBackdropClickRef.current = false;
+      return;
+    }
     if (isLocked) return;
+    resetPauseIdleTimer();
     if (subtitlesDrawerOpen) {
       setSubtitlesDrawerOpen(false);
       return;
@@ -1334,6 +1378,7 @@ export function AppleTVPlayer({
       return;
     }
 
+    const wasPauseIdleVisible = pauseIdleOverlayRef.current;
     const rect = e.currentTarget.getBoundingClientRect();
     const clickX = isRotatedLandscape ? e.clientY - rect.top : e.clientX - rect.left;
     const width = isRotatedLandscape ? rect.height : rect.width;
@@ -1347,6 +1392,10 @@ export function AppleTVPlayer({
         singleTapTimerRef.current = null;
       }
       lastTapRef.current = null;
+      if (wasPauseIdleVisible) {
+        setPauseIdleOverlay(false);
+        setControlsVisible(true);
+      }
       const delta = side === 'left' ? -seekStepSeconds : seekStepSeconds;
       seekRelative(delta);
       setSeekRipple({ id: now, side, delta });
@@ -1359,11 +1408,18 @@ export function AppleTVPlayer({
     if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
     singleTapTimerRef.current = window.setTimeout(() => {
       singleTapTimerRef.current = null;
+      if (pauseIdleOverlayRef.current) {
+        setPauseIdleOverlay(false);
+        setControlsVisible(true);
+        resetPauseIdleTimer();
+        if (idleTimerRef.current) {
+          window.clearTimeout(idleTimerRef.current);
+          idleTimerRef.current = null;
+        }
+        return;
+      }
       setControlsVisible((prev) => {
         const next = !prev;
-        if (!next && warningsVisible) {
-          setWarningsVisible(false);
-        }
         if (idleTimerRef.current) {
           window.clearTimeout(idleTimerRef.current);
           idleTimerRef.current = null;
@@ -1390,9 +1446,11 @@ export function AppleTVPlayer({
     return () => {
       if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
       if (seekRippleTimerRef.current) window.clearTimeout(seekRippleTimerRef.current);
+      if (advisoryDelayTimerRef.current) window.clearTimeout(advisoryDelayTimerRef.current);
       if (warningsTimerRef.current) window.clearTimeout(warningsTimerRef.current);
       if (speedToastTimerRef.current) window.clearTimeout(speedToastTimerRef.current);
       if (pauseIdleTimerRef.current) window.clearTimeout(pauseIdleTimerRef.current);
+      if (hold2xTimerRef.current) window.clearTimeout(hold2xTimerRef.current);
       // Flush final playback progress on unmount / close
       const finalTime = videoRef.current?.currentTime ?? currentTimeRef.current;
       const finalDur =
@@ -1409,16 +1467,95 @@ export function AppleTVPlayer({
     };
   }, []);
 
-  // Auto-hide content advisories 5s after playback begins (once per episode)
+  const getAdvisorySeenKeys = useCallback(() => {
+    const keys: string[] = [];
+    if (kitsuId !== undefined && Number.isFinite(kitsuId) && kitsuId > 0) {
+      keys.push(`advisories_seen_${kitsuId}_s${seasonNumber}_e${episodeNumber}`);
+    }
+    if (anilistId !== undefined && String(anilistId).trim()) {
+      keys.push(`advisories_seen_anilist_${String(anilistId).trim()}_s${seasonNumber}_e${episodeNumber}`);
+    }
+    if (keys.length === 0) {
+      const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'unknown';
+      keys.push(`advisories_seen_${slug}_s${seasonNumber}_e${episodeNumber}`);
+    }
+    return keys;
+  }, [kitsuId, anilistId, seasonNumber, episodeNumber, title]);
+
+  const episodeAdvisoryToken = `${anilistId ?? kitsuId ?? title}:s${seasonNumber}:e${episodeNumber}`;
+
   useEffect(() => {
-    if (!isPlaying || hasStartedPlaybackRef.current) return;
-    hasStartedPlaybackRef.current = true;
-    setWarningsVisible(true);
-    if (warningsTimerRef.current) window.clearTimeout(warningsTimerRef.current);
-    warningsTimerRef.current = window.setTimeout(() => {
-      setWarningsVisible(false);
-    }, CONTENT_ADVISORY_DISPLAY_MS);
+    advisoriesHandledEpisodeRef.current = null;
+    if (advisoryDelayTimerRef.current) {
+      window.clearTimeout(advisoryDelayTimerRef.current);
+      advisoryDelayTimerRef.current = null;
+    }
+    if (warningsTimerRef.current) {
+      window.clearTimeout(warningsTimerRef.current);
+      warningsTimerRef.current = null;
+    }
+    setWarningsVisible(false);
+  }, [episodeAdvisoryToken]);
+
+  // If kitsuId finishes resolving after advisories already displayed, sync its seen key too
+  useEffect(() => {
+    if (!kitsuId || !warningsVisible) return;
+    try {
+      window.localStorage.setItem(
+        `advisories_seen_${kitsuId}_s${seasonNumber}_e${episodeNumber}`,
+        '1'
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [kitsuId, seasonNumber, episodeNumber, warningsVisible]);
+
+  useEffect(() => {
+    setHasStartedPlayback(false);
+  }, [anilistId, seasonNumber, episodeNumber]);
+
+  // Mark playback started for pause-screen eligibility when playing begins
+  useEffect(() => {
+    if (isPlaying) {
+      setHasStartedPlayback(true);
+    }
   }, [isPlaying]);
+
+  const triggerAdvisoriesOnVideoPlaying = useCallback(() => {
+    if (advisoriesHandledEpisodeRef.current === episodeAdvisoryToken) return;
+    advisoriesHandledEpisodeRef.current = episodeAdvisoryToken;
+
+    const seenKeys = getAdvisorySeenKeys();
+    try {
+      if (seenKeys.some((k) => window.localStorage.getItem(k) === '1')) {
+        return;
+      }
+    } catch {
+      // ignore localStorage read errors
+    }
+
+    if (advisoryDelayTimerRef.current) window.clearTimeout(advisoryDelayTimerRef.current);
+    advisoryDelayTimerRef.current = window.setTimeout(() => {
+      advisoryDelayTimerRef.current = null;
+      const keysNow = getAdvisorySeenKeys();
+      try {
+        if (keysNow.some((k) => window.localStorage.getItem(k) === '1')) {
+          return;
+        }
+        for (const k of keysNow) {
+          window.localStorage.setItem(k, '1');
+        }
+      } catch {
+        // ignore storage write errors
+      }
+      setWarningsVisible(true);
+      if (warningsTimerRef.current) window.clearTimeout(warningsTimerRef.current);
+      warningsTimerRef.current = window.setTimeout(() => {
+        warningsTimerRef.current = null;
+        setWarningsVisible(false);
+      }, CONTENT_ADVISORY_DISPLAY_MS);
+    }, CONTENT_ADVISORY_DELAY_MS);
+  }, [episodeAdvisoryToken, getAdvisorySeenKeys]);
 
   const activeSkip = useMemo(() => {
     if (duration <= 0) return null;
@@ -1480,22 +1617,19 @@ export function AppleTVPlayer({
     Math.min(1, remainingSeconds / NEXT_EPISODE_COUNTDOWN_SECONDS)
   );
 
-  // Strictly honest content advisories: real prop data or optional manual override JSON only
-  const contentWarnings = useMemo(() => {
-    const idCandidates = [
-      anilistId !== undefined ? String(anilistId) : '',
-      malId !== undefined ? String(malId) : '',
-      kitsuId !== undefined ? String(kitsuId) : '',
-    ].filter(Boolean);
-    let overrideRows: string[] | undefined;
-    for (const key of idCandidates) {
-      if (Array.isArray(CONTENT_ADVISORY_OVERRIDES[key]) && CONTENT_ADVISORY_OVERRIDES[key].length > 0) {
-        overrideRows = CONTENT_ADVISORY_OVERRIDES[key];
-        break;
-      }
-    }
-    return parseContentWarnings(overrideRows ?? contentAdvisories);
-  }, [contentAdvisories, anilistId, malId, kitsuId]);
+  // Strictly honest content advisories: override (with levels) -> whitelisted tags (no levels) -> age rating -> "Not yet rated"
+  const resolvedAdvisories = useMemo(
+    () =>
+      resolveContentAdvisoryDisplay({
+        kitsuId,
+        anilistId,
+        malId,
+        overrides: CONTENT_ADVISORY_OVERRIDES,
+        advisories: contentAdvisories,
+        ageRating,
+      }),
+    [kitsuId, anilistId, malId, contentAdvisories, ageRating]
+  );
 
   const selectedAudioItem = useMemo(
     () => hlsAudioTracks.find((t) => t.index === selectedHlsAudio),
@@ -1587,21 +1721,74 @@ export function AppleTVPlayer({
     !isBufferingOverlayVisible &&
     !resolutionError;
 
-  // Paused-idle screen (>2s paused with no input → dim + shared "You're watching" overlay)
+  const canHold2xNow = shouldEngageHold2x({
+    isPlaying,
+    isLocked,
+    activeSidePanelOpen,
+    subtitlesDrawerOpen,
+    openMenu,
+    isScrubbing,
+    isBufferingOverlayVisible,
+    hasResolutionError: Boolean(resolutionError),
+    currentPlaybackRate: playbackRate,
+  });
+
+  const cancelHold2x = useCallback(() => {
+    if (hold2xTimerRef.current) {
+      window.clearTimeout(hold2xTimerRef.current);
+      hold2xTimerRef.current = null;
+    }
+    hold2xOriginRef.current = null;
+    if (hold2xActiveRef.current) {
+      hold2xActiveRef.current = false;
+      setHold2xActive(false);
+      if (videoRef.current) {
+        videoRef.current.playbackRate = playbackRateRef.current;
+      }
+      window.setTimeout(() => {
+        suppressNextBackdropClickRef.current = false;
+      }, 150);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!canHold2xNow) {
+      cancelHold2x();
+    }
+  }, [canHold2xNow, cancelHold2x]);
+
+  useEffect(() => {
+    const onGlobalRelease = () => {
+      if (hold2xOriginRef.current || hold2xActiveRef.current) {
+        cancelHold2x();
+      }
+    };
+    window.addEventListener('pointerup', onGlobalRelease);
+    window.addEventListener('pointercancel', onGlobalRelease);
+    window.addEventListener('blur', onGlobalRelease);
+    return () => {
+      window.removeEventListener('pointerup', onGlobalRelease);
+      window.removeEventListener('pointercancel', onGlobalRelease);
+      window.removeEventListener('blur', onGlobalRelease);
+    };
+  }, [cancelHold2x]);
+
+  // Paused-idle screen (10s paused with zero input → dim + shared "You're watching" overlay)
   useEffect(() => {
     if (pauseIdleTimerRef.current) {
       window.clearTimeout(pauseIdleTimerRef.current);
       pauseIdleTimerRef.current = null;
     }
-    const eligible =
-      !isPlaying &&
-      hasStartedPlaybackRef.current &&
-      !isBufferingOverlayVisible &&
-      !resolutionError &&
-      !activeSidePanelOpen &&
-      !isLocked &&
-      !isScrubbing &&
-      openMenu === null;
+    const eligible = shouldShowPauseIdleOverlay({
+      isPlaying,
+      hasStartedPlayback,
+      isBufferingOverlayVisible,
+      hasResolutionError: Boolean(resolutionError),
+      activeSidePanelOpen,
+      isLocked,
+      isScrubbing,
+      openMenu,
+    });
 
     if (!eligible) {
       setPauseIdleOverlay(false);
@@ -1621,12 +1808,14 @@ export function AppleTVPlayer({
     };
   }, [
     isPlaying,
+    hasStartedPlayback,
     isBufferingOverlayVisible,
     resolutionError,
     activeSidePanelOpen,
     isLocked,
     isScrubbing,
     openMenu,
+    pauseIdleResetTick,
   ]);
 
   const subtitleBottomPx =
@@ -1637,7 +1826,7 @@ export function AppleTVPlayer({
     <div
       ref={containerRef}
       aria-label={`Video Player: ${title}${isMovie ? '' : ` Episode ${episodeNumber}`}`}
-      className={`player-dark-scope group fixed inset-0 z-[100] h-[100dvh] w-full overflow-hidden bg-black text-white select-none ${
+      className={`player-dark-scope player-no-callout group fixed inset-0 z-[100] h-[100dvh] w-full overflow-hidden bg-black text-white select-none ${
         hideDesktopCursor ? 'cursor-none' : ''
       } ${className}`}
     >
@@ -1646,12 +1835,18 @@ export function AppleTVPlayer({
         data-testid="player-landscape-stage"
         data-landscape-mode={isRotatedLandscape ? 'rotated' : 'native'}
         onPointerMove={() => {
-          if (!isLocked) showControlsTemporarily();
+          if (!isLocked && !hold2xActiveRef.current) showControlsTemporarily();
         }}
         onPointerDown={() => {
-          if (!isLocked && controlsVisible) {
-            showControlsTemporarily();
+          if (!isLocked) {
+            resetPauseIdleTimer();
+            if (controlsVisible) {
+              showControlsTemporarily();
+            }
           }
+        }}
+        onWheel={() => {
+          if (!isLocked) resetPauseIdleTimer();
         }}
         onMouseLeave={() => {
           if (
@@ -1671,10 +1866,52 @@ export function AppleTVPlayer({
             : 'relative h-full w-full overflow-hidden bg-black'
         }
       >
-        {/* 1. Custom HTML5 Video Surface (native controls & tracks disabled) */}
+        {/* 1. Custom HTML5 Video Surface (native controls & tracks disabled; hold >=500ms for 2x) */}
         <div
+          data-testid="player-video-surface"
           onClick={handleBackdropPointerClick}
-          className="relative z-10 flex h-full w-full items-center justify-center bg-black"
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            if (!canHold2xNow) return;
+            hold2xOriginRef.current = {
+              pointerId: e.pointerId,
+              x: e.clientX,
+              y: e.clientY,
+            };
+            if (hold2xTimerRef.current) window.clearTimeout(hold2xTimerRef.current);
+            const activePointerId = e.pointerId;
+            hold2xTimerRef.current = window.setTimeout(() => {
+              hold2xTimerRef.current = null;
+              if (!hold2xOriginRef.current || hold2xOriginRef.current.pointerId !== activePointerId) {
+                return;
+              }
+              hold2xActiveRef.current = true;
+              suppressNextBackdropClickRef.current = true;
+              setHold2xActive(true);
+              if (videoRef.current) {
+                videoRef.current.playbackRate = 2;
+              }
+            }, HOLD_2X_THRESHOLD_MS);
+          }}
+          onPointerMove={(e) => {
+            const origin = hold2xOriginRef.current;
+            if (!origin || origin.pointerId !== e.pointerId || hold2xActiveRef.current) return;
+            if (didPointerExceedHoldSlop(origin.x, origin.y, e.clientX, e.clientY)) {
+              cancelHold2x();
+            }
+          }}
+          onPointerUp={(e) => {
+            if (hold2xOriginRef.current?.pointerId === e.pointerId) {
+              cancelHold2x();
+            }
+          }}
+          onPointerCancel={(e) => {
+            if (hold2xOriginRef.current?.pointerId === e.pointerId) {
+              cancelHold2x();
+            }
+          }}
+          className="player-no-callout relative z-10 flex h-full w-full items-center justify-center bg-black"
         >
           <VideoPlayer
             ref={videoRef}
@@ -1683,10 +1920,12 @@ export function AppleTVPlayer({
             poster={posterUrl}
             playsInline
             style={videoTuningFilter ? { filter: videoTuningFilter } : undefined}
-            onPlay={() => {
+            onPlay={(e) => {
               setIsPlaying(true);
+              setHasStartedPlayback(true);
               setIsBuffering(false);
               setPauseIdleOverlay(false);
+              e.currentTarget.playbackRate = effectivePlaybackRateRef.current;
             }}
             onPause={(e) => {
               setIsPlaying(false);
@@ -1701,12 +1940,15 @@ export function AppleTVPlayer({
               }
             }}
             onWaiting={() => setIsBuffering(true)}
-            onPlaying={() => {
+            onPlaying={(e) => {
               bumpLoadProgress(100);
               setIsInitialLoadPhase(false);
               setIsBuffering(false);
               setIsPlaying(true);
+              setHasStartedPlayback(true);
               setPauseIdleOverlay(false);
+              e.currentTarget.playbackRate = effectivePlaybackRateRef.current;
+              triggerAdvisoriesOnVideoPlaying();
             }}
             onCanPlay={() => {
               bumpLoadProgress(100);
@@ -1730,6 +1972,7 @@ export function AppleTVPlayer({
             onLoadedMetadata={(e) => {
               bumpLoadProgress(66);
               const vid = e.currentTarget;
+              vid.playbackRate = effectivePlaybackRateRef.current;
               const validDur =
                 Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 0;
               if (validDur > 0) {
@@ -1927,7 +2170,7 @@ export function AppleTVPlayer({
           backLabel={backLabel}
         />
 
-        {/* Content Advisories Overlay (honest certification + verified overrides only) */}
+        {/* Content Advisories Overlay (honest 4-tier priority, top-left) */}
         <PlayerContentWarnings
           visible={
             warningsVisible &&
@@ -1936,8 +2179,9 @@ export function AppleTVPlayer({
             !activeSidePanelOpen &&
             openMenu !== 'tech-info'
           }
-          ageRating={ageRating}
-          warnings={contentWarnings}
+          ageRating={resolvedAdvisories.ageRating}
+          warnings={resolvedAdvisories.warnings}
+          fallbackText={resolvedAdvisories.fallbackText}
         />
 
         {/* Paused-idle frame dim scrim */}
@@ -2031,6 +2275,29 @@ export function AppleTVPlayer({
           </div>
         )}
 
+        {/* Hold-for-2x floating indicator (visible top-center even when HUD is auto-hidden) */}
+        <AnimatePresence>
+          {hold2xActive && (
+            <div
+              style={{ paddingTop: 'max(1.25rem, env(safe-area-inset-top))' }}
+              className="pointer-events-none absolute inset-x-0 top-0 z-[45] flex justify-center"
+            >
+              <motion.span
+                key="hold-2x-pill"
+                data-testid="player-hold-2x-pill"
+                initial={{ opacity: 0, scale: 0.9, y: -4 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.92, y: -4 }}
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/75 px-3.5 py-1 text-sm font-bold tabular-nums text-white shadow-xl backdrop-blur-md"
+              >
+                <FastForward className="h-3.5 w-3.5 fill-white text-white" />
+                <span>2x</span>
+              </motion.span>
+            </div>
+          )}
+        </AnimatePresence>
+
         {/* 3. Top Header: Speed indicator (top-center) + Watch-together, Lock, Back (top-right) */}
         <motion.div
           initial={false}
@@ -2053,10 +2320,10 @@ export function AppleTVPlayer({
         >
           <div className="min-w-0 flex-1" />
 
-          {/* Top-center playback speed indicator (shown briefly on change or when != 1x) */}
+          {/* Top-center playback speed indicator (shown briefly on change or when != 1x, suppressed during Hold 2x) */}
           <div className="flex flex-1 justify-center">
             <AnimatePresence>
-              {(speedToast || playbackRate !== 1) && (
+              {!hold2xActive && (speedToast || playbackRate !== 1) && (
                 <motion.span
                   key={speedToast ?? `rate-${playbackRate}`}
                   initial={{ opacity: 0, y: -4 }}
@@ -2194,19 +2461,20 @@ export function AppleTVPlayer({
             !resolutionError &&
             !isBufferingOverlayVisible &&
             !activeSidePanelOpen &&
-            !isLocked && (
+            !isLocked &&
+            !pauseIdleOverlay && (
               <motion.div
                 key="player-skip-intro"
                 initial={{ opacity: 0, y: 12, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.96 }}
                 transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-                style={{ right: 'max(1.5rem, env(safe-area-inset-right))' }}
+                style={{ left: 'max(1.5rem, env(safe-area-inset-left))' }}
                 className={`pointer-events-auto absolute z-[44] ${
                   hudVisible
                     ? isCompactStage
-                      ? 'bottom-[82px]'
-                      : 'bottom-[104px]'
+                      ? 'bottom-[154px]'
+                      : 'bottom-[214px]'
                     : isCompactStage
                       ? 'bottom-5'
                       : 'bottom-8'
@@ -2259,7 +2527,8 @@ export function AppleTVPlayer({
               !isBufferingOverlayVisible &&
               !resolutionError &&
               !activeSidePanelOpen &&
-              !showSkipButton
+              !showSkipButton &&
+              !pauseIdleOverlay
             }
             compact={isCompactStage}
             episodeNumber={resolvedNextEpisodeInfo.episodeNumber}
@@ -2347,7 +2616,11 @@ export function AppleTVPlayer({
             onPointerMove={handleScrubPointerMove}
             onPointerUp={handleScrubPointerUp}
             onPointerLeave={() => setHoverPercent(null)}
-            className="group/scrubber relative flex h-7 cursor-pointer items-center touch-none"
+            className={`group/scrubber relative flex h-7 cursor-pointer items-center touch-none ${
+              hudVisible || (pauseIdleOverlay && !isLocked && !activeSidePanelOpen)
+                ? 'pointer-events-auto'
+                : 'pointer-events-none'
+            }`}
           >
             {hoverPercent !== null && duration > 0 && (
               <div

@@ -8,6 +8,7 @@ import {
 import { useAppState } from '../context/AppStateContext';
 import { fetchAnimeById } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
+import { resolveAnikuraIds } from '../services/anikuraCatalog';
 import type { AnimeEntry } from '../types/anime';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
 import { getSavedResumeTime } from '../utils/catalog';
@@ -101,8 +102,27 @@ export function WatchPage() {
       fetchAnimeById(numericId, controller.signal)
         .then((detailed) => {
           if (!mounted) return;
-          setAnime(detailed);
-          registerEntries([detailed]);
+          const merged = {
+            ...detailed,
+            kitsuId: kitsuId ?? base.kitsuId ?? detailed.kitsuId,
+          };
+          setAnime(merged);
+          registerEntries([merged]);
+          if (!merged.kitsuId) {
+            void resolveAnikuraIds(
+              { anilistId: numericId, malId: merged.malId, title: merged.title },
+              controller.signal
+            )
+              .then((resolved) => {
+                if (!mounted || !resolved.kitsuId) return;
+                setAnime((prev) => ({
+                  ...prev,
+                  kitsuId: resolved.kitsuId,
+                  malId: prev.malId ?? resolved.malId,
+                }));
+              })
+              .catch(() => {});
+          }
         })
         .catch(() => {
           // Keep base entry
@@ -202,7 +222,7 @@ export function WatchPage() {
     <>
     <AppleTVPlayer
       variant="fullscreen"
-      kitsuId={kitsuId}
+      kitsuId={kitsuId ?? anime.kitsuId}
       anilistId={id ?? anime.id}
       malId={anime.malId}
       title={displayTitle}
@@ -319,6 +339,9 @@ export function WatchPage() {
             title: anime.title,
             heroUrl: anime.heroUrl || anime.bannerImage || anime.posterUrl,
             posterUrl: anime.posterUrl,
+            logoUrl: activeSeason?.logoUrl || anime.logoUrl,
+            isMovie,
+            totalEpisodes: totalEps,
           });
         }
       }}

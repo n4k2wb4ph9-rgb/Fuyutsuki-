@@ -19,7 +19,7 @@ import {
   User,
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
-import { clampProgress, type WatchHistoryRecord } from '../utils/catalog';
+import { deriveContinueWatchingItems } from '../utils/continueWatchingData';
 import { AnimeTitleText, useAnimeTitleResolver } from './AnimeTitleText';
 import { FuyutsukiMark } from './FuyutsukiMark';
 import {
@@ -74,7 +74,7 @@ export function AppSidebar() {
     openSettings,
     setProfileOpen,
     openPlayer,
-    removeHistoryItem,
+    removeAnimeHistory,
     userProfile,
     isAuthenticated,
     requestAuth,
@@ -205,62 +205,24 @@ export function AppSidebar() {
   // Compact continue watching list for sidebar drawer
   const drawerContinueItems = useMemo(() => {
     if (!isAuthenticated) return [];
-
-    if (watchHistory.length > 0) {
-      const seenAnime = new Set<string>();
-      const unique: WatchHistoryRecord[] = [];
-      for (const rec of [...watchHistory].sort(
-        (a, b) => (b.watchedAt || 0) - (a.watchedAt || 0)
-      )) {
-        if (!rec.animeId || seenAnime.has(rec.animeId)) continue;
-        seenAnime.add(rec.animeId);
-        unique.push(rec);
-        if (unique.length >= 5) break;
-      }
-
-      return unique.map((rec) => {
-        const entry =
-          catalogMap[rec.animeId] ||
-          trendingAnime.find((a) => a.id === rec.animeId);
-        const epNumber = rec.episodeNumber ?? rec.episode ?? 1;
-        const pct =
-          typeof rec.currentTime === 'number' &&
-          typeof rec.duration === 'number' &&
-          rec.duration > 0
-            ? Math.max(4, clampProgress((rec.currentTime / rec.duration) * 100))
-            : Math.max(4, clampProgress(rec.progress));
-
-        return {
-          key: `dr-${rec.animeId}-${rec.season}-${epNumber}`,
-          animeId: rec.animeId,
-          season: rec.season || 1,
-          episodeNumber: epNumber,
-          resumeTime: rec.currentTime,
-          title: entry ? getAnimeTitle(entry) : rec.title || `Anime #${rec.animeId}`,
-          progressPct: pct,
-          isHistoryRecord: true,
-          entry,
-        };
-      });
-    }
-
-    const fallback = [
-      ...libraryIds.map((id) => catalogMap[id]).filter(Boolean),
-      ...trendingAnime.filter((a) => !libraryIds.includes(a.id)),
-    ].slice(0, 4);
-
-    return fallback.map((entry) => ({
-      key: `dr-seed-${entry.id}`,
-      animeId: entry.id,
-      season: 1,
-      episodeNumber: 1,
-      resumeTime: undefined,
-      title: getAnimeTitle(entry),
-      progressPct: 0,
-      isHistoryRecord: false,
-      entry,
+    return deriveContinueWatchingItems({
+      watchHistory,
+      watchedEpisodes,
+      catalogMap,
+      trendingAnime,
+      limit: 5,
+    }).map((item) => ({
+      key: `dr-${item.animeId}-${item.season}-${item.episodeNumber}`,
+      animeId: item.animeId,
+      season: item.season,
+      episodeNumber: item.episodeNumber,
+      resumeTime: item.resumeTime,
+      title: item.anime ? getAnimeTitle(item.anime) : item.title,
+      progressPct: item.progressPct,
+      isHistoryRecord: true,
+      entry: item.anime,
     }));
-  }, [isAuthenticated, watchHistory, catalogMap, trendingAnime, libraryIds, getAnimeTitle]);
+  }, [isAuthenticated, watchHistory, watchedEpisodes, catalogMap, trendingAnime, getAnimeTitle]);
 
   const totalWatchedCount = useMemo(() => {
     return Object.values(watchedEpisodes || {}).filter(Boolean).length;
@@ -612,11 +574,7 @@ export function AppSidebar() {
                                             type="button"
                                             onClick={() => {
                                               setDrawerMenuKey(null);
-                                              removeHistoryItem(
-                                                item.animeId,
-                                                item.season,
-                                                item.episodeNumber
-                                              );
+                                              removeAnimeHistory(item.animeId);
                                             }}
                                             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-400 hover:bg-white/10"
                                           >

@@ -68,6 +68,160 @@ export function parseContentWarnings(
   return result;
 }
 
+export type ContentAdvisoryOverrideEntry = Record<string, string>;
+export type ContentAdvisoryOverrideMap = Record<string, ContentAdvisoryOverrideEntry | string[]>;
+
+const OVERRIDE_KEY_LABELS: Record<string, string> = {
+  violence: 'Violence',
+  gore: 'Gore',
+  profanity: 'Profanity',
+  language: 'Profanity',
+  alcohol: 'Alcohol/Drugs',
+  drugs: 'Alcohol/Drugs',
+  frightening: 'Frightening',
+  horror: 'Frightening',
+  nudity: 'Nudity/Sexual',
+  sexual: 'Nudity/Sexual',
+  threat: 'Threat',
+};
+
+function formatDescriptorTitle(raw: string): string {
+  const key = raw.trim().toLowerCase();
+  if (OVERRIDE_KEY_LABELS[key]) return OVERRIDE_KEY_LABELS[key];
+  return raw
+    .trim()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function formatSeverityLabel(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
+}
+
+export interface AniListTagInput {
+  name?: string | null;
+  rank?: number | null;
+  category?: string | null;
+  isMediaSpoiler?: boolean | null;
+}
+
+/**
+ * Maps AniList tags onto the strict content advisory whitelist without inventing severity levels.
+ */
+export function extractWhitelistedAdvisoryTags(
+  tags?: AniListTagInput[] | null
+): string[] {
+  if (!Array.isArray(tags) || tags.length === 0) return [];
+  const results: string[] = [];
+  const seen = new Set<string>();
+
+  for (const tag of tags) {
+    if (!tag?.name || tag.isMediaSpoiler) continue;
+    if (typeof tag.rank === 'number' && tag.rank < 40) continue;
+    const lower = tag.name.trim().toLowerCase();
+    let label: string | null = null;
+    if (/\bgore\b/.test(lower)) {
+      label = 'Gore';
+    } else if (/\b(violence|graphic violence|brutal)\b/.test(lower)) {
+      label = 'Violence';
+    } else if (/\b(profanity|swearing|vulgar)\b/.test(lower)) {
+      label = 'Profanity';
+    } else if (/\b(nudity|sexual content|sexual abuse|ecchi)\b/.test(lower)) {
+      label = 'Nudity/Sexual';
+    } else if (/\b(alcohol|drug|drugs|substance|smoking)\b/.test(lower)) {
+      label = 'Alcohol/Drugs';
+    } else if (/\b(frightening|horror|body horror|psychological horror|threat)\b/.test(lower)) {
+      label = 'Frightening/Horror';
+    }
+
+    if (label && !seen.has(label.toLowerCase())) {
+      seen.add(label.toLowerCase());
+      results.push(label);
+    }
+    if (results.length >= 4) break;
+  }
+
+  return results;
+}
+
+export interface ResolvedContentAdvisoryDisplay {
+  warnings: ContentWarningItem[];
+  ageRating?: string;
+  fallbackText?: string;
+  source: 'override' | 'tags' | 'rating' | 'fallback';
+}
+
+export function resolveContentAdvisoryDisplay(params: {
+  kitsuId?: number;
+  anilistId?: number | string;
+  malId?: number;
+  overrides?: ContentAdvisoryOverrideMap;
+  advisories?: string[];
+  ageRating?: string;
+}): ResolvedContentAdvisoryDisplay {
+  const { kitsuId, anilistId, malId, overrides = {}, advisories, ageRating } = params;
+  const normalizedRating =
+    ageRating && ageRating.trim() && !/^(nr|n\/a|unknown|tbd)$/i.test(ageRating.trim())
+      ? ageRating.trim()
+      : undefined;
+
+  const candidateKeys = [
+    kitsuId !== undefined ? `kitsu:${kitsuId}` : '',
+    kitsuId !== undefined ? String(kitsuId) : '',
+    anilistId !== undefined ? `anilist:${anilistId}` : '',
+    anilistId !== undefined ? String(anilistId) : '',
+    malId !== undefined ? `mal:${malId}` : '',
+    malId !== undefined ? String(malId) : '',
+  ].filter(Boolean);
+
+  for (const key of candidateKeys) {
+    const entry = overrides[key];
+    if (!entry) continue;
+    if (Array.isArray(entry)) {
+      const parsed = parseContentWarnings(entry);
+      if (parsed.length > 0) {
+        return { warnings: parsed, ageRating: normalizedRating, source: 'override' };
+      }
+    } else if (typeof entry === 'object') {
+      const items: ContentWarningItem[] = Object.entries(entry)
+        .filter(([, sev]) => typeof sev === 'string' && sev.trim().length > 0)
+        .slice(0, 4)
+        .map(([k, sev]) => ({
+          label: formatDescriptorTitle(k),
+          severity: formatSeverityLabel(sev),
+        }));
+      if (items.length > 0) {
+        return { warnings: items, ageRating: normalizedRating, source: 'override' };
+      }
+    }
+  }
+
+  // Tier (b): real descriptors without invented severity levels
+  const tagItems = parseContentWarnings(advisories).map((item) => ({
+    label: item.label,
+    severity: '',
+  }));
+  if (tagItems.length > 0) {
+    return { warnings: tagItems, ageRating: normalizedRating, source: 'tags' };
+  }
+
+  // Tier (c): Age rating (e.g. PG-13)
+  if (normalizedRating) {
+    return { warnings: [], ageRating: normalizedRating, source: 'rating' };
+  }
+
+  // Tier (d): Fallback
+  return {
+    warnings: [],
+    ageRating: undefined,
+    fallbackText: 'Not yet rated',
+    source: 'fallback',
+  };
+}
+
+
 export interface StreamVideoMetrics {
   width?: number;
   height?: number;

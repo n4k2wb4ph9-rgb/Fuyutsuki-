@@ -13,7 +13,7 @@ export interface PlayerYoureWatchingOverlayProps {
 
 /**
  * Shared left-side "You're watching" overlay shown both on the paused-idle
- * screen (>2s paused with no input) and alongside right-side player panels.
+ * screen (>=10s paused with no input) and alongside right-side player panels.
  */
 export function PlayerYoureWatchingOverlay({
   visible,
@@ -32,6 +32,7 @@ export function PlayerYoureWatchingOverlay({
       {visible && (
         <motion.div
           key="player-youre-watching"
+          data-testid="player-youre-watching"
           initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 12 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: prefersReducedMotion ? 0 : 8 }}

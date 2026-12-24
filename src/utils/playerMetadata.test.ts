@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import {
   buildPlayerMetadataBadges,
   buildTechnicalInfoData,
+  extractWhitelistedAdvisoryTags,
   formatEpisodeAirDate,
   formatReleaseYearRange,
   formatResolutionLabel,
   parseContentWarnings,
+  resolveContentAdvisoryDisplay,
 } from './playerMetadata';
 import {
   computeVideoTuningFilter,
@@ -164,4 +166,63 @@ test('parseContentWarnings does not invent severity when missing', () => {
   const warnings = parseContentWarnings(['Violence']);
   assert.deepEqual(warnings, [{ label: 'Violence', severity: '' }]);
 });
+
+test('extractWhitelistedAdvisoryTags filters spoiler/unwhitelisted tags without severity', () => {
+  const tags = extractWhitelistedAdvisoryTags([
+    { name: 'Gore', rank: 85, isMediaSpoiler: false },
+    { name: 'Time Travel', rank: 90, isMediaSpoiler: false },
+    { name: 'Nudity', rank: 80, isMediaSpoiler: true },
+    { name: 'Alcohol', rank: 60, isMediaSpoiler: false },
+  ]);
+  assert.deepEqual(tags, ['Gore', 'Alcohol/Drugs']);
+});
+
+test('resolveContentAdvisoryDisplay enforces strict 4-tier priority without inventing levels', () => {
+  const overrides = {
+    'kitsu:11614': { violence: 'mild', profanity: 'moderate' },
+  };
+  const tierA = resolveContentAdvisoryDisplay({
+    kitsuId: 11614,
+    overrides,
+    advisories: ['Gore'],
+    ageRating: 'TV-14',
+  });
+  assert.equal(tierA.source, 'override');
+  assert.deepEqual(tierA.warnings, [
+    { label: 'Violence', severity: 'Mild' },
+    { label: 'Profanity', severity: 'Moderate' },
+  ]);
+  assert.equal(tierA.ageRating, 'TV-14');
+
+  const tierB = resolveContentAdvisoryDisplay({
+    kitsuId: 99999,
+    overrides,
+    advisories: ['Violence', 'Frightening/Horror'],
+    ageRating: 'TV-14',
+  });
+  assert.equal(tierB.source, 'tags');
+  assert.deepEqual(tierB.warnings, [
+    { label: 'Violence', severity: '' },
+    { label: 'Frightening/Horror', severity: '' },
+  ]);
+
+  const tierC = resolveContentAdvisoryDisplay({
+    kitsuId: 99999,
+    overrides,
+    advisories: [],
+    ageRating: 'PG-13',
+  });
+  assert.equal(tierC.source, 'rating');
+  assert.equal(tierC.ageRating, 'PG-13');
+
+  const tierD = resolveContentAdvisoryDisplay({
+    kitsuId: 99999,
+    overrides,
+    advisories: [],
+    ageRating: 'NR',
+  });
+  assert.equal(tierD.source, 'fallback');
+  assert.equal(tierD.fallbackText, 'Not yet rated');
+});
+
 

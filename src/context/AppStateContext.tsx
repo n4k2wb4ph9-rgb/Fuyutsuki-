@@ -15,6 +15,7 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useMemo,
   useRef,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -34,6 +35,7 @@ import {
   CONTINUE_WATCHING_STORAGE_KEY,
   filterHeroBannerItems,
   normalizeWatchHistoryList,
+  removeAnimeFromWatchHistory,
   removeWatchHistoryEntry,
   setAnimeWatchStatus,
   toggleLibraryId,
@@ -42,6 +44,7 @@ import {
   type WatchStatus,
   WATCH_STATUS_LABELS,
 } from '../utils/catalog';
+import { advanceOrCompleteWatchHistory } from '../utils/continueWatchingData';
 import {
   signupWithEmail as apiSignup,
   loginWithEmail as apiLogin,
@@ -137,6 +140,20 @@ interface AppStateContextValue {
   watchHistory: WatchHistoryRecord[];
   recordWatchHistory: (entry: Omit<WatchHistoryRecord, 'watchedAt'>) => void;
   removeHistoryItem: (animeId: string, season: number, episodeNumber: number) => void;
+  removeAnimeHistory: (animeId: string) => void;
+  markContinueEpisodeWatched: (params: {
+    animeId: string;
+    season: number;
+    episodeNumber: number;
+    totalEpisodes?: number;
+    isMovie?: boolean;
+    durationSeconds?: number;
+    title?: string;
+    heroUrl?: string;
+    posterUrl?: string;
+    logoUrl?: string;
+    hasNextSeason?: boolean;
+  }) => void;
   clearWatchHistory: () => void;
   watchedEpisodes: Record<string, boolean>;
   toggleEpisodeWatched: (animeId: string, season: number, episodeNumber: number) => void;
@@ -196,6 +213,13 @@ interface AppStateContextValue {
   showToast: (message: string) => void;
   playUiFeedbackSound: () => void;
   updateUserProfile: (partial: Partial<UserProfileState>) => void;
+  scheduledShowIds: string[];
+  toggleScheduleShow: (animeId: string, title?: string) => void;
+  isScheduledShow: (animeId: string) => boolean;
+  notifications: Array<{ id: string; title: string; body: string; timestamp: number; read: boolean; animeId?: string }>;
+  markNotificationRead: (id: string) => void;
+  clearAllNotifications: () => void;
+  hasUnreadNotifications: boolean;
 }
 
 const STORAGE_KEYS = {
@@ -1146,7 +1170,68 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         }
         return next;
       });
-      showToast('Removed from Watch History');
+      showToast('Removed from Continue watching');
+    },
+    [showToast]
+  );
+
+  const removeAnimeHistory = useCallback(
+    (animeId: string) => {
+      setWatchHistory((prev) => {
+        const next = removeAnimeFromWatchHistory(prev, animeId);
+        if (isAuthenticatedRef.current) {
+          writeStorage(STORAGE_KEYS.history, next);
+        }
+        return next;
+      });
+      showToast('Removed from Continue watching');
+    },
+    [showToast]
+  );
+
+  const markContinueEpisodeWatched = useCallback(
+    (params: {
+      animeId: string;
+      season: number;
+      episodeNumber: number;
+      totalEpisodes?: number;
+      isMovie?: boolean;
+      durationSeconds?: number;
+      title?: string;
+      heroUrl?: string;
+      posterUrl?: string;
+      logoUrl?: string;
+      hasNextSeason?: boolean;
+    }) => {
+      const key = `${params.animeId}:s${params.season}:e${params.episodeNumber}`;
+      setWatchedEpisodes((prev) => ({ ...prev, [key]: true }));
+      let completedResult = false;
+      setWatchHistory((prev) => {
+        const result = advanceOrCompleteWatchHistory({
+          history: prev,
+          animeId: params.animeId,
+          season: params.season,
+          episodeNumber: params.episodeNumber,
+          totalEpisodes: params.totalEpisodes,
+          isMovie: params.isMovie,
+          durationSeconds: params.durationSeconds,
+          title: params.title,
+          heroUrl: params.heroUrl,
+          posterUrl: params.posterUrl,
+          logoUrl: params.logoUrl,
+          hasNextSeason: params.hasNextSeason,
+        });
+        completedResult = result.completed;
+        if (isAuthenticatedRef.current) {
+          writeStorage(STORAGE_KEYS.history, result.nextHistory);
+        }
+        return result.nextHistory;
+      });
+      showToast(
+        params.isMovie || completedResult
+          ? 'Marked as watched'
+          : `Marked S${params.season}, E${params.episodeNumber} as watched`
+      );
     },
     [showToast]
   );
@@ -1156,7 +1241,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       writeStorage(STORAGE_KEYS.history, []);
     }
     setWatchHistory([]);
-    showToast('Cleared Watch History');
+    showToast('Cleared Continue watching');
   }, [showToast]);
 
   const toggleEpisodeWatched = useCallback(
@@ -1489,6 +1574,71 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setActivePlayer(null);
   }, []);
 
+  const [scheduledShowIds, setScheduledShowIds] = useState<string[]>(() =>
+    readStringArray('fuyutsuki_scheduled_shows_v1')
+  );
+  useEffect(() => {
+    try {
+      localStorage.setItem('fuyutsuki_scheduled_shows_v1', JSON.stringify(scheduledShowIds));
+    } catch {}
+  }, [scheduledShowIds]);
+
+  const [notifications, setNotifications] = useState<
+    Array<{ id: string; title: string; body: string; timestamp: number; read: boolean; animeId?: string }>
+  >(() => {
+    return readStorage('fuyutsuki_notifications_v1', []);
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('fuyutsuki_notifications_v1', JSON.stringify(notifications));
+    } catch {}
+  }, [notifications]);
+
+  const toggleScheduleShow = useCallback(
+    (animeId: string, title?: string) => {
+      setScheduledShowIds((prev) => {
+        const exists = prev.includes(animeId);
+        const next = exists ? prev.filter((id) => id !== animeId) : [...prev, animeId];
+        if (exists) {
+          showToast(title ? `Removed "${title}" from schedule` : 'Removed from schedule');
+        } else {
+          showToast('Added to your schedule');
+          showToast("You'll see it in your Notifications when it airs.");
+          setNotifications((nPrev) => [
+            {
+              id: `notif-${Date.now()}`,
+              title: title ? `Added to Schedule: ${title}` : 'Added to Schedule',
+              body: "You'll see it in your Notifications when it airs.",
+              timestamp: Date.now(),
+              read: false,
+              animeId,
+            },
+            ...nPrev,
+          ]);
+        }
+        return next;
+      });
+    },
+    [showToast]
+  );
+
+  const isScheduledShow = useCallback(
+    (animeId: string) => scheduledShowIds.includes(animeId),
+    [scheduledShowIds]
+  );
+
+  const markNotificationRead = useCallback((id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  }, []);
+
+  const clearAllNotifications = useCallback(() => {
+    setNotifications([]);
+  }, []);
+
+  const hasUnreadNotifications = useMemo(() => {
+    return notifications.some((n) => !n.read) || scheduledShowIds.length > 0;
+  }, [notifications, scheduledShowIds]);
+
   const bannerCandidates = filterHeroBannerItems(trendingAnime, 15);
   const heroAnime =
     bannerCandidates.length > 0
@@ -1523,6 +1673,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         watchHistory,
         recordWatchHistory,
         removeHistoryItem,
+        removeAnimeHistory,
+        markContinueEpisodeWatched,
         clearWatchHistory,
         watchedEpisodes,
         toggleEpisodeWatched,
@@ -1570,12 +1722,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         showToast,
         playUiFeedbackSound,
         updateUserProfile,
+        scheduledShowIds,
+        toggleScheduleShow,
+        isScheduledShow,
+        notifications,
+        markNotificationRead,
+        clearAllNotifications,
+        hasUnreadNotifications,
       }}
     >
       {children}
     </AppStateContext.Provider>
   );
 }
+
 
 export function useAppState(): AppStateContextValue {
   const ctx = useContext(AppStateContext);

@@ -191,6 +191,7 @@ export function DetailHeroSection({
   currentSeasonNumber,
   firstEpisodeNumber,
   hideTopNav = false,
+  isUnreleased = false,
   onBackgroundError,
   onLogoError,
   onBack,
@@ -200,11 +201,16 @@ export function DetailHeroSection({
   onOpenInfo,
   continueWatching,
   onResume,
-}: DetailHeroSectionProps) {
+}: DetailHeroSectionProps & { isUnreleased?: boolean }) {
   const {
     isInLibrary,
     getWatchStatus,
+    isScheduledShow,
+    toggleScheduleShow,
   } = useAppState();
+
+  const scheduled = isScheduledShow(anime.id);
+  const unreleased = isUnreleased || resolvedStatus === 'NOT_YET_RELEASED' || anime.status === 'NOT_YET_RELEASED';
 
   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
 
@@ -377,9 +383,24 @@ export function DetailHeroSection({
             {genreLine}
           </p>
 
-          {/* Primary Action Row: Play / Continue Watching pill + circular + & Info */}
+          {/* Primary Action Row: Play / Continue Watching / Add to Schedule */}
           <div className="mt-5 flex w-full max-w-sm items-center justify-center gap-2.5">
-            {continueWatching && onResume ? (
+            {unreleased ? (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.98 }}
+                onClick={() => toggleScheduleShow(anime.id, resolvedTitle)}
+                aria-label={scheduled ? `Remove ${resolvedTitle} from schedule` : `Add ${resolvedTitle} to schedule`}
+                className={`flex h-12 flex-1 items-center justify-center gap-2 rounded-full px-6 text-[15px] font-bold tracking-tight shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-colors ${
+                  scheduled
+                    ? 'border border-white bg-white text-black hover:bg-white/90'
+                    : 'border border-white/20 bg-white/10 text-white backdrop-blur-md hover:bg-white/20'
+                }`}
+              >
+                {scheduled ? <Check className="h-4 w-4 stroke-[2.5]" aria-hidden="true" /> : <Plus className="h-4 w-4 stroke-[2.2]" aria-hidden="true" />}
+                <span className="whitespace-nowrap">{scheduled ? 'On your schedule' : 'Add to schedule'}</span>
+              </motion.button>
+            ) : continueWatching && onResume ? (
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.98 }}

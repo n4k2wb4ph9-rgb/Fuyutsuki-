@@ -1,6 +1,89 @@
 export const PLAYER_CONTROLS_HIDE_DELAY_MS = 3000;
+export const PAUSE_IDLE_OVERLAY_DELAY_MS = 10000;
+export const HOLD_2X_THRESHOLD_MS = 500;
+export const HOLD_2X_CANCEL_DISTANCE_PX = 10;
 export const PLAYER_LANDSCAPE_OVERLAY_HIDE_DELAY_MS = 2500;
 export const AMBIENT_SYNC_DRIFT_THRESHOLD_SECONDS = 0.35;
+
+export interface Hold2xEligibilityInput {
+  isPlaying: boolean;
+  isLocked: boolean;
+  activeSidePanelOpen: boolean;
+  subtitlesDrawerOpen: boolean;
+  openMenu: string | null;
+  isScrubbing: boolean;
+  isBufferingOverlayVisible: boolean;
+  hasResolutionError: boolean;
+  currentPlaybackRate: number;
+}
+
+export function shouldEngageHold2x({
+  isPlaying,
+  isLocked,
+  activeSidePanelOpen,
+  subtitlesDrawerOpen,
+  openMenu,
+  isScrubbing,
+  isBufferingOverlayVisible,
+  hasResolutionError,
+  currentPlaybackRate,
+}: Hold2xEligibilityInput): boolean {
+  return (
+    isPlaying &&
+    !isLocked &&
+    !activeSidePanelOpen &&
+    !subtitlesDrawerOpen &&
+    openMenu === null &&
+    !isScrubbing &&
+    !isBufferingOverlayVisible &&
+    !hasResolutionError &&
+    Number.isFinite(currentPlaybackRate) &&
+    currentPlaybackRate < 2
+  );
+}
+
+export function didPointerExceedHoldSlop(
+  startX: number,
+  startY: number,
+  currentX: number,
+  currentY: number,
+  maxDistance: number = HOLD_2X_CANCEL_DISTANCE_PX
+): boolean {
+  return Math.hypot(currentX - startX, currentY - startY) > maxDistance;
+}
+
+export interface PauseIdleEligibilityInput {
+  isPlaying: boolean;
+  hasStartedPlayback: boolean;
+  isBufferingOverlayVisible: boolean;
+  hasResolutionError: boolean;
+  activeSidePanelOpen: boolean;
+  isLocked: boolean;
+  isScrubbing: boolean;
+  openMenu: string | null;
+}
+
+export function shouldShowPauseIdleOverlay({
+  isPlaying,
+  hasStartedPlayback,
+  isBufferingOverlayVisible,
+  hasResolutionError,
+  activeSidePanelOpen,
+  isLocked,
+  isScrubbing,
+  openMenu,
+}: PauseIdleEligibilityInput): boolean {
+  return (
+    !isPlaying &&
+    hasStartedPlayback &&
+    !isBufferingOverlayVisible &&
+    !hasResolutionError &&
+    !activeSidePanelOpen &&
+    !isLocked &&
+    !isScrubbing &&
+    openMenu === null
+  );
+}
 
 export function formatPlayerClock(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';

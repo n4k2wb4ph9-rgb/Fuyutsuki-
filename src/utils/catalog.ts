@@ -418,6 +418,11 @@ export interface WatchHistoryRecord {
   title?: string;
   heroUrl?: string;
   posterUrl?: string;
+  logoUrl?: string;
+  isMovie?: boolean;
+  totalEpisodes?: number;
+  explicitExit?: boolean;
+  autoAdvanced?: boolean;
 }
 
 export function formatResumeClock(seconds: number): string {
@@ -488,6 +493,13 @@ export function normalizeWatchHistoryRecord(
       ? obj.episodeTitle.trim()
       : `Episode ${episodeNumber}`;
 
+  const rawTotalEps =
+    typeof obj.totalEpisodes === 'number' &&
+    Number.isFinite(obj.totalEpisodes) &&
+    obj.totalEpisodes > 0
+      ? Math.floor(obj.totalEpisodes)
+      : undefined;
+
   return {
     animeId,
     season,
@@ -507,6 +519,13 @@ export function normalizeWatchHistoryRecord(
     ...(typeof obj.posterUrl === 'string' && obj.posterUrl.trim()
       ? { posterUrl: obj.posterUrl.trim() }
       : {}),
+    ...(typeof obj.logoUrl === 'string' && obj.logoUrl.trim()
+      ? { logoUrl: obj.logoUrl.trim() }
+      : {}),
+    ...(typeof obj.isMovie === 'boolean' ? { isMovie: obj.isMovie } : {}),
+    ...(rawTotalEps !== undefined ? { totalEpisodes: rawTotalEps } : {}),
+    ...(obj.explicitExit === true ? { explicitExit: true } : {}),
+    ...(obj.autoAdvanced === true ? { autoAdvanced: true } : {}),
   };
 }
 
@@ -557,6 +576,12 @@ export function upsertWatchHistory(
       ? clampProgress((currentTime / duration) * 100)
       : clampProgress(entry.progress);
 
+  const isMovie = entry.isMovie ?? existing?.isMovie;
+  const totalEpisodes = entry.totalEpisodes ?? existing?.totalEpisodes;
+  const logoUrl = entry.logoUrl || existing?.logoUrl;
+  const explicitExit = entry.explicitExit ?? existing?.explicitExit;
+  const autoAdvanced = entry.autoAdvanced;
+
   const merged: WatchHistoryRecord = {
     animeId: entry.animeId,
     season,
@@ -577,6 +602,13 @@ export function upsertWatchHistory(
     ...(entry.posterUrl || existing?.posterUrl
       ? { posterUrl: entry.posterUrl || existing?.posterUrl }
       : {}),
+    ...(logoUrl ? { logoUrl } : {}),
+    ...(typeof isMovie === 'boolean' ? { isMovie } : {}),
+    ...(typeof totalEpisodes === 'number' && totalEpisodes > 0
+      ? { totalEpisodes }
+      : {}),
+    ...(explicitExit ? { explicitExit: true } : {}),
+    ...(autoAdvanced ? { autoAdvanced: true } : {}),
   };
 
   const filtered = history.filter(
@@ -604,6 +636,13 @@ export function removeWatchHistoryEntry(
         item.episodeNumber === episodeNumber
       )
   );
+}
+
+export function removeAnimeFromWatchHistory(
+  history: WatchHistoryRecord[],
+  animeId: string
+): WatchHistoryRecord[] {
+  return history.filter((item) => item.animeId !== animeId);
 }
 
 export function getContinueWatchingItems(

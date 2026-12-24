@@ -672,3 +672,10 @@ html:not(.theme-light) :where(
 .liquid-glass-scrollbar-thumb {
   border-radius: 9999px;
 }
+
+.player-no-callout {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
