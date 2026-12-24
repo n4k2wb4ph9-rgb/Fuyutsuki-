@@ -1,6 +1,7 @@
 import type { AnimeEntry, ArtTheme, CastMember, EpisodeItem } from '../types/anime';
 import { filterHeroBannerItems, stripHtmlTags } from '../utils/catalog';
 import { parseSeasonDescriptor } from '../utils/seasonNumber';
+import { isLiveActionOrNonAnime, isUnreleasedStatus } from '../utils/seasonMedia';
 import { extractWhitelistedAdvisoryTags } from '../utils/playerMetadata';
 import {
   computePersonInitials,
@@ -183,6 +184,14 @@ const DETAIL_QUERY = `
   }
 `;
 
+class AniListHttpError extends Error {
+  status: number;
+  constructor(status: number) {
+    super(`AniList HTTP ${status}`);
+    this.status = status;
+  }
+}
+
 async function runAniListQueryOnce<T>(
   endpoint: string,
   query: string,
@@ -199,7 +208,7 @@ async function runAniListQueryOnce<T>(
     signal,
   });
   if (!response.ok) {
-    throw new Error(`AniList HTTP ${response.status}`);
+    throw new AniListHttpError(response.status);
   }
   const json = (await response.json()) as { data?: T; errors?: Array<{ message?: string }> };
   if (json.errors?.length) {
@@ -211,26 +220,57 @@ async function runAniListQueryOnce<T>(
   return json.data;
 }
 
+const inFlightClientAniListQueries = new Map<string, Promise<unknown>>();
+
 async function runAniListQuery<T>(
   query: string,
   variables: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<T> {
-  const endpoints = ['/api/anilist/graphql', ANILIST_ENDPOINT];
-  let lastError: unknown;
-  for (const endpoint of endpoints) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      try {
-        return await runAniListQueryOnce<T>(endpoint, query, variables, signal);
-      } catch (err) {
-        lastError = err;
-        if (signal?.aborted) throw err;
-        await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
-      }
+  const canCoalesce = !signal;
+  const cacheKey = canCoalesce ? `${query}::${JSON.stringify(variables)}` : '';
+  if (canCoalesce) {
+    const existing = inFlightClientAniListQueries.get(cacheKey);
+    if (existing) {
+      return existing as Promise<T>;
     }
   }
-  throw lastError instanceof Error ? lastError : new Error('AniList request failed');
+
+  const exec = (async (): Promise<T> => {
+    const endpoints = ['/api/anilist/graphql', ANILIST_ENDPOINT];
+    let lastError: unknown;
+    for (const endpoint of endpoints) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        try {
+          return await runAniListQueryOnce<T>(endpoint, query, variables, signal);
+        } catch (err) {
+          lastError = err;
+          if (signal?.aborted) throw err;
+          if (err instanceof AniListHttpError && (err.status === 429 || err.status === 400)) {
+            if (err.status === 429 && attempt === 0) {
+              await new Promise((r) => setTimeout(r, 900));
+              continue;
+            }
+            // Do not hammer direct https://graphql.anilist.co (CORS-blocked in browsers)
+            // when the same-origin proxy already reached AniList and got 400/429.
+            throw err;
+          }
+          await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+        }
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('AniList request failed');
+  })();
+
+  if (canCoalesce) {
+    inFlightClientAniListQueries.set(cacheKey, exec);
+    void exec.finally(() => {
+      inFlightClientAniListQueries.delete(cacheKey);
+    });
+  }
+
+  return exec;
 }
 
 const THEME_PALETTES: ArtTheme[] = [
@@ -256,11 +296,18 @@ export function mapAniListMediaToAnimeEntry(
   const cleanDescription = stripHtmlTags(media.description) || `${title}`;
   const theme = THEME_PALETTES[index % THEME_PALETTES.length];
   const isMovie = media.format === 'MOVIE';
+  const unreleased = isUnreleasedStatus(media.status);
   const totalEpisodes = media.episodes != null ? media.episodes : (isMovie ? 1 : undefined);
-  const episodeCount = isMovie ? 1 : Math.min(Math.max(totalEpisodes || 12, 1), 12);
-  const durationMinutes = media.duration || (isMovie ? 108 : 24);
-  const durationLabel = `${durationMinutes}m`;
-  const backdropUrl = media.bannerImage || media.coverImage?.extraLarge || undefined;
+  const episodeCount = unreleased
+    ? 0
+    : isMovie
+      ? 1
+      : totalEpisodes && totalEpisodes > 0
+        ? Math.min(totalEpisodes, 24)
+        : 12;
+  const durationMinutes = media.duration || (isMovie ? 108 : unreleased ? 0 : 24);
+  const durationLabel = durationMinutes > 0 ? `${durationMinutes}m` : 'TBA';
+  const backdropUrl = media.bannerImage || media.coverImage?.extraLarge || media.coverImage?.large || undefined;
 
   const streamingEps = (media.streamingEpisodes ?? []).filter(
     (se) => se?.title || se?.thumbnail
@@ -405,6 +452,7 @@ export function mapAniListMediaToAnimeEntry(
     season: media.season || undefined,
     source: media.source || undefined,
     status: media.status || undefined,
+    isUpcoming: unreleased || undefined,
     totalEpisodes: media.episodes != null ? media.episodes : undefined,
     episodeDurationMinutes: durationMinutes,
     contentAdvisories: extractWhitelistedAdvisoryTags(media.tags),
@@ -494,6 +542,37 @@ export async function fetchAnimeByMalIds(
   return (data.Page?.media ?? []).map((media, index) => mapAniListMediaToAnimeEntry(media, index));
 }
 
+const MEDIA_STATUS_QUERY = `
+  query ($id: Int!) {
+    Media(id: $id, type: ANIME) {
+      id
+      idMal
+      status
+    }
+  }
+`;
+
+export async function fetchAniListStatusById(
+  id: number,
+  signal?: AbortSignal,
+): Promise<{ id: number; idMal?: number; status?: string } | null> {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  try {
+    const data = await runAniListQuery<{
+      Media?: { id?: number; idMal?: number | null; status?: string | null };
+    }>(MEDIA_STATUS_QUERY, { id }, signal);
+    const media = data.Media;
+    if (!media?.id) return null;
+    return {
+      id: media.id,
+      idMal: media.idMal && media.idMal > 0 ? media.idMal : undefined,
+      status: media.status || undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchSequelChain(
   startAnime: AnimeEntry,
   signal?: AbortSignal,
@@ -514,8 +593,9 @@ export async function fetchSequelChain(
     const sequelRelations = (current.relatedItems ?? [])
       .filter((rel) => {
         const format = (rel.format || '').trim().toUpperCase();
-        // Franchise movies remain standalone titles; they are never TV season entries.
+        // Franchise movies remain standalone titles; live-action/drama/non-anime entries are excluded.
         if (format === 'MOVIE') return false;
+        if (isLiveActionOrNonAnime({ format: rel.format, title: rel.title })) return false;
         const descriptor = parseSeasonDescriptor(rel.title, depth + 2, format);
         const isSpecialEntry = descriptor.isSpecials || ['SPECIAL', 'OVA', 'OAD', 'ONA'].includes(format);
         return !visited.has(rel.id) && (rel.relationType === 'SEQUEL' || isSpecialEntry);
@@ -714,6 +794,7 @@ const SEARCH_LIST_QUERY = `
         id
         idMal
         format
+        status
         averageScore
         isAdult
         title { romaji english native }

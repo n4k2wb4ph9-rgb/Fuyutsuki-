@@ -275,7 +275,7 @@ export function selectBestNoLangPoster(params: {
   seasonNumber?: number | null;
 }): { poster: TmdbPosterCandidate | null; noLangCount: number; posterUrl: string | null } {
   const seasonNum = params.seasonNumber ?? 1;
-  const allowSeriesPool = seasonNum !== 0;
+  const allowSeriesPool = seasonNum === 1;
 
   const merged = new Map<string, TmdbPosterCandidate>();
   for (const raw of params.seasonPosters) {
@@ -573,7 +573,25 @@ export async function resolveTmdbTarget(
         const rows = Array.isArray(asRecord(searchRes.json)?.results)
           ? (asRecord(searchRes.json)!.results as unknown[])
           : [];
-        const first = asRecord(rows[0]);
+        const eligible = rows
+          .map((row) => asRecord(row))
+          .filter((row): row is Record<string, unknown> => {
+            if (!row || !positiveInt(row.id)) return false;
+            const titleText = `${String(row.title || row.name || '')} ${String(row.original_title || row.original_name || '')}`;
+            if (/\b(?:live[\s-]?action|the\s+final\s+act)\b/i.test(titleText)) return false;
+            const genres = Array.isArray(row.genre_ids) ? row.genre_ids : [];
+            if (genres.length > 0 && !genres.includes(16)) return false;
+            return true;
+          })
+          .sort((a, b) => {
+            const aAnim = Array.isArray(a.genre_ids) && a.genre_ids.includes(16) ? 1 : 0;
+            const bAnim = Array.isArray(b.genre_ids) && b.genre_ids.includes(16) ? 1 : 0;
+            if (bAnim !== aAnim) return bAnim - aAnim;
+            const aJa = a.original_language === 'ja' ? 1 : 0;
+            const bJa = b.original_language === 'ja' ? 1 : 0;
+            return bJa - aJa;
+          });
+        const first = eligible[0];
         const id = positiveInt(first?.id);
         if (id) {
           tmdbId = id;

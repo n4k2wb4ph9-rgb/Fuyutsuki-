@@ -232,6 +232,9 @@ async function createServer() {
 
 
   // Public AniList GraphQL proxy — avoids client CORS/rate-limit flakes on mobile.
+  const aniListCache = new Map<string, { status: number; body: string; expiresAt: number }>();
+  const aniListInFlight = new Map<string, Promise<{ status: number; body: string }>>();
+
   app.post('/api/anilist/graphql', async (req: Request, res: Response) => {
     try {
       const body = req.body as { query?: unknown; variables?: unknown };
@@ -242,21 +245,54 @@ async function createServer() {
       }
       const variables =
         body?.variables && typeof body.variables === 'object' ? body.variables : {};
-      const upstream = await fetch('https://graphql.anilist.co', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'User-Agent': 'Fuyu/1.0 (AniList catalog proxy)',
-        },
-        body: JSON.stringify({ query, variables }),
-        signal: AbortSignal.timeout(20000),
-      });
-      const text = await upstream.text();
-      res.status(upstream.status);
+      const cacheKey = `${query}::${JSON.stringify(variables)}`;
+      const now = Date.now();
+      const cached = aniListCache.get(cacheKey);
+      if (cached && cached.expiresAt > now) {
+        res.status(cached.status);
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'public, max-age=60');
+        res.send(cached.body);
+        return;
+      }
+
+      let pending = aniListInFlight.get(cacheKey);
+      if (!pending) {
+        pending = (async () => {
+          const upstream = await fetch('https://graphql.anilist.co', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              'User-Agent': 'Fuyu/1.0 (AniList catalog proxy)',
+            },
+            body: JSON.stringify({ query, variables }),
+            signal: AbortSignal.timeout(20000),
+          });
+          const text = await upstream.text();
+          if (upstream.ok && !text.includes('"errors"')) {
+            if (aniListCache.size >= 200) {
+              const oldestKey = aniListCache.keys().next().value;
+              if (oldestKey !== undefined) aniListCache.delete(oldestKey);
+            }
+            aniListCache.set(cacheKey, {
+              status: upstream.status,
+              body: text,
+              expiresAt: Date.now() + 60_000,
+            });
+          }
+          return { status: upstream.status, body: text };
+        })().finally(() => {
+          aniListInFlight.delete(cacheKey);
+        });
+        aniListInFlight.set(cacheKey, pending);
+      }
+
+      const result = await pending;
+      res.status(result.status);
       res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Cache-Control', 'public, max-age=60');
-      res.send(text);
+      res.setHeader('Cache-Control', result.status === 200 ? 'public, max-age=60' : 'no-store');
+      res.send(result.body);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'AniList proxy failed';
       res.status(502).json({ errors: [{ message }] });
@@ -1767,7 +1803,16 @@ async function createServer() {
       res.status(404).json({ ok: false, error: 'API route not found' });
     });
     app.use(express.static(distDir, { index: false }));
-    app.get('*', (_req: Request, res: Response) => {
+    app.get('*', (req: Request, res: Response) => {
+      const reqPath = req.path || '';
+      if (
+        reqPath.startsWith('/assets/') ||
+        reqPath.startsWith('/src/') ||
+        /\.(?:js|mjs|cjs|ts|tsx|jsx|css|map|json|svg|png|jpe?g|webp|ico|woff2?)$/i.test(reqPath)
+      ) {
+        res.status(404).type('text/plain').send('Asset not found');
+        return;
+      }
       const indexPath = path.join(distDir, 'index.html');
       if (fs.existsSync(indexPath)) {
         res.sendFile(indexPath);

@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { createFallbackAnimeEntry, type AnimeEntry } from '../types/anime';
 import type { AioMetaData } from '../api/aioMeta';
 import {
+  applyCanonicalSeasonBinding,
+  isLiveActionOrNonAnime,
   isNumberedSeasonTitle,
+  isUnreleasedStatus,
   mergeDetailSeasons,
   resolveActiveSeasonMedia,
 } from './seasonMedia';
@@ -121,7 +124,7 @@ test('standalone movies are represented as one feature film, never a season sele
   assert.equal(seasons[0].format, 'MOVIE');
 });
 
-test('resolveActiveSeasonMedia falls back to the original logo when a sequel has no season-specific logo', () => {
+test('resolveActiveSeasonMedia renders season title text when a sequel has no season-specific logo', () => {
   const clannad = makeAnime({
     id: '2167',
     title: 'Clannad',
@@ -180,13 +183,13 @@ test('resolveActiveSeasonMedia falls back to the original logo when a sequel has
 
   assert.equal(s2Active.effectiveAnimeId, '4181');
   assert.equal(s2Active.title, 'Clannad: After Story');
-  assert.equal(s2Active.logoUrl, 'https://aio.example/clannad-logo.png');
-  assert.equal(s2Active.usingParentLogoFallback, true);
+  assert.equal(s2Active.logoUrl, '');
+  assert.equal(s2Active.usingParentLogoFallback, false);
   assert.equal(s2Active.heroImageUrl, 'https://aio.example/after-story-bg.jpg');
   assert.equal(s2Active.posterUrl, 'https://aio.example/after-story-poster.jpg');
 });
 
-test('same-series Season 2 reuses only the original title logo when season art is absent', () => {
+test('same-series Season 2 does not bleed Season 1 logo when season art is absent', () => {
   const base = makeAnime({
     id: 'same-series',
     title: 'Series',
@@ -215,8 +218,8 @@ test('same-series Season 2 reuses only the original title logo when season art i
     },
     sequelChain: [base],
   });
-  assert.equal(s2.logoUrl, 'https://aio.example/s1-logo.png');
-  assert.equal(s2.usingParentLogoFallback, true);
+  assert.equal(s2.logoUrl, '');
+  assert.equal(s2.usingParentLogoFallback, false);
   assert.equal(s2.heroImageUrl, undefined);
   assert.equal(s2.posterUrl, undefined);
   assert.equal(s2.title, 'Series Season 2');
@@ -336,8 +339,8 @@ test('mergeDetailSeasons and resolveActiveSeasonMedia ignore duplicate parent AI
   assert.equal(s2Active.title, 'Clannad: After Story');
   assert.ok(s2Active.heroImageUrl === undefined || typeof s2Active.heroImageUrl === 'string');
   assert.equal(s2Active.posterUrl, 'https://anilist.example/after-story-poster.jpg');
-  assert.equal(s2Active.logoUrl, 'https://metahub.example/tt1118804-logo.png');
-  assert.equal(s2Active.usingParentLogoFallback, true);
+  assert.equal(s2Active.logoUrl, '');
+  assert.equal(s2Active.usingParentLogoFallback, false);
   assert.equal(s2Active.averageScore, 89);
   assert.equal(s2Active.cast[0].name, 'Nagisa Furukawa');
   assert.equal(s2Active.releaseYear, '2008');
@@ -415,8 +418,8 @@ test('Black Clover Season 2 uses its own artwork and falls back to original titl
   assert.equal(s2Active.effectiveAnimeId, '195604');
   assert.equal(s2Active.heroImageUrl, 'https://anilist.example/bc2-spade-banner.jpg');
   assert.equal(s2Active.posterUrl, 'https://anilist.example/bc2-poster.jpg');
-  assert.equal(s2Active.logoUrl, 'https://metahub.example/tt7441658-logo.png');
-  assert.equal(s2Active.usingParentLogoFallback, true);
+  assert.equal(s2Active.logoUrl, '');
+  assert.equal(s2Active.usingParentLogoFallback, false);
   assert.equal(s2Active.description, 'As tyranny engulfs the Clover Kingdom, the battle shifts to the Spade Kingdom.');
   assert.equal(s2Active.averageScore, 88);
   assert.equal(s2Active.releaseYear, '2026');
@@ -463,12 +466,12 @@ test('resolveActiveSeasonMedia does not borrow parent backdrop or poster when se
 
   assert.equal(s2Active.heroImageUrl, undefined);
   assert.equal(s2Active.posterUrl, undefined);
-  assert.equal(s2Active.logoUrl, 'https://aio.example/parent-logo.png');
-  assert.equal(s2Active.usingParentLogoFallback, true);
+  assert.equal(s2Active.logoUrl, '');
+  assert.equal(s2Active.usingParentLogoFallback, false);
 });
 
 
-test('season mapping keeps identities, uses season logos when present, and falls back only title art', () => {
+test('season mapping keeps identities, uses season logos when present, and drops parent logo on Specials', () => {
   const base = makeAnime({
     id: 'MHA1', title: 'My Hero Academia',
     posterUrl: 'https://art.example/s1-poster.jpg',
@@ -500,8 +503,8 @@ test('season mapping keeps identities, uses season logos when present, and falls
   });
   assert.equal(specialMedia.heroImageUrl, undefined);
   assert.equal(specialMedia.posterUrl, undefined);
-  assert.equal(specialMedia.logoUrl, 'https://art.example/s1-logo.png');
-  assert.equal(specialMedia.usingParentLogoFallback, true);
+  assert.equal(specialMedia.logoUrl, '');
+  assert.equal(specialMedia.usingParentLogoFallback, false);
 });
 
 test('switching through Seasons 1–8 and Specials keeps artwork season-scoped and restores Season 1', () => {
@@ -541,3 +544,96 @@ test('switching through Seasons 1–8 and Specials keeps artwork season-scoped a
   assert.equal(resolved[0].heroImageUrl, 'https://art.example/mha-1-banner.jpg');
   assert.equal(resolved[0].logoUrl, 'https://art.example/mha-1-logo.png');
 });
+
+test('isUnreleasedStatus recognizes AniList and Tenrai upcoming statuses only', () => {
+  assert.equal(isUnreleasedStatus('NOT_YET_RELEASED'), true);
+  assert.equal(isUnreleasedStatus('Not yet aired'), true);
+  assert.equal(isUnreleasedStatus('coming soon'), true);
+  assert.equal(isUnreleasedStatus('UPCOMING'), true);
+  assert.equal(isUnreleasedStatus('FINISHED'), false);
+  assert.equal(isUnreleasedStatus('RELEASING'), false);
+  assert.equal(isUnreleasedStatus(undefined), false);
+});
+
+test('isLiveActionOrNonAnime filters drama/live-action entries without excluding real anime', () => {
+  assert.equal(isLiveActionOrNonAnime({ format: 'LIVE_ACTION', title: '[Oshi no Ko]' }), true);
+  assert.equal(isLiveActionOrNonAnime({ format: 'DRAMA', title: '[Oshi no Ko] Drama' }), true);
+  assert.equal(isLiveActionOrNonAnime({ source: 'Live Action', title: '[Oshi no Ko]' }), true);
+  assert.equal(isLiveActionOrNonAnime({ format: 'TV', title: '[Oshi no Ko] Live-Action' }), true);
+  assert.equal(isLiveActionOrNonAnime({ format: 'MANGA', title: '[Oshi no Ko]' }), true);
+  assert.equal(isLiveActionOrNonAnime({ format: 'TV', title: '[Oshi no Ko] Final Season' }), false);
+  assert.equal(isLiveActionOrNonAnime({ format: 'TV', source: 'Manga', title: '[Oshi no Ko]' }), false);
+});
+
+test('Oshi no Ko Season 4 binds canonically to AniList 209827 / MAL 63794, clears tmdbId, and strips HTML', () => {
+  const s1 = makeAnime({
+    id: '150672',
+    anilistId: 150672,
+    malId: 52034,
+    tmdbId: 203737,
+    title: 'Oshi no Ko',
+    rawFormat: 'TV',
+    status: 'FINISHED',
+    posterUrl: 'https://anilist.example/onk-s1-poster.jpg',
+    bannerImage: 'https://anilist.example/onk-s1-banner.jpg',
+  });
+  const liveAction = makeAnime({
+    id: '999999',
+    title: 'Oshi no Ko Live Action',
+    rawFormat: 'LIVE_ACTION',
+    tmdbId: 255555,
+  });
+  const s4 = makeAnime({
+    id: '209827',
+    anilistId: 209827,
+    malId: 63794,
+    tmdbId: 255555,
+    title: '[Oshi no Ko] Final Season',
+    rawFormat: 'TV',
+    status: 'NOT_YET_RELEASED',
+    isUpcoming: true,
+    synopsis: 'Aqua and Ruby face the <i>final</i> truth.<br/>Coming soon.',
+    posterUrl: 'https://anilist.example/onk-s4-cover.jpg',
+    anilistPoster: 'https://anilist.example/onk-s4-cover.jpg',
+  });
+
+  const seasons = mergeDetailSeasons({
+    baseAnime: s1,
+    aioSeasons: [],
+    sequelChain: [s1, liveAction, s4],
+  });
+
+  assert.equal(seasons.some((season) => season.id === '999999'), false);
+  const season4 = seasons.find((season) => season.seasonNumber === 4);
+  assert.ok(season4);
+  assert.equal(season4.anilistId, 209827);
+  assert.equal(season4.malId, 63794);
+  assert.equal(season4.tmdbId, undefined);
+  assert.equal(season4.status, 'NOT_YET_RELEASED');
+  assert.equal(season4.synopsis, 'Aqua and Ruby face the final truth. Coming soon.');
+  assert.equal(season4.heroImageUrl, 'https://anilist.example/onk-s4-cover.jpg');
+
+  const resolved = resolveActiveSeasonMedia({
+    baseAnime: s1,
+    currentSeason: season4,
+    sequelChain: [s1, s4],
+  });
+  assert.equal(resolved.heroImageUrl, 'https://anilist.example/onk-s4-cover.jpg');
+  assert.equal(resolved.description, 'Aqua and Ruby face the final truth. Coming soon.');
+  assert.equal(resolved.status, 'NOT_YET_RELEASED');
+
+  const bound = applyCanonicalSeasonBinding({
+    id: 'wrong-id',
+    animeId: 'wrong-id',
+    tmdbId: 255555,
+    seasonNumber: 4,
+    label: 'Season 4',
+    title: 'Oshi no Ko Season 4',
+    episodes: [],
+  }, s1);
+  assert.equal(bound.anilistId, 209827);
+  assert.equal(bound.malId, 63794);
+  assert.equal(bound.tmdbId, undefined);
+  assert.equal(bound.status, 'NOT_YET_RELEASED');
+});
+

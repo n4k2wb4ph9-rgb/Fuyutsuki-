@@ -36,6 +36,7 @@ export interface SeasonData {
   anilistId?: number;
   malId?: number;
   tmdbId?: number;
+  status?: string;
   format?: string;
   isSpecials?: boolean;
   title?: string;

@@ -370,6 +370,10 @@ async function searchTmdb(input: ResolveInput, signal?: AbortSignal): Promise<Me
           if (!row || !id) continue;
           const resultTitle = String(row.title || row.name || '');
           const originalResultTitle = String(row.original_title || row.original_name || '');
+          const combinedTitle = `${resultTitle} ${originalResultTitle}`;
+          if (/\b(?:live[\s-]?action|the\s+final\s+act)\b/i.test(combinedTitle)) continue;
+          const genres = Array.isArray(row.genre_ids) ? row.genre_ids : [];
+          if (genres.length > 0 && !genres.includes(16)) continue;
           const queryTitle = cleanTitle(query);
           const titleScore = Math.max(
             titleSimilarity(queryTitle, cleanTitle(resultTitle)),
@@ -744,7 +748,11 @@ export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal)
   const authMode = token ? 'bearer' : apiKey ? 'api_key' : 'none';
   const cacheMediaType = input.mediaType || mediaTypeFromFormat(format) || 'unknown';
   const cacheArtworkType = input.artworkType || 'hero';
-  const cacheId = input.tmdbId ?? `al-${input.anilistId || input.malId || input.kitsuId || cleanTitle(title) || 'none'}`;
+  const cacheId = input.tmdbId
+    ? input.anilistId
+      ? `${input.tmdbId}_al-${input.anilistId}`
+      : input.tmdbId
+    : `al-${input.anilistId || input.malId || input.kitsuId || cleanTitle(title) || 'none'}`;
   const cacheKey = `${buildTmdbArtworkCacheKey({
     mediaType: cacheMediaType,
     tmdbId: cacheId,

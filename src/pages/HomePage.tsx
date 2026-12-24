@@ -25,7 +25,6 @@ import {
   type ArtworkResolveRequest,
 } from '../services/artworkResolver';
 import { fetchTmdbDetailArtwork } from '../api/tmdbArtwork';
-import { fetchTenraiUpcomingEntries } from '../api/tenrai';
 import {
   pickHomeHeroBackdropUrl,
   pickHomeHeroLogoUrl,
@@ -46,7 +45,6 @@ export function HomePage() {
   const [simulcasts, setSimulcasts] = useState<AnimeEntry[]>([]);
   const [moviesPool, setMoviesPool] = useState<AnimeEntry[]>([]);
   const [unreleasedAnime, setUnreleasedAnime] = useState<AnimeEntry[]>([]);
-  const [tenraiUpcoming, setTenraiUpcoming] = useState<AnimeEntry[]>([]);
   const [anikuraTrending, setAnikuraTrending] = useState<AnimeEntry[]>([]);
   const [anikuraTop, setAnikuraTop] = useState<AnimeEntry[]>([]);
   const [genrePools, setGenrePools] = useState<Record<string, AnimeEntry[]>>({});
@@ -68,105 +66,8 @@ export function HomePage() {
     settings,
   } = useAppState();
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadHomeFeeds() {
-      const [trendingResult, airingTopResult, popularTopResult, simResult, moviesResult, unreleasedResult, ...genreResults] = await Promise.allSettled([
-        fetchAnikuraTrending({ window: '24h', limit: 10, signal: controller.signal }),
-        fetchAnikuraTop('airing', { page: 1, limit: 24, signal: controller.signal }),
-        fetchAnikuraTop('popular', { page: 1, limit: 24, signal: controller.signal }),
-        fetchSimulcasts(14, controller.signal),
-        fetchAnimeMovies(14, controller.signal),
-        fetchUnreleasedAnime(14, controller.signal),
-        ...HOME_GENRES.map((genre) =>
-          browseAniListAnime(
-            { genre, sort: 'POPULARITY', perPage: 14 },
-            controller.signal
-          )
-        ),
-      ]);
-
-      if (controller.signal.aborted) return;
-
-      const allToRegister: AnimeEntry[] = [];
-
-      if (trendingResult.status === 'fulfilled' && trendingResult.value.length > 0) {
-        setAnikuraTrending(trendingResult.value);
-        allToRegister.push(...trendingResult.value);
-      }
-
-      const topCandidates = [
-        ...(popularTopResult.status === 'fulfilled' ? popularTopResult.value : []),
-        ...(airingTopResult.status === 'fulfilled' ? airingTopResult.value : []),
-      ];
-      const seenTopIds = new Set<string>();
-      const uniqueTop = topCandidates.filter((entry) => {
-        if (seenTopIds.has(entry.id)) return false;
-        seenTopIds.add(entry.id);
-        return true;
-      });
-      if (uniqueTop.length > 0) {
-        setAnikuraTop(uniqueTop);
-        allToRegister.push(...uniqueTop);
-      }
-
-      if (simResult.status === 'fulfilled' && simResult.value.length > 0) {
-        setSimulcasts(simResult.value);
-        allToRegister.push(...simResult.value);
-      }
-
-      if (moviesResult.status === 'fulfilled' && moviesResult.value.length > 0) {
-        setMoviesPool(moviesResult.value);
-        allToRegister.push(...moviesResult.value);
-      }
-
-      if (unreleasedResult.status === 'fulfilled' && unreleasedResult.value.length > 0) {
-        setUnreleasedAnime(unreleasedResult.value);
-        allToRegister.push(...unreleasedResult.value);
-      }
-
-      const nextGenres: Record<string, AnimeEntry[]> = {};
-      HOME_GENRES.forEach((genre, idx) => {
-        const res = genreResults[idx];
-        if (res?.status === 'fulfilled' && res.value.length > 0) {
-          nextGenres[genre] = res.value;
-          allToRegister.push(...res.value);
-        }
-      });
-
-      if (Object.keys(nextGenres).length > 0) {
-        setGenrePools(nextGenres);
-      }
-
-      if (allToRegister.length > 0) {
-        registerEntries(allToRegister);
-      }
-    }
-
-    loadHomeFeeds().catch(() => {
-      // Retain existing trending pool cleanly if offline
-    });
-
-    return () => controller.abort();
-  }, [registerEntries]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchTenraiUpcomingEntries(controller.signal)
-      .then((entries) => {
-        if (controller.signal.aborted) return;
-        setTenraiUpcoming(entries);
-        if (entries.length > 0) registerEntries(entries);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setTenraiUpcoming([]);
-      });
-    return () => controller.abort();
-  }, [registerEntries]);
-
   const comingSoonEntries = useMemo(() => {
-    const combined = [...tenraiUpcoming, ...unreleasedAnime];
+    const combined = [...unreleasedAnime];
     const seenIds = new Set<string>();
     const seenMalIds = new Set<number>();
     return combined.filter((entry) => {
@@ -175,7 +76,7 @@ export function HomePage() {
       if (entry.malId) seenMalIds.add(entry.malId);
       return true;
     });
-  }, [tenraiUpcoming, unreleasedAnime]);
+  }, [unreleasedAnime]);
 
   // Curated hero deck — banners first, then heroUrl fallbacks, then ALL_ANIME_LIST fallback
   const heroItems = useMemo(() => {

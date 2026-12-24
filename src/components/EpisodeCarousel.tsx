@@ -11,6 +11,7 @@ import {
 import type { AnimeEntry, EpisodeItem, SeasonData } from '../types/anime';
 import type { TitleLanguagePreference } from '../utils/settingsData';
 import { getAnimeDisplayTitle } from '../utils/animePresentation';
+import { isUnreleasedStatus } from '../utils/seasonMedia';
 
 export interface EpisodeCarouselProps {
   anime: AnimeEntry;
@@ -220,7 +221,7 @@ export function EpisodeCarousel({
     setIsDraggingThumb(false);
   };
 
-  if (!loading && episodes.length === 0) return null;
+  if (!loading && episodes.length === 0 && availableSeasons.length <= 1) return null;
 
   const resolvedActiveEpisode = activeEpisodeNumber ?? episodes[0]?.number;
 
@@ -278,9 +279,14 @@ export function EpisodeCarousel({
                       (entry) => entry.id === (season.animeId || season.id)
                     ) || anime;
                   const seasonDisplayTitle = getSeasonDisplayTitle(season);
-                  const epCount =
-                    season.episodeCount ??
-                    (season.episodes?.length || 0);
+                  const seasonUnreleased = Boolean(
+                    isUnreleasedStatus(season.status) ||
+                    isUnreleasedStatus(seasonAnime.status) ||
+                    seasonAnime.isUpcoming
+                  );
+                  const epCount = seasonUnreleased
+                    ? (season.episodeCount && season.episodeCount > 0 ? season.episodeCount : 0)
+                    : (season.episodeCount ?? (season.episodes?.length || 0));
                   const subParts: string[] = [];
                   const seriesSubtitle =
                     seasonDisplayTitle ||
@@ -290,6 +296,8 @@ export function EpisodeCarousel({
                   if (seriesSubtitle) subParts.push(seriesSubtitle);
                   if (epCount > 0) {
                     subParts.push(`${epCount} ${epCount === 1 ? 'Episode' : 'Episodes'}`);
+                  } else if (seasonUnreleased) {
+                    subParts.push('Coming Soon');
                   }
                   const subtitleLine = subParts.join(' · ');
 
@@ -391,6 +399,12 @@ export function EpisodeCarousel({
                 <div className="h-full w-full animate-pulse bg-gradient-to-t from-black/80 via-white/[0.04] to-transparent" />
               </div>
             ))
+          : episodes.length === 0
+          ? (
+              <div className="w-full rounded-xl border border-white/10 bg-[#0A0A0A] px-4 py-5 text-sm font-medium text-gray-400">
+                Episodes have not aired yet.
+              </div>
+            )
           : episodes.map((ep, index) => {
           const watched = isEpisodeWatched(ep.number);
           const isCurrent = ep.number === resolvedActiveEpisode;
