@@ -443,7 +443,7 @@ export function buildTmdbArtworkCacheKey(params: {
     typeof params.seasonNumber === 'number' && Number.isInteger(params.seasonNumber) && params.seasonNumber >= 0
       ? `s${params.seasonNumber}`
       : 'show';
-  return `v3_${params.mediaType}_${params.tmdbId}_${seasonSegment}_${params.artworkType}`;
+  return `v4_${params.mediaType}_${params.tmdbId}_${seasonSegment}_${params.artworkType}`;
 }
 
 function isTargetPosterResolution(image: TmdbPoster): boolean {
@@ -688,18 +688,30 @@ async function fetchSeasonArtwork(
     return null;
   }
   const actualSeason = Number(season.season_number);
-  const result = await tmdbRequest(requestUrl(`/tv/${tmdbId}/season/${actualSeason}`, {
-    language: 'en-US', append_to_response: 'images', include_image_language: 'ja,en,null',
-  }), signal);
+  const [result, seriesArtwork] = await Promise.all([
+    tmdbRequest(requestUrl(`/tv/${tmdbId}/season/${actualSeason}`, {
+      language: 'en-US', append_to_response: 'images', include_image_language: 'ja,en,null',
+    }), signal),
+    // Season 1 is also the original series title: merge its artwork with the show-level
+    // assets, but never reuse the series logo for later seasons.
+    actualSeason === 1 ? fetchPoster(tmdbId, 'tv', signal) : Promise.resolve(null),
+  ]);
   if (result.status < 200 || result.status >= 300) return null;
   const details = asRecord(result.json);
   const images = asRecord(details?.images);
   const seasonPosterPath = posterPath(details?.poster_path);
-  const posterPick = selectBestPoster(images?.posters, seasonPosterPath);
+  const posterCandidates = [
+    ...(Array.isArray(images?.posters) ? images.posters : []),
+    ...(seriesArtwork?.poster ? [seriesArtwork.poster] : []),
+  ];
+  const posterPick = selectBestPoster(
+    posterCandidates,
+    seasonPosterPath || (actualSeason === 1 ? seriesArtwork?.poster?.file_path : undefined),
+  );
   const poster = posterPick.poster;
   const hero = poster;
-  // Strictly use ONLY this season's logo array — never inherit Season 1's logo.
-  const logo = selectTitleLogo(images?.logos, 'tv');
+  const seasonLogo = selectTitleLogo(images?.logos, 'tv');
+  const logo = seasonLogo || (actualSeason === 1 ? seriesArtwork?.logo : undefined);
   console.info('[TMDB] season artwork:', {
     tmdbId, requestedSeason, actualSeason, title: season.name,
     imageCounts: {
