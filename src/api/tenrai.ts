@@ -1,5 +1,37 @@
 import type { AnimeEntry, ArtTheme } from '../types/anime';
-import { fetchAnimeByMalIds } from './anilist';
+import { stripHtmlTags } from '../utils/catalog';
+import { isUnreleasedStatus } from '../utils/seasonMedia';
+import { fetchAniListStatusById, fetchAnimeByMalIds } from './anilist';
+
+function isDevEnvironment(): boolean {
+  try {
+    if (typeof import.meta !== 'undefined' && (import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
+      return true;
+    }
+  } catch {
+    // Ignore when import.meta.env is unavailable
+  }
+  try {
+    return typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production';
+  } catch {
+    return false;
+  }
+}
+
+function logTenraiCalled(malId: number | string | undefined, status: string | undefined): void {
+  if (!isDevEnvironment()) return;
+  console.info(`[Tenrai] called for malId=${malId ?? 'unknown'} status=${status || 'Not yet aired'}`);
+}
+
+function logTenraiBlocked(malId: number | string | undefined, status: string | undefined): void {
+  if (!isDevEnvironment()) return;
+  console.warn(`[Tenrai] BLOCKED — malId=${malId ?? 'unknown'} is not unreleased (status=${status || 'unknown'})`);
+}
+
+function isKnownReleasedEntry(entry?: AnimeEntry | null): boolean {
+  if (!entry || entry.isUpcoming) return false;
+  return Boolean(entry.status && !isUnreleasedStatus(entry.status));
+}
 
 export const TENRAI_BASE_URL = 'https://api.tenrai.org/v1';
 export const TENRAI_UPCOMING_CACHE_KEY = 'tenrai_upcoming_v1';
@@ -287,11 +319,11 @@ export function mapTenraiAnimeToEntry(
     studio: studioNames.join(', ') || 'Unknown',
     regionOfOrigin: existing?.regionOfOrigin || 'Japan',
     badges: [...new Set([...(existing?.badges || []), 'Coming soon'])],
-    synopsis: anime.synopsis?.trim() || '',
+    synopsis: stripHtmlTags(anime.synopsis),
     posterUrl: existing?.posterUrl || existing?.anilistPoster || fallbackPoster,
     anilistPoster: existing?.anilistPoster,
     bannerImage: existing?.bannerImage,
-    heroUrl: existing?.heroUrl || existing?.bannerImage || existing?.posterUrl || fallbackPoster,
+    heroUrl: existing?.heroUrl || existing?.bannerImage || existing?.anilistPoster || existing?.posterUrl || fallbackPoster,
     artTheme: existing?.artTheme || DEFAULT_THEME,
     seasons: existing?.seasons || [],
     isUpcoming: true,
@@ -317,7 +349,16 @@ export function mergeTenraiWithExistingEntries(
   return tenraiItems.flatMap((item, index) => {
     if (!Number.isInteger(item.mal_id) || item.mal_id <= 0 || seen.has(item.mal_id)) return [];
     seen.add(item.mal_id);
-    return [mapTenraiAnimeToEntry(item, index, byMalId.get(item.mal_id))];
+    const existing = byMalId.get(item.mal_id);
+    if (isKnownReleasedEntry(existing)) {
+      logTenraiBlocked(item.mal_id, existing?.status);
+      return [];
+    }
+    if (item.status && !isUnreleasedStatus(item.status)) {
+      logTenraiBlocked(item.mal_id, item.status);
+      return [];
+    }
+    return [mapTenraiAnimeToEntry(item, index, existing)];
   });
 }
 
@@ -341,6 +382,7 @@ export async function fetchTenraiUpcoming(signal?: AbortSignal, forceRefresh = f
     sfw: 'true', 'sfw-strict': 'true', unapproved: 'true', limit: '20', page: '1',
     order_by: 'members', sort: 'desc', filter: 'tv,movie,ova,ona,special',
   });
+  logTenraiCalled('upcoming-feed', 'Not yet aired');
   const request = fetchJson<TenraiListResponse>(`${TENRAI_BASE_URL}/seasons/upcoming?${params}`, signal)
     .then((json) => {
       const items = Array.isArray(json.data) ? json.data : [];
@@ -379,6 +421,7 @@ export async function fetchTenraiSearchData(query: string, signal?: AbortSignal)
       q: clean, status: 'upcoming', sfw: 'true', 'sfw-strict': 'true',
       unapproved: 'true', order_by: 'members', sort: 'desc', limit: '25', page: '1',
     });
+    logTenraiCalled(`search:${clean}`, 'upcoming');
     pending = fetchJson<TenraiListResponse>(`${TENRAI_BASE_URL}/anime?${params}`, signal)
       .then((json) => Array.isArray(json.data) ? json.data : [])
       .then((data) => {
@@ -409,17 +452,102 @@ export async function searchTenraiUpcoming(
   return mapTenraiUpcomingItems(items, knownEntries, signal);
 }
 
-export async function fetchTenraiAnimeByMalId(malId: number, signal?: AbortSignal, existing?: AnimeEntry): Promise<AnimeEntry | null> {
-  if (!Number.isInteger(malId) || malId <= 0) return null;
+export interface FetchUpcomingOnlyOptions {
+  malId?: number;
+  anilistId?: number;
+  status?: string | null;
+  signal?: AbortSignal;
+  existing?: AnimeEntry;
+}
+
+/**
+ * Single guarded entry point for Tenrai anime lookups.
+ * Verifies the entry is NOT_YET_RELEASED / "Not yet aired" before returning Tenrai data.
+ * Returns null and logs a dev warning for released or currently airing anime.
+ */
+export async function fetchUpcomingOnly(
+  paramsOrMalId: FetchUpcomingOnlyOptions | number,
+  options?: Omit<FetchUpcomingOnlyOptions, 'malId'>,
+): Promise<AnimeEntry | null> {
+  const params: FetchUpcomingOnlyOptions =
+    typeof paramsOrMalId === 'number'
+      ? { malId: paramsOrMalId, ...(options || {}) }
+      : paramsOrMalId;
+
+  const { signal, existing } = params;
+  let resolvedMalId = Number.isInteger(params.malId) && (params.malId ?? 0) > 0
+    ? params.malId
+    : existing?.malId && Number.isInteger(existing.malId) && existing.malId > 0
+      ? existing.malId
+      : undefined;
+  const resolvedAnilistId = Number.isInteger(params.anilistId) && (params.anilistId ?? 0) > 0
+    ? params.anilistId
+    : existing?.anilistId && Number.isInteger(existing.anilistId) && existing.anilistId > 0
+      ? existing.anilistId
+      : undefined;
+
+  if (!resolvedMalId && !resolvedAnilistId) return null;
+
+  // 1. Check caller/existing status first to avoid any network call for released/airing anime.
+  let verifiedStatus: string | undefined = params.status ?? existing?.status ?? undefined;
+  if (verifiedStatus) {
+    if (!isUnreleasedStatus(verifiedStatus)) {
+      logTenraiBlocked(resolvedMalId ?? resolvedAnilistId, verifiedStatus);
+      return null;
+    }
+  } else if (resolvedAnilistId) {
+    // 2. If status is unknown and an AniList ID is provided, check AniList Media(id){ status } first.
+    const anilistStatus = await fetchAniListStatusById(resolvedAnilistId, signal);
+    if (anilistStatus?.idMal && !resolvedMalId) {
+      resolvedMalId = anilistStatus.idMal;
+    }
+    if (anilistStatus?.status) {
+      verifiedStatus = anilistStatus.status;
+      if (!isUnreleasedStatus(verifiedStatus)) {
+        logTenraiBlocked(resolvedMalId ?? resolvedAnilistId, verifiedStatus);
+        return null;
+      }
+    }
+  }
+
+  if (!resolvedMalId) return null;
+
+  // 3. Check cached upcoming list (already scoped to /seasons/upcoming).
   const cachedList = readStoredUpcoming()?.data || [];
-  const inCache = cachedList.find((item) => item.mal_id === malId);
-  if (inCache) return mapTenraiAnimeToEntry(inCache, 0, existing);
+  const inCache = cachedList.find((item) => item.mal_id === resolvedMalId);
+  if (inCache) {
+    const cacheStatus = inCache.status ?? verifiedStatus ?? 'Not yet aired';
+    if (!isUnreleasedStatus(cacheStatus)) {
+      logTenraiBlocked(resolvedMalId, cacheStatus);
+      return null;
+    }
+    logTenraiCalled(resolvedMalId, cacheStatus);
+    return mapTenraiAnimeToEntry(inCache, 0, existing);
+  }
+
+  // 4. Fetch Tenrai detail and double-check status from response before returning.
   try {
-    const json = await fetchJson<{ data?: TenraiAnime }>(`${TENRAI_BASE_URL}/anime/${malId}/full`, signal);
-    return json.data?.mal_id ? mapTenraiAnimeToEntry(json.data, 0, existing) : null;
+    const json = await fetchJson<{ data?: TenraiAnime }>(`${TENRAI_BASE_URL}/anime/${resolvedMalId}/full`, signal);
+    const data = json.data;
+    if (!data?.mal_id) return null;
+    const responseStatus = data.status ?? verifiedStatus;
+    if (!responseStatus || !isUnreleasedStatus(responseStatus)) {
+      logTenraiBlocked(resolvedMalId, responseStatus ?? 'unknown');
+      return null;
+    }
+    logTenraiCalled(resolvedMalId, responseStatus);
+    return mapTenraiAnimeToEntry(data, 0, existing);
   } catch {
     return null;
   }
+}
+
+export async function fetchTenraiAnimeByMalId(
+  malId: number,
+  signal?: AbortSignal,
+  existing?: AnimeEntry,
+): Promise<AnimeEntry | null> {
+  return fetchUpcomingOnly({ malId, status: existing?.status, signal, existing });
 }
 
 export function __resetTenraiStateForTests(): void {

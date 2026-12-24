@@ -220,7 +220,7 @@ export function EpisodeCarousel({
     setIsDraggingThumb(false);
   };
 
-  if (!loading && episodes.length === 0) return null;
+  if (!loading && episodes.length === 0 && availableSeasons.length <= 1) return null;
 
   const resolvedActiveEpisode = activeEpisodeNumber ?? episodes[0]?.number;
 
@@ -391,6 +391,12 @@ export function EpisodeCarousel({
                 <div className="h-full w-full animate-pulse bg-gradient-to-t from-black/80 via-white/[0.04] to-transparent" />
               </div>
             ))
+          : episodes.length === 0
+          ? (
+              <div className="w-full rounded-xl border border-white/10 bg-[#0A0A0A] px-4 py-5 text-sm font-medium text-gray-400">
+                Episodes have not aired yet.
+              </div>
+            )
           : episodes.map((ep, index) => {
           const watched = isEpisodeWatched(ep.number);
           const isCurrent = ep.number === resolvedActiveEpisode;

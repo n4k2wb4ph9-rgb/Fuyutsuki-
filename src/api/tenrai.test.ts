@@ -4,6 +4,7 @@ import { createFallbackAnimeEntry } from '../types/anime';
 import {
   __resetTenraiStateForTests,
   fetchTenraiUpcoming,
+  fetchUpcomingOnly,
   formatTenraiReleaseDate,
   mapTenraiAnimeToEntry,
   mergeTenraiWithExistingEntries,
@@ -122,3 +123,91 @@ test('uses the requested Tenrai upcoming query and respects Retry-After before r
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
 });
+
+test('strips raw HTML tags and entities from Tenrai synopsis fields', () => {
+  const mapped = mapTenraiAnimeToEntry({
+    mal_id: 63794,
+    title: '[Oshi no Ko] Final Season',
+    synopsis: 'The <i>final</i> chapter of Aqua &amp; Ruby.<br><br>No <b>secrets</b> remain.',
+    status: 'Not yet aired',
+    studios: [{ name: 'Doga Kobo' }],
+    genres: [{ name: 'Drama' }],
+    themes: [],
+    demographics: [],
+  });
+
+  assert.equal(mapped.synopsis, 'The final chapter of Aqua & Ruby. No secrets remain.');
+  assert.equal(mapped.synopsis.includes('<'), false);
+  assert.equal(mapped.synopsis.includes('>'), false);
+});
+
+test('fetchUpcomingOnly blocks released and airing anime without calling Tenrai', async () => {
+  const previousFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    throw new Error('Tenrai should not be called for released or airing anime');
+  };
+  try {
+    const finished = await fetchUpcomingOnly({ malId: 52034, status: 'FINISHED' });
+    const releasing = await fetchUpcomingOnly({ malId: 21, status: 'RELEASING' });
+    const finishedMal = await fetchUpcomingOnly({ malId: 52991, status: 'Finished Airing' });
+    assert.equal(finished, null);
+    assert.equal(releasing, null);
+    assert.equal(finishedMal, null);
+    assert.equal(fetchCalls, 0);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('fetchUpcomingOnly checks AniList status when unknown and only calls Tenrai for unreleased entries', async () => {
+  const previousFetch = globalThis.fetch;
+  const calledUrls: string[] = [];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    calledUrls.push(url);
+    if (url.includes('graphql.anilist.co')) {
+      return Response.json({
+        data: { Media: { id: 150672, idMal: 52034, status: 'FINISHED' } },
+      });
+    }
+    return Response.json({
+      data: { mal_id: 63794, status: 'Not yet aired', title: '[Oshi no Ko] Final Season', synopsis: '<i>Final</i> arc' },
+    });
+  };
+  try {
+    __resetTenraiStateForTests();
+    const blocked = await fetchUpcomingOnly({ anilistId: 150672 });
+    assert.equal(blocked, null);
+    assert.equal(calledUrls.some((url) => url.includes('api.tenrai.org')), false);
+
+    const allowed = await fetchUpcomingOnly({ malId: 63794, status: 'NOT_YET_RELEASED' });
+    assert.ok(allowed);
+    assert.equal(allowed.malId, 63794);
+    assert.equal(allowed.synopsis, 'Final arc');
+    assert.equal(calledUrls.some((url) => url.includes('api.tenrai.org/v1/anime/63794/full')), true);
+  } finally {
+    globalThis.fetch = previousFetch;
+    __resetTenraiStateForTests();
+  }
+});
+
+test('mergeTenraiWithExistingEntries refuses to overwrite released or airing existing entries', () => {
+  const released = {
+    ...createFallbackAnimeEntry('150672'),
+    malId: 52034,
+    status: 'FINISHED',
+    synopsis: 'Original released synopsis',
+  };
+  const tenraiRow: TenraiAnime = {
+    mal_id: 52034,
+    title: 'Oshi no Ko',
+    status: 'Not yet aired',
+    synopsis: 'Wrong upcoming overwrite',
+  };
+  const merged = mergeTenraiWithExistingEntries([tenraiRow], [released]);
+  assert.equal(merged.length, 0);
+});
+
+

@@ -4,7 +4,22 @@
  */
 import type { AnimeEntry, ArtTheme } from '../types/anime';
 import { searchAnime as searchAniListOnly } from './anilist';
+import { isUnreleasedStatus } from '../utils/seasonMedia';
 import { fetchTenraiSearchData, mapTenraiUpcomingItems } from './tenrai';
+
+/**
+ * Only query Tenrai during search when no AniList results exist or when the top
+ * AniList match is unreleased (NOT_YET_RELEASED / Not yet aired).
+ * Released/airing searches like "One Piece" or "Frieren" stay on the existing pipeline.
+ */
+export function shouldQueryTenraiForSearch(
+  _query: string,
+  anilistResults: readonly AnimeEntry[],
+): boolean {
+  if (anilistResults.length === 0) return true;
+  const primary = anilistResults[0];
+  return Boolean(primary.isUpcoming || isUnreleasedStatus(primary.status));
+}
 
 const JIKAN_BASE = 'https://api.jikan.moe/v4';
 const KITSU_BASE = 'https://kitsu.io/api/edge';
@@ -77,7 +92,15 @@ export function mergeAnimeSearchResults(
       const existingIndex = entry.malId ? byMalId.get(entry.malId) : undefined;
       if (existingIndex != null) {
         const existing = merged[existingIndex];
-        const upcoming = entry.isUpcoming ? entry : existing.isUpcoming ? existing : undefined;
+        const existingIsReleased = Boolean(
+          !existing.isUpcoming && existing.status && !isUnreleasedStatus(existing.status)
+        );
+        if (existingIsReleased && entry.isUpcoming) {
+          continue;
+        }
+        const upcoming = !existingIsReleased
+          ? (entry.isUpcoming ? entry : existing.isUpcoming ? existing : undefined)
+          : undefined;
         const preferredId = /^\d+$/.test(entry.id) ? entry.id : existing.id;
         merged[existingIndex] = {
           ...existing,
@@ -417,22 +440,29 @@ export async function searchAnimeEverywhere(
   );
   const jikanPromise = searchJikan(clean, 25, signal);
   const kitsuPromise = searchKitsu(clean, 20, signal);
-  const tenraiDataPromise = fetchTenraiSearchData(clean, signal);
 
   const anilist = await anilistPromise;
   if (!signal?.aborted) onPrimaryResults?.(anilist);
+  const tenraiDataPromise = shouldQueryTenraiForSearch(clean, anilist)
+    ? fetchTenraiSearchData(clean, signal)
+    : Promise.resolve([]);
   const [jikan, kitsu, tenraiData] = await Promise.all([
     jikanPromise,
     kitsuPromise,
     tenraiDataPromise,
   ]);
-  const tenrai = await mapTenraiUpcomingItems(tenraiData, anilist, signal);
+  const tenrai = tenraiData.length > 0
+    ? await mapTenraiUpcomingItems(tenraiData, anilist, signal)
+    : [];
 
   const byId = new Map<string, AnimeEntry>();
   const byMal = new Map<number, string>();
   const byTitle = new Map<string, string>();
 
   const enrichUpcoming = (existing: AnimeEntry, upcoming: AnimeEntry) => {
+    if (!existing.isUpcoming && existing.status && !isUnreleasedStatus(existing.status)) {
+      return;
+    }
     existing.isUpcoming = true;
     existing.upcoming = upcoming.upcoming;
     existing.status = 'Not yet aired';

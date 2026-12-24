@@ -209,8 +209,9 @@ export function DetailHeroSection({
     toggleScheduleShow,
   } = useAppState();
 
-  const scheduled = isScheduledShow(anime.id);
-  const unreleased = isUnreleased || resolvedStatus === 'NOT_YET_RELEASED' || anime.status === 'NOT_YET_RELEASED';
+  const scheduleTargetId = resolvedId || anime.id;
+  const scheduled = isScheduledShow(scheduleTargetId);
+  const unreleased = isUnreleased || resolvedStatus === 'NOT_YET_RELEASED';
 
   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
 
@@ -389,7 +390,7 @@ export function DetailHeroSection({
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.98 }}
-                onClick={() => toggleScheduleShow(anime.id, resolvedTitle)}
+                onClick={() => toggleScheduleShow(scheduleTargetId, resolvedTitle)}
                 aria-label={scheduled ? `Remove ${resolvedTitle} from schedule` : `Add ${resolvedTitle} to schedule`}
                 className={`flex h-12 flex-1 items-center justify-center gap-2 rounded-full px-6 text-[15px] font-bold tracking-tight shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-colors ${
                   scheduled
