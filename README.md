@@ -66,4 +66,3 @@ Per-title severity levels are stored in `src/data/contentAdvisories.override.jso
 ```
 
 Supported descriptor keys (`violence`, `profanity`, `alcohol`, `frightening`, `nudity`, `gore`) accept explicit severity strings (`"mild"`, `"moderate"`, `"severe"`). When no override entry exists, the player falls back to whitelisted AniList content tags (displayed without invented severity levels), then the age rating, and finally `"Not yet rated"`.
-

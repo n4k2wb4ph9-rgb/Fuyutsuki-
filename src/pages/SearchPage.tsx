@@ -343,14 +343,32 @@ export function SearchPage() {
           // Primary catalog unavailable; fall back to multi-source search
         }
         if (controller.signal.aborted) return;
-        if (entries.length === 0) {
-          entries = await searchAnime(trimmed, 50, controller.signal, (primary) => {
-            if (controller.signal.aborted) return;
-            registerEntries(primary);
-            setLiveResults({ query: trimmed, entries: primary });
-          });
-        }
+        const supplemental = await searchAnime(trimmed, 50, controller.signal, (primary) => {
+          if (controller.signal.aborted) return;
+          registerEntries(primary);
+          setLiveResults({ query: trimmed, entries: [...entries, ...primary] });
+        });
         if (controller.signal.aborted) return;
+        const merged = new Map<string, AnimeEntry>();
+        const byMalId = new Map<number, AnimeEntry>();
+        for (const item of [...entries, ...supplemental]) {
+          const existing = item.malId ? byMalId.get(item.malId) : merged.get(item.id);
+          if (existing) {
+            if (item.isUpcoming) {
+              existing.isUpcoming = true;
+              existing.upcoming = item.upcoming;
+              existing.status = item.status;
+              existing.synopsis = item.synopsis || existing.synopsis;
+              existing.releaseYear = item.releaseYear || existing.releaseYear;
+              existing.totalEpisodes = item.totalEpisodes;
+              existing.malId = existing.malId || item.malId;
+            }
+            continue;
+          }
+          merged.set(item.id, item);
+          if (item.malId) byMalId.set(item.malId, item);
+        }
+        entries = Array.from(merged.values());
         registerEntries(entries);
         setLiveResults({ query: trimmed, entries });
       } catch (err) {

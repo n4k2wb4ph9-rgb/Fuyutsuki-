@@ -69,6 +69,7 @@ export function AppSidebar() {
     watchedEpisodes,
     libraryIds,
     followingIds,
+    scheduledShowIds,
     isSidebarOpen,
     setSidebarOpen,
     openSettings,
@@ -175,8 +176,22 @@ export function AppSidebar() {
         targetPath: `/anime/${entry.id}`,
       });
     }
+    for (const id of scheduledShowIds) {
+      const entry = catalogMap[id];
+      if (!entry?.isUpcoming || seen.has(id)) continue;
+      seen.add(id);
+      items.push({
+        id: `upcoming-schedule-${entry.id}`,
+        category: 'Updates',
+        title: entry.title,
+        subtitle: `Coming soon · ${entry.upcoming?.releaseDateLabel || 'Release date TBA'}`,
+        timestamp: 'Scheduled',
+        anime: entry,
+        targetPath: `/anime/${entry.id}`,
+      });
+    }
     return items;
-  }, [followingIds, libraryIds, catalogMap, trendingAnime]);
+  }, [followingIds, libraryIds, scheduledShowIds, catalogMap, trendingAnime]);
 
   const readNotificationSet = useMemo(
     () => new Set(readNotificationIds),

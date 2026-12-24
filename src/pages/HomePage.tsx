@@ -25,6 +25,7 @@ import {
   type ArtworkResolveRequest,
 } from '../services/artworkResolver';
 import { fetchTmdbDetailArtwork } from '../api/tmdbArtwork';
+import { fetchTenraiUpcomingEntries } from '../api/tenrai';
 import {
   pickHomeHeroBackdropUrl,
   pickHomeHeroLogoUrl,
@@ -45,6 +46,7 @@ export function HomePage() {
   const [simulcasts, setSimulcasts] = useState<AnimeEntry[]>([]);
   const [moviesPool, setMoviesPool] = useState<AnimeEntry[]>([]);
   const [unreleasedAnime, setUnreleasedAnime] = useState<AnimeEntry[]>([]);
+  const [tenraiUpcoming, setTenraiUpcoming] = useState<AnimeEntry[]>([]);
   const [anikuraTrending, setAnikuraTrending] = useState<AnimeEntry[]>([]);
   const [anikuraTop, setAnikuraTop] = useState<AnimeEntry[]>([]);
   const [genrePools, setGenrePools] = useState<Record<string, AnimeEntry[]>>({});
@@ -148,6 +150,32 @@ export function HomePage() {
 
     return () => controller.abort();
   }, [registerEntries]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchTenraiUpcomingEntries(controller.signal)
+      .then((entries) => {
+        if (controller.signal.aborted) return;
+        setTenraiUpcoming(entries);
+        if (entries.length > 0) registerEntries(entries);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTenraiUpcoming([]);
+      });
+    return () => controller.abort();
+  }, [registerEntries]);
+
+  const comingSoonEntries = useMemo(() => {
+    const combined = [...tenraiUpcoming, ...unreleasedAnime];
+    const seenIds = new Set<string>();
+    const seenMalIds = new Set<number>();
+    return combined.filter((entry) => {
+      if (seenIds.has(entry.id) || (entry.malId && seenMalIds.has(entry.malId))) return false;
+      seenIds.add(entry.id);
+      if (entry.malId) seenMalIds.add(entry.malId);
+      return true;
+    });
+  }, [tenraiUpcoming, unreleasedAnime]);
 
   // Curated hero deck — banners first, then heroUrl fallbacks, then ALL_ANIME_LIST fallback
   const heroItems = useMemo(() => {
@@ -413,12 +441,12 @@ export function HomePage() {
       <main className="relative z-10 mx-auto mt-6 max-w-7xl space-y-9 sm:mt-8 sm:space-y-11">
         <HomeContinueWatchingCarousel />
 
-        {unreleasedAnime.length > 0 && (
+        {comingSoonEntries.length > 0 && (
           <HomePosterCarousel
             id="heading-coming-soon"
             title="Coming Soon"
             to="/schedule"
-            items={unreleasedAnime}
+            items={comingSoonEntries}
           />
         )}
 

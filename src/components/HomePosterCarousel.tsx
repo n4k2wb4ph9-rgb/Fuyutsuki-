@@ -322,6 +322,11 @@ export function HomePosterCarousel({
                   variant="poster"
                   className="transition-transform duration-500 ease-out group-hover:scale-[1.035]"
                 />
+                {item.isUpcoming && (
+                  <span className="absolute top-2 left-2 rounded-full bg-black/80 px-2 py-1 text-[10px] font-bold text-white backdrop-blur">
+                    Coming soon
+                  </span>
+                )}
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-0 rounded-[15px] sm:rounded-[17px]"
@@ -332,7 +337,9 @@ export function HomePosterCarousel({
                 <AnimeTitleText anime={item} />
               </p>
               <p className="truncate text-[11px] font-medium text-white/55">
-                {item.genre || item.categoryLabel || 'Anime'}
+                {item.isUpcoming
+                  ? item.upcoming?.releaseDateLabel || 'Release date TBA'
+                  : item.genre || item.categoryLabel || 'Anime'}
               </p>
             </AnimeCoverTrigger>
           </motion.div>

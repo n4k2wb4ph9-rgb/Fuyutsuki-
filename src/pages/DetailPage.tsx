@@ -29,6 +29,7 @@ import {
   type TmdbArtworkSuccess,
 } from '../api/tmdbArtwork';
 import { fetchMalAnimeTrailers } from '../api/animeTrailers';
+import { fetchTenraiAnimeByMalId } from '../api/tenrai';
 import { mergeUniqueTrailers } from '../utils/trailers';
 import { useAppState } from '../context/AppStateContext';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
@@ -326,6 +327,27 @@ export function DetailPage() {
       });
 
     if (!hasNumericAniListId) {
+      const routeMalId = base.malId || Number(id.replace(/^mal-/, ''));
+      if (routeMalId > 0 && (base.isUpcoming || id.startsWith('mal-'))) {
+        fetchTenraiAnimeByMalId(routeMalId, controller.signal, base)
+          .then((fresh) => {
+            if (!mounted || !fresh) return;
+            const merged = {
+              ...base,
+              ...fresh,
+              id: base.id,
+              posterUrl: base.posterUrl || fresh.posterUrl,
+              bannerImage: base.bannerImage || fresh.bannerImage,
+              heroUrl: base.heroUrl || fresh.heroUrl,
+            };
+            animeRef.current = merged;
+            setAnime(merged);
+            registerEntries([merged]);
+          })
+          .catch(() => {
+            // Keep the route-state or cached entry available when Tenrai is offline.
+          });
+      }
       return () => {
         mounted = false;
         controller.abort();
@@ -354,6 +376,8 @@ export function DetailPage() {
           anilistId: detailed.anilistId || base.anilistId || numericId,
           kitsuId: detailed.kitsuId || base.kitsuId || live.kitsuId,
           tmdbId: detailed.tmdbId || base.tmdbId || live.tmdbId,
+          isUpcoming: base.isUpcoming || live.isUpcoming || detailed.isUpcoming,
+          upcoming: base.upcoming || live.upcoming || detailed.upcoming,
           anikuraId: anikuraMeta?.anikuraId || detailed.anikuraId || base.anikuraId || live.anikuraId,
           anikuraPoster,
           anikuraBanner,
@@ -546,6 +570,7 @@ export function DetailPage() {
   });
 
   const activeSeasonNumber = currentSeason?.seasonNumber ?? 1;
+  const isUpcomingEntry = Boolean(anime.isUpcoming);
   const activeSeasonAnime =
     sequelChain.find((entry) => entry.id === activeSeasonMedia.effectiveAnimeId) || anime;
   const isMovie = anime.mediaFormat === 'MOVIE';
@@ -561,8 +586,12 @@ export function DetailPage() {
   const activeSeasonTitle = currentSeason?.title || activeTmdbArtwork?.seasonName || activeSeasonMedia.title;
   const activeNativeTitle = activeTmdbArtwork?.nativeTitle || currentSeason?.nativeTitle ||
     (activeSeasonAnime.id !== anime.id || activeSeasonNumber === 1 ? activeSeasonAnime.nativeTitle : undefined);
-  const activeDescription = activeTmdbArtwork?.overview || activeSeasonMedia.description;
-  const activeReleaseYear = activeTmdbArtwork?.airDate?.slice(0, 4) || activeSeasonMedia.releaseYear;
+  const activeDescription = isUpcomingEntry
+    ? anime.synopsis || ''
+    : activeTmdbArtwork?.overview || activeSeasonMedia.description;
+  const activeReleaseYear = isUpcomingEntry
+    ? anime.upcoming?.releaseDateLabel || 'Release date TBA'
+    : activeTmdbArtwork?.airDate?.slice(0, 4) || activeSeasonMedia.releaseYear;
   const activeEpisodeDuration = activeTmdbArtwork?.runtime || currentSeason?.runtimeMinutes ||
     activeSeasonMedia.episodeDurationMinutes;
   const rawDuration = activeEpisodeDuration || currentSeason?.episodes[0]?.duration || '';
@@ -718,9 +747,10 @@ export function DetailPage() {
     });
   })();
 
-  const activeEpisodeCount = activeTmdbArtwork?.episodeCount ??
-    activeSeasonMedia.totalEpisodes ?? finalDisplayedEpisodes.length;
-  const showEpisodesSection = isSeasonSwitchingLoading || finalDisplayedEpisodes.length > 0;
+  const activeEpisodeCount = isUpcomingEntry
+    ? anime.upcoming?.episodes
+    : activeTmdbArtwork?.episodeCount ?? activeSeasonMedia.totalEpisodes ?? finalDisplayedEpisodes.length;
+  const showEpisodesSection = !isUpcomingEntry && (isSeasonSwitchingLoading || finalDisplayedEpisodes.length > 0);
 
   const activeMalTrailersKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
   const activeMalTrailers =
@@ -1133,8 +1163,9 @@ export function DetailPage() {
           resolvedDescription={activeDescription}
           resolvedReleaseYear={activeReleaseYear}
           resolvedGenres={activeSeasonMedia.genres}
-          resolvedStatus={activeSeasonMedia.status ?? ''}
-          resolvedRating={activeSeasonMedia.rating ?? ''}
+          resolvedStatus={isUpcomingEntry ? 'Coming soon' : activeSeasonMedia.status ?? ''}
+          resolvedRating={isUpcomingEntry ? anime.upcoming?.rating || 'Unknown' : activeSeasonMedia.rating ?? ''}
+          isUnreleased={isUpcomingEntry}
           resolvedAverageScore={activeSeasonMedia.averageScore}
           resolvedExternalRatings={activeExternalRatings}
           resolvedTmdbVoteAverage={activeTmdbArtwork?.voteAverage}
@@ -1483,41 +1514,50 @@ export function DetailPage() {
             <div>
               <dt className="text-xs text-gray-400">Released</dt>
               <dd className="mt-0.5 text-sm font-semibold text-white uppercase">
-                {activeSeasonMedia.season ||
-                  formatSeasonYear(activeSeasonMedia.season, activeReleaseYear)}
+                {isUpcomingEntry
+                  ? activeReleaseYear
+                  : activeSeasonMedia.season || formatSeasonYear(activeSeasonMedia.season, activeReleaseYear)}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-gray-400">Status</dt>
               <dd className="mt-0.5 text-sm font-semibold text-white">
-                {formatAniListStatus(activeSeasonMedia.status)}
+                {isUpcomingEntry ? 'Coming soon' : formatAniListStatus(activeSeasonMedia.status)}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-gray-400">Format</dt>
               <dd className="mt-0.5 text-sm font-semibold text-white">
-                {formatAniListFormat(
-                  activeSeasonMedia.rawFormat ??
-                    (activeSeasonNumber === 1 ? anime.mediaFormat : undefined)
-                )}
+                {isUpcomingEntry
+                  ? anime.upcoming?.format || 'Unknown'
+                  : formatAniListFormat(
+                      activeSeasonMedia.rawFormat ??
+                        (activeSeasonNumber === 1 ? anime.mediaFormat : undefined)
+                    )}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-gray-400">Rated</dt>
               <dd className="mt-0.5 text-sm font-semibold text-white">
-                {activeSeasonMedia.rating || deriveRatingBoxLabel(activeSeasonMedia.rating)}
+                {isUpcomingEntry
+                  ? anime.upcoming?.rating || 'Unknown'
+                  : activeSeasonMedia.rating || deriveRatingBoxLabel(activeSeasonMedia.rating)}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-gray-400">Studio</dt>
               <dd className="mt-0.5 text-sm font-semibold text-white">
-                {activeSeasonMedia.studio || 'Unknown'}
+                {isUpcomingEntry
+                  ? anime.upcoming?.studios.join(', ') || 'Unknown'
+                  : activeSeasonMedia.studio || 'Unknown'}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-gray-400">Based on</dt>
               <dd className="mt-0.5 text-sm font-semibold text-white">
-                {formatAniListSource(activeSeasonMedia.source)}
+                {isUpcomingEntry
+                  ? anime.upcoming?.source || 'Unknown'
+                  : formatAniListSource(activeSeasonMedia.source)}
               </dd>
             </div>
             <div>
@@ -1566,9 +1606,9 @@ export function DetailPage() {
         synopsis={activeDescription}
         releaseYear={activeReleaseYear}
         ageRating={deriveRatingBoxLabel(activeSeasonMedia.rating)}
-        studio={activeSeasonMedia.studio}
-        basedOn={formatAniListSource(activeSeasonMedia.source)}
-        status={formatAniListStatus(activeSeasonMedia.status)}
+        studio={isUpcomingEntry ? anime.upcoming?.studios.join(', ') || 'Unknown' : activeSeasonMedia.studio}
+        basedOn={isUpcomingEntry ? anime.upcoming?.source || 'Unknown' : formatAniListSource(activeSeasonMedia.source)}
+        status={isUpcomingEntry ? 'Coming soon' : formatAniListStatus(activeSeasonMedia.status)}
         episodesCount={activeEpisodeCount}
       />
 

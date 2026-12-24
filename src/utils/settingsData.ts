@@ -1019,4 +1019,3 @@ export function computeVideoTuningFilter(tuning: VideoTuningSettings): string | 
 
   return `brightness(${brightness.toFixed(3)}) contrast(${contrast.toFixed(3)}) saturate(${saturate.toFixed(3)})`;
 }
-

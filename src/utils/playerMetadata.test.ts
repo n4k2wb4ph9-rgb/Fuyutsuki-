@@ -224,5 +224,3 @@ test('resolveContentAdvisoryDisplay enforces strict 4-tier priority without inve
   assert.equal(tierD.source, 'fallback');
   assert.equal(tierD.fallbackText, 'Not yet rated');
 });
-
-

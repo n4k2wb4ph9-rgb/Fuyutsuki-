@@ -186,6 +186,25 @@ export interface AnimeEntry {
   externalLinks?: ExternalLinkItem[];
   artTheme: ArtTheme;
   isAdult?: boolean;
+  /** True for announced entries that have not aired yet. */
+  isUpcoming?: boolean;
+  /** Tenrai/MAL release and announcement fields kept separate from AniList artwork data. */
+  upcoming?: {
+    status?: string;
+    releaseDateLabel: string;
+    format?: string;
+    source?: string;
+    rating?: string;
+    episodes?: number;
+    season?: string;
+    year?: number;
+    broadcast?: string;
+    approved?: boolean;
+    malUrl?: string;
+    trailerYoutubeId?: string;
+    studios: string[];
+    genres: string[];
+  };
 }
 
 export const ANIME_CATALOG: Record<string, AnimeEntry> = {};

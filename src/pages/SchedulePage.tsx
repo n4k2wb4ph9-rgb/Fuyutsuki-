@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search as SearchIcon, SlidersHorizontal, X } from 'lucide-react';
 import {
@@ -179,7 +179,9 @@ function getScheduleBadge(
 export function SchedulePage() {
   const {
     registerEntries,
+    catalogMap,
     libraryIds,
+    scheduledShowIds,
     followingIds,
     watchStatusMap,
     showToast,
@@ -292,12 +294,12 @@ export function SchedulePage() {
   const nowMs = clockNowMs;
 
   const userShowIds = useMemo(() => {
-    const set = new Set<string>([...libraryIds, ...followingIds]);
+    const set = new Set<string>([...libraryIds, ...followingIds, ...scheduledShowIds]);
     for (const [id, status] of Object.entries(watchStatusMap || {})) {
       if (status) set.add(id);
     }
     return set;
-  }, [libraryIds, followingIds, watchStatusMap]);
+  }, [libraryIds, followingIds, scheduledShowIds, watchStatusMap]);
 
   const groupedByDay = useMemo(() => {
     const map = new Map<string, AiringScheduleEntry[]>();
@@ -373,6 +375,10 @@ export function SchedulePage() {
       airedTodayEntries: airedToday.sort((a, b) => a.airingAt - b.airingAt),
     };
   }, [isTodayAll, activeEntries, nowSec]);
+
+  const yourUpcoming = Array.from(new Set([...scheduledShowIds, ...libraryIds]))
+    .map((id) => catalogMap[id])
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry?.isUpcoming));
 
   return (
     <div className="min-h-screen bg-black pb-24 text-white">
@@ -545,6 +551,42 @@ export function SchedulePage() {
             Your shows
           </button>
         </div>
+
+        {yourUpcoming.length > 0 && (
+          <section aria-labelledby="heading-your-upcoming" className="mt-6">
+            <h2 id="heading-your-upcoming" className="mb-3 text-lg font-bold tracking-tight text-white">
+              Your upcoming shows
+            </h2>
+            <div className="scrollbar-hide flex gap-3 overflow-x-auto pb-2">
+              {yourUpcoming.map((anime) => (
+                <Link
+                  key={`your-upcoming-${anime.id}`}
+                  to={`/anime/${anime.id}`}
+                  state={{ anime }}
+                  className="group w-28 shrink-0 sm:w-32"
+                >
+                  <div className="relative aspect-[2/3] overflow-hidden rounded-xl border border-white/10 bg-[#0A0A0A]">
+                    <ArtworkDisplay
+                      imageUrl={anime.posterUrl}
+                      alt={getAnimeTitle(anime)}
+                      title={anime.posterUrl ? undefined : getAnimeTitle(anime)}
+                      anime={anime}
+                      artTheme={anime.artTheme}
+                      variant="poster"
+                    />
+                    <span className="absolute left-1.5 top-1.5 rounded-full bg-black/80 px-2 py-1 text-[10px] font-bold text-white">
+                      Coming soon
+                    </span>
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-xs font-semibold text-white">{getAnimeTitle(anime)}</p>
+                  <p className="mt-0.5 truncate text-[10px] text-white/60">
+                    {anime.upcoming?.releaseDateLabel || 'Release date TBA'}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Section Label */}
         <p className="mt-5 mb-3 text-sm text-gray-400">Coming up</p>
