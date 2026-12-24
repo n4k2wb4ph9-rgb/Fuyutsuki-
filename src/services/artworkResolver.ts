@@ -4,7 +4,7 @@ import { fetchTmdbHero, type TmdbHeroResult } from '../api/tmdbHero';
 export type ArtworkMediaType = 'tv' | 'movie';
 export type ArtworkType = 'logo' | 'hero' | 'poster';
 
-export const ARTWORK_CACHE_VERSION = 'v4_';
+export const ARTWORK_CACHE_VERSION = 'v5_';
 export const ARTWORK_SUCCESS_TTL_MS = 24 * 60 * 60 * 1000;
 export const ARTWORK_FAILURE_TTL_MS = 5 * 60 * 1000;
 export const TV_LOGO_TARGET_ASPECT = 716 / 301;
@@ -120,7 +120,13 @@ export function buildHeroCrossfadeKey(
   return `${anilistId ?? 'unknown'}-${seasonNumber}-${heroUrl || 'loading'}`;
 }
 
+export function isWideArtworkDimensions(width: number, height: number): boolean {
+  return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 && width / height >= 1.2;
+}
+
 export function resolveCardThumbnailUrl(source?: {
+  /** Explicit, already season-scoped artwork supplied by the caller. */
+  preferredPosterUrl?: string;
   anilistPoster?: string;
   posterUrl?: string;
   anikuraPoster?: string;
@@ -132,12 +138,21 @@ export function resolveCardThumbnailUrl(source?: {
     const trimmed = typeof value === 'string' ? value.trim() : '';
     return trimmed || undefined;
   };
+  const preferredPoster = clean(source.preferredPosterUrl);
+  if (preferredPoster) return preferredPoster;
+
   const isTmdbUrl = (value?: string) => Boolean(value && /image\.tmdb\.org\/t\/p\//i.test(value));
+  const tmdbPoster = [source.posterUrl, source.anikuraPoster, source.anilistPoster]
+    .map(clean)
+    .find(isTmdbUrl);
+  if (tmdbPoster) return tmdbPoster;
+
   const anilistPoster = clean(source.anilistPoster);
   if (anilistPoster) return anilistPoster;
-  const primaryPoster = clean(source.posterUrl);
-  if (primaryPoster && !isTmdbUrl(primaryPoster)) return primaryPoster;
-  return clean(source.anikuraPoster) || primaryPoster;
+
+  // Provider imports may overwrite posterUrl; use them only after the preferred
+  // language-neutral TMDB result and AniList's stable cover are unavailable.
+  return clean(source.posterUrl) || clean(source.anikuraPoster);
 }
 
 export function resolveSeasonFallbackArtwork(params: {
@@ -177,11 +192,7 @@ export function resolveSeasonFallbackArtwork(params: {
     (isBaseSeries ? clean(params.basePoster) : undefined);
 
   const seasonSpecificLogo = clean(params.seasonLogo) || clean(params.seasonEntryLogo);
-  const logoUrl = isBaseSeries
-    ? seasonSpecificLogo || baseLogo
-    : seasonSpecificLogo && seasonSpecificLogo !== baseLogo
-      ? seasonSpecificLogo
-      : undefined;
+  const logoUrl = seasonSpecificLogo || baseLogo;
 
   return { heroUrl, posterUrl, logoUrl };
 }

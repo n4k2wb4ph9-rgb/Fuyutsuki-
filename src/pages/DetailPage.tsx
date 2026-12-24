@@ -1082,10 +1082,12 @@ export function DetailPage() {
     return () => controller.abort();
   }, [activeMalTrailersKey, activeSeasonAnime.malId, anime.malId]);
 
-  const seasonFallbackHero =
-    !backgroundFailed
-      ? activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl || undefined
-      : undefined;
+  const seasonFallbackBackdrop = !backgroundFailed
+    ? activeSeasonMedia.heroImageUrl || undefined
+    : undefined;
+  const seasonFallbackPoster = !backgroundFailed
+    ? activeSeasonMedia.posterUrl || undefined
+    : undefined;
   const activeTmdbPosterUrl =
     activeTmdbArtwork?.posterUrl && activeTmdbArtwork.posterUrl !== failedTmdbPosterUrl
       ? activeTmdbArtwork.posterUrl
@@ -1097,11 +1099,32 @@ export function DetailPage() {
   const detailHeroUrl =
     (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? undefined
-      : activeTmdbPosterUrl || resolvedDetailArtwork.heroUrl || seasonFallbackHero;
+      : seasonFallbackBackdrop || activeTmdbPosterUrl || resolvedDetailArtwork.heroUrl || seasonFallbackPoster;
+  const originalTitleLogoCandidate = !aioLogoFailed
+    ? aioMeta?.logo || anime.logoUrl || undefined
+    : undefined;
+  const originalTitleLogoUrl =
+    originalTitleLogoCandidate &&
+    ![
+      aioMeta?.poster,
+      anime.posterUrl,
+      anime.anikuraPoster,
+      activeSeasonMedia.posterUrl,
+    ].includes(originalTitleLogoCandidate)
+      ? originalTitleLogoCandidate
+      : undefined;
   const detailTitleLogoUrl =
-    (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
+    ((resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? ''
-      : activeTmdbLogoUrl || resolvedDetailArtwork.logoUrl || activeSeasonMedia.logoUrl;
+      : isNonBaseSeason
+        ? activeTmdbLogoUrl ||
+          activeSeasonMedia.logoUrl ||
+          originalTitleLogoUrl ||
+          resolvedDetailArtwork.logoUrl
+        : activeSeasonMedia.logoUrl ||
+          originalTitleLogoUrl ||
+          activeTmdbLogoUrl ||
+          resolvedDetailArtwork.logoUrl) || undefined;
   const inLibrary = isInLibrary(anime.id);
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
   const playerTargetSeasonNum =

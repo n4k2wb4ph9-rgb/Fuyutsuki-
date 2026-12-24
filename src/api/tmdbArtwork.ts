@@ -58,8 +58,8 @@ export function buildClientSeasonCacheKey(
 ): string {
   const identityKey = `al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}`;
   return mediaType === 'movie'
-    ? `tmdb_metadata_v9_movie_${idKey}_${identityKey}`
-    : `tmdb_metadata_v9_tv_${idKey}_${identityKey}_s${seasonNumber ?? 1}`;
+    ? `tmdb_metadata_v6_movie_${idKey}_${identityKey}`
+    : `tmdb_metadata_v6_tv_${idKey}_${identityKey}_s${seasonNumber ?? 1}`;
 }
 
 export interface TmdbArtworkRequestParams {
