@@ -22,3 +22,12 @@ if (!fs.existsSync(mock)) {
   );
   console.log('prebuild: restored ' + mock);
 }
+
+const advisoryOverride = 'src/data/contentAdvisories.override.json';
+const advisoryBase = 'src/data/contentAdvisories.json';
+for (const f of [advisoryOverride, advisoryBase]) {
+  if (!fs.existsSync(f)) {
+    fs.writeFileSync(f, '{}\n');
+    console.log('prebuild: restored ' + f);
+  }
+}
