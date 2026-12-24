@@ -67,23 +67,7 @@ function PopcornmeterIcon() {
   );
 }
 
-function hasValidScore(value?: string | null): boolean {
-  if (!value) return false;
-  const trimmed = value.trim();
-  return trimmed.length > 0 && trimmed !== '—' && trimmed !== '-' && trimmed !== 'N/A';
-}
-
 export function RatingMetricsRow({ metrics, className = '' }: RatingMetricsRowProps) {
-  const showImdb = hasValidScore(metrics.imdb);
-  const showTmdb = hasValidScore(metrics.tmdb);
-  const showMal = hasValidScore(metrics.mal);
-  const showRt = hasValidScore(metrics.rottenTomatoes);
-  const showPopcorn = hasValidScore(metrics.popcornmeter);
-
-  if (!showImdb && !showTmdb && !showMal && !showRt && !showPopcorn) {
-    return null;
-  }
-
   return (
     <div
       aria-label="External rating scores"
@@ -91,58 +75,48 @@ export function RatingMetricsRow({ metrics, className = '' }: RatingMetricsRowPr
       className={`scrollbar-hide flex items-center gap-3 overflow-x-auto py-1 whitespace-nowrap sm:gap-4 ${className}`}
     >
       {/* IMDb (Yellow) */}
-      {showImdb && (
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className="inline-flex items-center rounded-md bg-[#F5C518] px-1.5 py-[2px] text-[10.5px] leading-none font-black tracking-tight text-black">
-            IMDb
-          </span>
-          <span className="text-[14.5px] font-extrabold tracking-tight text-[#F5C518] tabular-nums sm:text-[15px]">
-            {metrics.imdb}
-          </span>
-        </div>
-      )}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span className="inline-flex items-center rounded-[4px] bg-[#F5C518] px-1.5 py-[2px] text-[10.5px] leading-none font-black tracking-tight text-black">
+          IMDb
+        </span>
+        <span className="text-[14.5px] font-extrabold tracking-tight text-[#F5C518] tabular-nums sm:text-[15px]">
+          {metrics.imdb}
+        </span>
+      </div>
 
       {/* TMDB (Blue) */}
-      {showTmdb && (
-        <div className="flex shrink-0 items-center gap-1.5">
-          <TmdbBadgeIcon />
-          <span className="text-[14.5px] font-extrabold tracking-tight text-[#01B4E4] tabular-nums sm:text-[15px]">
-            {metrics.tmdb}
-          </span>
-        </div>
-      )}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <TmdbBadgeIcon />
+        <span className="text-[14.5px] font-extrabold tracking-tight text-[#01B4E4] tabular-nums sm:text-[15px]">
+          {metrics.tmdb}
+        </span>
+      </div>
 
       {/* MyAnimeList (Blue) */}
-      {showMal && (
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className="inline-flex items-center rounded-md bg-[#2E51A2] px-1.5 py-[3px] text-[10px] leading-none font-black tracking-tight text-white">
-            MAL
-          </span>
-          <span className="text-[14.5px] font-extrabold tracking-tight text-[#3B82F6] tabular-nums sm:text-[15px]">
-            {metrics.mal}
-          </span>
-        </div>
-      )}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span className="inline-flex items-center rounded-[5px] bg-[#2E51A2] px-1.5 py-[3px] text-[10px] leading-none font-black tracking-tight text-white">
+          MAL
+        </span>
+        <span className="text-[14.5px] font-extrabold tracking-tight text-[#3B82F6] tabular-nums sm:text-[15px]">
+          {metrics.mal}
+        </span>
+      </div>
 
       {/* Rotten Tomatoes (Red Tomato) */}
-      {showRt && (
-        <div className="flex shrink-0 items-center gap-1">
-          <RottenTomatoesIcon />
-          <span className="text-[14.5px] font-extrabold tracking-tight text-[#FA320A] tabular-nums sm:text-[15px]">
-            {`${metrics.rottenTomatoes.replace(/%$/, '')}%`}
-          </span>
-        </div>
-      )}
+      <div className="flex shrink-0 items-center gap-1">
+        <RottenTomatoesIcon />
+        <span className="text-[14.5px] font-extrabold tracking-tight text-[#FA320A] tabular-nums sm:text-[15px]">
+          {metrics.rottenTomatoes === '—' ? '—' : `${metrics.rottenTomatoes.replace(/%$/, '')}%`}
+        </span>
+      </div>
 
       {/* Popcornmeter (Popcorn Bucket) */}
-      {showPopcorn && (
-        <div className="flex shrink-0 items-center gap-1 pr-2 sm:pr-0">
-          <PopcornmeterIcon />
-          <span className="text-[14.5px] font-extrabold tracking-tight text-[#FA320A] tabular-nums sm:text-[15px]">
-            {`${metrics.popcornmeter.replace(/%$/, '')}%`}
-          </span>
-        </div>
-      )}
+      <div className="flex shrink-0 items-center gap-1 pr-2 sm:pr-0">
+        <PopcornmeterIcon />
+        <span className="text-[14.5px] font-extrabold tracking-tight text-[#FA320A] tabular-nums sm:text-[15px]">
+          {metrics.popcornmeter === '—' ? '—' : `${metrics.popcornmeter.replace(/%$/, '')}%`}
+        </span>
+      </div>
     </div>
   );
 }
