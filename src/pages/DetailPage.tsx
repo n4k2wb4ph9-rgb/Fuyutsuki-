@@ -31,7 +31,6 @@ import {
   type TmdbArtworkSuccess,
 } from '../api/tmdbArtwork';
 import { fetchMalAnimeTrailers } from '../api/animeTrailers';
-import { fetchUpcomingOnly } from '../api/tenrai';
 import { mergeUniqueTrailers } from '../utils/trailers';
 import { useAppState } from '../context/AppStateContext';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
@@ -1029,30 +1028,7 @@ export function DetailPage() {
             isUpcoming: seasonIsUnreleased || seasonDetail.isUpcoming || isUnreleasedStatus(seasonDetail.status),
           });
           if (seasonIsUnreleased) {
-            if ((!seasonEntry.synopsis || seasonEntry.synopsis === seasonEntry.title || !seasonEntry.upcoming) && (targetMalId || numericTargetId)) {
-              const tenraiFallback = await fetchUpcomingOnly({
-                malId: targetMalId,
-                anilistId: numericTargetId,
-                status: seasonEntry.status || season.status,
-                signal: controller.signal,
-                existing: seasonEntry,
-              });
-              if (tenraiFallback && !controller.signal.aborted) {
-                seasonEntry = sanitizeCanonicalAnimeEntry({
-                  ...seasonEntry,
-                  synopsis: stripHtmlTags(seasonEntry.synopsis || tenraiFallback.synopsis),
-                  upcoming: tenraiFallback.upcoming || seasonEntry.upcoming,
-                  bannerImage: seasonEntry.bannerImage || tenraiFallback.bannerImage,
-                  anilistPoster: seasonEntry.anilistPoster || tenraiFallback.anilistPoster,
-                  posterUrl: seasonEntry.posterUrl || tenraiFallback.posterUrl,
-                  heroUrl:
-                    seasonEntry.bannerImage ||
-                    seasonEntry.anilistPoster ||
-                    seasonEntry.posterUrl ||
-                    tenraiFallback.heroUrl,
-                });
-              }
-            }
+            /* Tenrai upcoming fallback removed */
           } else {
             try {
               const metadata = await fetchAnikuraCatalog({
@@ -1073,43 +1049,11 @@ export function DetailPage() {
           if (controller.signal.aborted) return;
           upsertSeasonEntry(seasonEntry);
         })
-        .catch(async () => {
-          if (controller.signal.aborted || !seasonIsUnreleased || (!targetMalId && !numericTargetId)) return;
-          const tenraiFallback = await fetchUpcomingOnly({
-            malId: targetMalId,
-            anilistId: numericTargetId,
-            status: season.status,
-            signal: controller.signal,
-          });
-          if (tenraiFallback && !controller.signal.aborted) {
-            upsertSeasonEntry({
-              ...tenraiFallback,
-              id: String(numericTargetId),
-              anilistId: numericTargetId,
-              malId: targetMalId,
-              synopsis: stripHtmlTags(tenraiFallback.synopsis),
-              isUpcoming: true,
-            });
-          }
+        .catch(() => {
+          // Season fetch failed; keep existing metadata.
         });
     } else if (seasonIsUnreleased && targetMalId) {
-      fetchUpcomingOnly({
-        malId: targetMalId,
-        status: season.status,
-        signal: controller.signal,
-      })
-        .then((tenraiEntry) => {
-          if (tenraiEntry && !controller.signal.aborted) {
-            upsertSeasonEntry({
-              ...tenraiEntry,
-              synopsis: stripHtmlTags(tenraiEntry.synopsis),
-              isUpcoming: true,
-            });
-          }
-        })
-        .catch(() => {
-          // Keep fallback metadata smoothly
-        });
+      // Tenrai upcoming fallback removed — rely on AniList/route state.
     }
   };
 

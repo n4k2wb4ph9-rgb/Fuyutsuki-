@@ -6,7 +6,6 @@ import {
   searchLocalAnime,
   shouldQueryTenraiForSearch,
 } from './searchCatalog';
-import { mapTenraiAnimeToEntry } from './tenrai';
 
 test('searchLocalAnime returns title matches immediately and ranks title prefixes first', () => {
   const prefix = {
@@ -66,65 +65,52 @@ test('mergeAnimeSearchResults keeps the preferred result and adds unique local t
   );
 });
 
-test('merges Tenrai upcoming search entries against existing MAL-linked AniList results', () => {
-  const tenrai = mapTenraiAnimeToEntry({
-    mal_id: 123,
-    title: 'Kagurabachi',
-    title_english: 'Kagurabachi',
-    episodes: null,
-    status: 'Not yet aired',
-    aired: { from: '2027-10' },
-    synopsis: 'Tenrai synopsis',
-    genres: [{ name: 'Action' }],
-  });
+test('mergeAnimeSearchResults prefers AniList entry over upcoming-only duplicate', () => {
   const anilist = {
-    ...createFallbackAnimeEntry('456'),
-    malId: 123,
-    posterUrl: 'https://images.example/anilist-poster.jpg',
-    bannerImage: 'https://images.example/anilist-banner.jpg',
+    ...createFallbackAnimeEntry('anilist'),
+    malId: 21,
+    title: 'One Piece',
+    status: 'RELEASING',
+    isUpcoming: false,
   };
-
-  const [merged] = mergeAnimeSearchResults([tenrai], [anilist]);
-  assert.equal(merged.id, '456');
-  assert.equal(merged.malId, 123);
-  assert.equal(merged.isUpcoming, true);
-  assert.equal(merged.upcoming?.releaseDateLabel, 'October 2027');
-  assert.equal(merged.totalEpisodes, undefined);
-  assert.equal(merged.posterUrl, 'https://images.example/anilist-poster.jpg');
-  assert.equal(merged.bannerImage, 'https://images.example/anilist-banner.jpg');
+  const upcoming = {
+    ...createFallbackAnimeEntry('upcoming'),
+    malId: 21,
+    title: 'One Piece',
+    status: 'NOT_YET_RELEASED',
+    isUpcoming: true,
+    synopsis: 'Upcoming synopsis',
+  };
+  const [merged] = mergeAnimeSearchResults([upcoming], [anilist]);
+  assert.equal(merged.id, 'anilist');
+  assert.equal(merged.isUpcoming, false);
 });
 
-test('shouldQueryTenraiForSearch skips Tenrai for airing/finished searches and allows unreleased/empty', () => {
-  const onePiece = { ...createFallbackAnimeEntry('21'), title: 'ONE PIECE', status: 'RELEASING' };
-  const onePieceRemake = { ...createFallbackAnimeEntry('171630'), title: 'THE ONE PIECE', status: 'NOT_YET_RELEASED' };
-  const frieren = { ...createFallbackAnimeEntry('154587'), title: 'Frieren', status: 'FINISHED' };
-  const frierenS3 = { ...createFallbackAnimeEntry('209939'), title: 'Sousou no Frieren 3rd Season', status: 'NOT_YET_RELEASED' };
-  const kagurabachi = { ...createFallbackAnimeEntry('211496'), title: 'Kagurabachi', status: 'NOT_YET_RELEASED' };
-  const oshiS4 = { ...createFallbackAnimeEntry('209827'), title: '[Oshi no Ko] Final Season', status: 'NOT_YET_RELEASED' };
 
-  assert.equal(shouldQueryTenraiForSearch('One Piece', [onePiece, onePieceRemake]), false);
-  assert.equal(shouldQueryTenraiForSearch('Frieren', [frieren, frierenS3]), false);
-  assert.equal(shouldQueryTenraiForSearch('Kagurabachi', [kagurabachi]), true);
-  assert.equal(shouldQueryTenraiForSearch('Oshi no Ko Final Season', [oshiS4]), true);
-  assert.equal(shouldQueryTenraiForSearch('Unknown Upcoming', []), true);
+test('shouldQueryTenraiForSearch always returns false after Tenrai removal', () => {
+  assert.equal(shouldQueryTenraiForSearch('One Piece', []), false);
+  assert.equal(shouldQueryTenraiForSearch('Frieren', [createFallbackAnimeEntry('1')]), false);
 });
 
-test('mergeAnimeSearchResults never lets Tenrai upcoming data overwrite a released entry', () => {
+
+test('mergeAnimeSearchResults never lets upcoming data overwrite a released entry', () => {
   const released = {
-    ...createFallbackAnimeEntry('150672'),
-    malId: 52034,
+    ...createFallbackAnimeEntry('released'),
+    malId: 1,
+    title: 'Released Show',
     status: 'FINISHED',
-    synopsis: 'Released AniList synopsis',
+    isUpcoming: false,
   };
-  const upcoming = mapTenraiAnimeToEntry({
-    mal_id: 52034,
-    title: 'Oshi no Ko',
-    status: 'Not yet aired',
-    synopsis: 'Should not overwrite',
-  });
-  const [merged] = mergeAnimeSearchResults([released], [upcoming]);
-  assert.equal(merged.status, 'FINISHED');
-  assert.equal(merged.isUpcoming, undefined);
-  assert.equal(merged.synopsis, 'Released AniList synopsis');
+  const upcoming = {
+    ...createFallbackAnimeEntry('upcoming'),
+    malId: 1,
+    title: 'Released Show',
+    status: 'NOT_YET_RELEASED',
+    isUpcoming: true,
+  };
+  const [merged] = mergeAnimeSearchResults([upcoming], [released]);
+  assert.equal(merged.id, 'released');
+  assert.equal(merged.isUpcoming, false);
 });
+
 

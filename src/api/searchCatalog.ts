@@ -5,7 +5,6 @@
 import type { AnimeEntry, ArtTheme } from '../types/anime';
 import { searchAnime as searchAniListOnly } from './anilist';
 import { isUnreleasedStatus } from '../utils/seasonMedia';
-import { fetchTenraiSearchData, mapTenraiUpcomingItems } from './tenrai';
 
 /**
  * Only query Tenrai during search when no AniList results exist or when the top
@@ -14,11 +13,10 @@ import { fetchTenraiSearchData, mapTenraiUpcomingItems } from './tenrai';
  */
 export function shouldQueryTenraiForSearch(
   _query: string,
-  anilistResults: readonly AnimeEntry[],
+  _anilistResults: readonly AnimeEntry[],
 ): boolean {
-  if (anilistResults.length === 0) return true;
-  const primary = anilistResults[0];
-  return Boolean(primary.isUpcoming || isUnreleasedStatus(primary.status));
+  // Tenrai provider removed — never query.
+  return false;
 }
 
 const JIKAN_BASE = 'https://api.jikan.moe/v4';
@@ -443,17 +441,12 @@ export async function searchAnimeEverywhere(
 
   const anilist = await anilistPromise;
   if (!signal?.aborted) onPrimaryResults?.(anilist);
-  const tenraiDataPromise = shouldQueryTenraiForSearch(clean, anilist)
-    ? fetchTenraiSearchData(clean, signal)
-    : Promise.resolve([]);
-  const [jikan, kitsu, tenraiData] = await Promise.all([
+  // Tenrai integration removed — AniList + Jikan + Kitsu only.
+  const [jikan, kitsu] = await Promise.all([
     jikanPromise,
     kitsuPromise,
-    tenraiDataPromise,
   ]);
-  const tenrai = tenraiData.length > 0
-    ? await mapTenraiUpcomingItems(tenraiData, anilist, signal)
-    : [];
+  const tenrai: AnimeEntry[] = [];
 
   const byId = new Map<string, AnimeEntry>();
   const byMal = new Map<number, string>();

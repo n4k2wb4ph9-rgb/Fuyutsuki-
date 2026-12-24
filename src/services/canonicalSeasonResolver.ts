@@ -1,5 +1,4 @@
 import { fetchAnimeById, fetchAnimeByMalIds } from '../api/anilist';
-import { fetchUpcomingOnly } from '../api/tenrai';
 import type { AnimeEntry, RelatedAnimePreview } from '../types/anime';
 import { stripHtmlTags } from '../utils/catalog';
 import { parseSeasonDescriptor } from '../utils/seasonNumber';
@@ -504,12 +503,7 @@ export async function resolveCanonicalSeason(
       (Number.isInteger(rawMalId) && rawMalId > 0 && params.id?.startsWith('mal-'))
     );
     if (Number.isInteger(rawMalId) && rawMalId > 0 && seemsUnreleased) {
-      const tenraiEntry = await fetchUpcomingOnly({
-        malId: rawMalId,
-        status: baseEntry?.status || (baseEntry?.isUpcoming ? 'Not yet aired' : undefined),
-        signal,
-        existing: baseEntry,
-      });
+      const tenraiEntry = null;
       const resolvedEntry = sanitizeCanonicalAnimeEntry(tenraiEntry || baseEntry || {
         id: params.id || `mal-${rawMalId}`,
         malId: rawMalId,
@@ -644,13 +638,7 @@ export async function resolveCanonicalSeason(
       !targetChainEntry.synopsis ||
       targetChainEntry.synopsis === targetChainEntry.title;
     if (needsSynopsisOrUpcoming) {
-      const tenraiData = await fetchUpcomingOnly({
-        malId: resolution.targetSeason.malId,
-        anilistId: resolution.targetSeason.anilistId,
-        status: resolution.targetSeason.status,
-        signal,
-        existing: targetChainEntry,
-      });
+      const tenraiData = null;
       if (tenraiData && !signal?.aborted) {
         const enrichedEntry = mergeCallerEntryMetadata(targetChainEntry, {
           ...tenraiData,
