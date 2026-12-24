@@ -43,6 +43,7 @@ export function AppSidebar() {
   const {
     trendingAnime,
     catalogMap,
+    libraryIds,
     isSidebarOpen,
     setSidebarOpen,
     setQuickSearchOpen,
@@ -133,6 +134,22 @@ export function AppSidebar() {
         .slice(0, 4),
     [trendingAnime]
   );
+
+  const scheduledUpcoming = useMemo(
+    () => libraryIds.map((id) => catalogMap[id]).filter((entry) => Boolean(entry?.isUpcoming)),
+    [libraryIds, catalogMap],
+  );
+  const notificationEntries = useMemo(() => {
+    const scheduledIds = new Set(scheduledUpcoming.map((entry) => entry.id));
+    return [
+      ...scheduledUpcoming,
+      ...airingAlerts.filter((entry) => !scheduledIds.has(entry.id)),
+    ].slice(0, 6);
+  }, [airingAlerts, scheduledUpcoming]);
+
+  useEffect(() => {
+    if (scheduledUpcoming.length > 0) setHasUnreadNotifications(true);
+  }, [scheduledUpcoming.length]);
 
   const isDetailRoute =
     location.pathname === '/' ||
@@ -227,7 +244,7 @@ export function AppSidebar() {
                       className="relative flex h-9 w-9 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
                     >
                       <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
-                      {hasUnreadNotifications && airingAlerts.length > 0 && (
+                      {hasUnreadNotifications && notificationEntries.length > 0 && (
                         <span
                           aria-hidden="true"
                           className="absolute top-1.5 right-2 h-2 w-2 rounded-full bg-[#0A84FF]"
@@ -268,7 +285,7 @@ export function AppSidebar() {
                         >
                           <div className="mb-2 flex items-center justify-between px-1">
                             <p className="text-xs font-bold tracking-tight text-white">
-                              Airing Now
+                              Airing & scheduled
                             </p>
                             <Link
                               to="/schedule"
@@ -278,13 +295,13 @@ export function AppSidebar() {
                               Schedule
                             </Link>
                           </div>
-                          {airingAlerts.length === 0 ? (
+                          {notificationEntries.length === 0 ? (
                             <p className="px-1 py-3 text-xs text-white/60">
                               All caught up on current simulcasts.
                             </p>
                           ) : (
                             <div className="divide-y divide-white/10">
-                              {airingAlerts.map((item) => (
+                              {notificationEntries.map((item) => (
                                 <Link
                                   key={`notif-${item.id}`}
                                   to={`/anime/${item.id}`}
@@ -307,7 +324,9 @@ export function AppSidebar() {
                                       <AnimeTitleText anime={item} />
                                     </p>
                                     <p className="truncate text-[11px] text-[#8E8E93]">
-                                      {item.genre} · {item.studio}
+                                      {item.isUpcoming
+                                        ? `Coming soon · ${item.upcoming?.releaseDateLabel || 'Release date TBA'}`
+                                        : `${item.genre} · ${item.studio}`}
                                     </p>
                                   </div>
                                 </Link>

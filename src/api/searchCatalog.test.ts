@@ -5,6 +5,7 @@ import {
   mergeAnimeSearchResults,
   searchLocalAnime,
 } from './searchCatalog';
+import { mapTenraiAnimeToEntry } from './tenrai';
 
 test('searchLocalAnime returns title matches immediately and ranks title prefixes first', () => {
   const prefix = {
@@ -62,4 +63,32 @@ test('mergeAnimeSearchResults keeps the preferred result and adds unique local t
     mergeAnimeSearchResults([remote], [localDuplicate, localUnique]).map((item) => item.id),
     ['remote', 'local-unique']
   );
+});
+
+test('merges Tenrai upcoming search entries against existing MAL-linked AniList results', () => {
+  const tenrai = mapTenraiAnimeToEntry({
+    mal_id: 123,
+    title: 'Kagurabachi',
+    title_english: 'Kagurabachi',
+    episodes: null,
+    status: 'Not yet aired',
+    aired: { from: '2027-10' },
+    synopsis: 'Tenrai synopsis',
+    genres: [{ name: 'Action' }],
+  });
+  const anilist = {
+    ...createFallbackAnimeEntry('456'),
+    malId: 123,
+    posterUrl: 'https://images.example/anilist-poster.jpg',
+    bannerImage: 'https://images.example/anilist-banner.jpg',
+  };
+
+  const [merged] = mergeAnimeSearchResults([tenrai], [anilist]);
+  assert.equal(merged.id, '456');
+  assert.equal(merged.malId, 123);
+  assert.equal(merged.isUpcoming, true);
+  assert.equal(merged.upcoming?.releaseDateLabel, 'October 2027');
+  assert.equal(merged.totalEpisodes, undefined);
+  assert.equal(merged.posterUrl, 'https://images.example/anilist-poster.jpg');
+  assert.equal(merged.bannerImage, 'https://images.example/anilist-banner.jpg');
 });

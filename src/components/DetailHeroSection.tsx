@@ -163,6 +163,8 @@ interface DetailHeroSectionProps {
   firstEpisodeNumber: number;
   seasonEpisodeNumbers?: number[];
   hideTopNav?: boolean;
+  isUpcoming?: boolean;
+  onToggleSchedule?: () => void;
   onBackgroundError: () => void;
   onLogoError: () => void;
   onBack: () => void;
@@ -199,6 +201,8 @@ export function DetailHeroSection({
   firstEpisodeNumber,
   seasonEpisodeNumbers,
   hideTopNav = false,
+  isUpcoming = false,
+  onToggleSchedule,
   onBackgroundError,
   onLogoError,
   onBack,
@@ -478,16 +482,23 @@ export function DetailHeroSection({
               type="button"
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.96 }}
-              onClick={onPlay}
-              data-testid="hero-play-btn"
+              onClick={isUpcoming ? onToggleSchedule : onPlay}
+              data-testid={isUpcoming ? 'hero-add-to-schedule-btn' : 'hero-play-btn'}
+              aria-pressed={isUpcoming ? hasSavedState : undefined}
               className={`flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-white text-[15px] font-bold tracking-tight text-black shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition-colors hover:bg-white/92 focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:text-[16px] ${
                 actionsExpanded
                   ? 'min-w-[144px] px-5 sm:min-w-[196px] sm:px-6'
                   : 'min-w-[196px] px-6 sm:min-w-[232px] sm:px-8'
               }`}
             >
-              <Play className="h-4 w-4 shrink-0 fill-current" aria-hidden="true" />
-              <span className="whitespace-nowrap">{playLabel}</span>
+              {isUpcoming
+                ? hasSavedState
+                  ? <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  : <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                : <Play className="h-4 w-4 shrink-0 fill-current" aria-hidden="true" />}
+              <span className="whitespace-nowrap">
+                {isUpcoming ? hasSavedState ? 'On your schedule' : 'Add to schedule' : playLabel}
+              </span>
             </motion.button>
 
             <AnimatePresence mode="popLayout" initial={false}>

@@ -4,6 +4,7 @@
  */
 import type { AnimeEntry, ArtTheme } from '../types/anime';
 import { searchAnime as searchAniListOnly } from './anilist';
+import { fetchTenraiSearchData, mapTenraiUpcomingItems } from './tenrai';
 
 const JIKAN_BASE = 'https://api.jikan.moe/v4';
 const KITSU_BASE = 'https://kitsu.io/api/edge';
@@ -67,14 +68,55 @@ export function mergeAnimeSearchResults(
 ): AnimeEntry[] {
   const ids = new Set<string>();
   const titles = new Set<string>();
+  const byMalId = new Map<number, number>();
   const merged: AnimeEntry[] = [];
 
   for (const collection of collections) {
     for (const entry of collection) {
-      if (!entry?.id || !entry.title || ids.has(entry.id)) continue;
+      if (!entry?.id || !entry.title) continue;
+      const existingIndex = entry.malId ? byMalId.get(entry.malId) : undefined;
+      if (existingIndex != null) {
+        const existing = merged[existingIndex];
+        const upcoming = entry.isUpcoming ? entry : existing.isUpcoming ? existing : undefined;
+        const preferredId = /^\d+$/.test(entry.id) ? entry.id : existing.id;
+        merged[existingIndex] = {
+          ...existing,
+          ...entry,
+          id: preferredId,
+          malId: entry.malId || existing.malId,
+          anilistId: entry.anilistId || existing.anilistId || ( /^\d+$/.test(preferredId) ? Number(preferredId) : undefined),
+          posterUrl: existing.posterUrl || entry.posterUrl,
+          anilistPoster: existing.anilistPoster || entry.anilistPoster,
+          bannerImage: existing.bannerImage || entry.bannerImage,
+          heroUrl: existing.heroUrl || entry.heroUrl,
+          ...(upcoming ? {
+            isUpcoming: true,
+            upcoming: upcoming.upcoming,
+            status: 'Not yet aired',
+            title: upcoming.title,
+            englishTitle: upcoming.englishTitle,
+            romajiTitle: upcoming.romajiTitle,
+            nativeTitle: upcoming.nativeTitle,
+            synopsis: upcoming.synopsis,
+            genres: upcoming.genres,
+            genre: upcoming.genre,
+            totalEpisodes: upcoming.totalEpisodes,
+            averageScore: upcoming.averageScore,
+            rawFormat: upcoming.rawFormat,
+            releaseYear: upcoming.releaseYear,
+            source: upcoming.source,
+            rating: upcoming.rating,
+            studio: upcoming.studio,
+          } : {}),
+        };
+        ids.add(preferredId);
+        continue;
+      }
+      if (ids.has(entry.id)) continue;
       const title = normalizeSearchText(entry.title);
       if (title && titles.has(title)) continue;
       ids.add(entry.id);
+      if (entry.malId) byMalId.set(entry.malId, merged.length);
       if (title) titles.add(title);
       merged.push(entry);
     }
@@ -375,17 +417,43 @@ export async function searchAnimeEverywhere(
   );
   const jikanPromise = searchJikan(clean, 25, signal);
   const kitsuPromise = searchKitsu(clean, 20, signal);
+  const tenraiDataPromise = fetchTenraiSearchData(clean, signal);
 
   const anilist = await anilistPromise;
   if (!signal?.aborted) onPrimaryResults?.(anilist);
-  const [jikan, kitsu] = await Promise.all([
+  const [jikan, kitsu, tenraiData] = await Promise.all([
     jikanPromise,
     kitsuPromise,
+    tenraiDataPromise,
   ]);
+  const tenrai = await mapTenraiUpcomingItems(tenraiData, anilist, signal);
 
   const byId = new Map<string, AnimeEntry>();
   const byMal = new Map<number, string>();
   const byTitle = new Map<string, string>();
+
+  const enrichUpcoming = (existing: AnimeEntry, upcoming: AnimeEntry) => {
+    existing.isUpcoming = true;
+    existing.upcoming = upcoming.upcoming;
+    existing.status = 'Not yet aired';
+    existing.malId = existing.malId || upcoming.malId;
+    existing.title = upcoming.title || existing.title;
+    existing.englishTitle = upcoming.englishTitle || existing.englishTitle;
+    existing.romajiTitle = upcoming.romajiTitle || existing.romajiTitle;
+    existing.nativeTitle = upcoming.nativeTitle || existing.nativeTitle;
+    existing.synopsis = upcoming.synopsis;
+    existing.genres = upcoming.genres;
+    existing.genre = upcoming.genre;
+    existing.totalEpisodes = upcoming.totalEpisodes;
+    existing.averageScore = upcoming.averageScore;
+    existing.rawFormat = upcoming.rawFormat;
+    existing.mediaFormat = upcoming.mediaFormat;
+    existing.releaseYear = upcoming.releaseYear;
+    existing.source = upcoming.source;
+    existing.rating = upcoming.rating;
+    existing.studio = upcoming.studio;
+    existing.posterUrl = existing.posterUrl || upcoming.posterUrl;
+  };
 
   const adopt = (item: AnimeEntry, prefer = false) => {
     if (!item?.id || !item.title) return;
@@ -396,6 +464,7 @@ export async function searchAnimeEverywhere(
       const existingId = byTitle.get(titleKey)!;
       const existing = byId.get(existingId);
       if (existing) {
+        if (item.isUpcoming) enrichUpcoming(existing, item);
         // Merge MAL/Kitsu ids onto AniList entry
         if (item.malId && !existing.malId) existing.malId = item.malId;
         if (item.kitsuId && !existing.kitsuId) existing.kitsuId = item.kitsuId;
@@ -407,6 +476,7 @@ export async function searchAnimeEverywhere(
       const existingId = byMal.get(item.malId)!;
       const existing = byId.get(existingId);
       if (existing) {
+        if (item.isUpcoming) enrichUpcoming(existing, item);
         if (item.kitsuId && !existing.kitsuId) existing.kitsuId = item.kitsuId;
         return;
       }
@@ -419,8 +489,9 @@ export async function searchAnimeEverywhere(
     if (titleKey) byTitle.set(titleKey, item.id);
   };
 
-  // AniList first (best detail-page compatibility)
+  // Keep AniList ids/artwork where available; Tenrai contributes upcoming status and fields.
   for (const item of anilist) adopt(item, true);
+  for (const item of tenrai) adopt(item);
   for (const item of jikan) adopt(item);
   for (const item of kitsu) adopt(item);
 

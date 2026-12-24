@@ -28,6 +28,7 @@ import {
 } from '../api/tmdbArtwork';
 import { fetchMalAnimeTrailers } from '../api/animeTrailers';
 import { fetchMalAnimeScore } from '../api/malRatings';
+import { fetchTenraiAnimeByMalId } from '../api/tenrai';
 import { mergeUniqueTrailers } from '../utils/trailers';
 import { useAppState } from '../context/AppStateContext';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
@@ -287,7 +288,9 @@ export function DetailPage() {
         const aioEnriched: AnimeEntry = {
           ...current,
           title: current.anikuraTitle || anikuraMetaRef.current?.title || meta.name || current.title,
-          synopsis: current.anikuraSynopsis || anikuraMetaRef.current?.synopsis || meta.description || current.synopsis,
+          synopsis: current.isUpcoming
+            ? current.synopsis
+            : current.anikuraSynopsis || anikuraMetaRef.current?.synopsis || meta.description || current.synopsis,
           posterUrl: current.anikuraPoster || meta.poster || current.posterUrl,
           bannerImage: current.anikuraBanner || current.bannerImage || undefined,
           heroUrl: current.anikuraBanner || current.bannerImage || current.heroUrl || undefined,
@@ -339,6 +342,20 @@ export function DetailPage() {
       });
 
     if (!hasNumericAniListId) {
+      const routeMalId = base.malId || Number(id.replace(/^mal-/, ''));
+      if (routeMalId > 0 && (base.isUpcoming || id.startsWith('mal-'))) {
+        fetchTenraiAnimeByMalId(routeMalId, controller.signal, base)
+          .then((fresh) => {
+            if (!mounted || !fresh) return;
+            const merged = { ...base, ...fresh, id: base.id, posterUrl: base.posterUrl || fresh.posterUrl, bannerImage: base.bannerImage || fresh.bannerImage, heroUrl: base.heroUrl || fresh.heroUrl };
+            animeRef.current = merged;
+            setAnime(merged);
+            registerEntries([merged]);
+          })
+          .catch(() => {
+            // The route-state or cached Tenrai entry remains usable offline.
+          });
+      }
       return () => {
         mounted = false;
         controller.abort();
@@ -401,11 +418,35 @@ export function DetailPage() {
               ? detailed.relatedIds
               : fallbackRelatedIds,
         };
-        const enriched = mergeAnikuraMetadataIntoAnimeEntry(
+        const mergedBase = mergeAnikuraMetadataIntoAnimeEntry(
           enrichedBase,
           anikuraMetaRef.current,
           aioMetaRef.current
         );
+        const enriched: AnimeEntry = base.isUpcoming
+          ? {
+              ...mergedBase,
+              title: base.title || mergedBase.title,
+              englishTitle: base.englishTitle || mergedBase.englishTitle,
+              romajiTitle: base.romajiTitle || mergedBase.romajiTitle,
+              nativeTitle: base.nativeTitle || mergedBase.nativeTitle,
+              synopsis: base.synopsis,
+              genres: base.upcoming?.genres.length ? base.upcoming.genres : base.genres,
+              genre: base.upcoming?.genres[0] || base.genre,
+              rawFormat: base.upcoming?.format || base.rawFormat,
+              mediaFormat: base.mediaFormat || mergedBase.mediaFormat,
+              releaseYear: base.releaseYear || mergedBase.releaseYear,
+              season: base.upcoming?.season || base.season,
+              source: base.upcoming?.source || base.source,
+              status: 'Not yet aired',
+              rating: base.upcoming?.rating || 'Unknown',
+              studio: base.upcoming?.studios.join(', ') || 'Unknown',
+              averageScore: base.averageScore ?? mergedBase.averageScore,
+              totalEpisodes: base.upcoming?.episodes,
+              isUpcoming: true,
+              upcoming: base.upcoming,
+            }
+          : mergedBase;
         animeRef.current = enriched;
         setAnime(enriched);
         registerEntries([enriched]);
@@ -561,6 +602,7 @@ export function DetailPage() {
   const activeSeasonNumber = currentSeason?.seasonNumber ?? 1;
   const activeSeasonAnime =
     sequelChain.find((entry) => entry.id === activeSeasonMedia.effectiveAnimeId) || anime;
+  const isUpcomingEntry = Boolean(anime.isUpcoming);
   const isMovie = anime.mediaFormat === 'MOVIE';
   const isNonBaseSeason = activeSeasonNumber !== 1 || Boolean(currentSeason?.isSpecials);
   const activeThumbsKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
@@ -574,8 +616,12 @@ export function DetailPage() {
   const activeSeasonTitle = currentSeason?.title || activeTmdbArtwork?.seasonName || activeSeasonMedia.title;
   const activeNativeTitle = activeTmdbArtwork?.nativeTitle || currentSeason?.nativeTitle ||
     (activeSeasonAnime.id !== anime.id || activeSeasonNumber === 1 ? activeSeasonAnime.nativeTitle : undefined);
-  const activeDescription = activeTmdbArtwork?.overview || activeSeasonMedia.description;
-  const activeReleaseYear = activeTmdbArtwork?.airDate?.slice(0, 4) || activeSeasonMedia.releaseYear;
+  const activeDescription = isUpcomingEntry
+    ? anime.synopsis || ''
+    : activeTmdbArtwork?.overview || activeSeasonMedia.description;
+  const activeReleaseYear = isUpcomingEntry
+    ? anime.upcoming?.releaseDateLabel || 'Release date TBA'
+    : activeTmdbArtwork?.airDate?.slice(0, 4) || activeSeasonMedia.releaseYear;
   const activeEpisodeDuration = activeTmdbArtwork?.runtime || currentSeason?.runtimeMinutes ||
     activeSeasonMedia.episodeDurationMinutes;
   const rawDuration = activeEpisodeDuration || currentSeason?.episodes[0]?.duration || '';
@@ -748,9 +794,10 @@ export function DetailPage() {
     });
   })();
 
-  const activeEpisodeCount = activeTmdbArtwork?.episodeCount ??
-    activeSeasonMedia.totalEpisodes ?? finalDisplayedEpisodes.length;
-  const showEpisodesSection = isSeasonSwitchingLoading || finalDisplayedEpisodes.length > 0;
+  const activeEpisodeCount = isUpcomingEntry
+    ? anime.upcoming?.episodes
+    : activeTmdbArtwork?.episodeCount ?? activeSeasonMedia.totalEpisodes ?? finalDisplayedEpisodes.length;
+  const showEpisodesSection = !isUpcomingEntry && (isSeasonSwitchingLoading || finalDisplayedEpisodes.length > 0);
 
   const activeMalTrailers =
     malTrailersState.key === activeMalTrailersKey ? malTrailersState.trailers : [];
@@ -768,9 +815,21 @@ export function DetailPage() {
         url: `https://www.youtube.com/watch?v=${encodeURIComponent(v.key)}`,
       }))
     : [];
+  const tenraiTrailerId = anime.upcoming?.trailerYoutubeId;
+  const tenraiTrailers = tenraiTrailerId && /^[A-Za-z0-9_-]{11}$/.test(tenraiTrailerId)
+    ? [{
+        id: `tenrai-${tenraiTrailerId}`,
+        key: tenraiTrailerId,
+        site: 'YouTube',
+        title: `${displayTitle} trailer`,
+        url: `https://www.youtube.com/watch?v=${encodeURIComponent(tenraiTrailerId)}`,
+        thumbnailUrl: `https://img.youtube.com/vi/${encodeURIComponent(tenraiTrailerId)}/hqdefault.jpg`,
+      }]
+    : [];
   const trailers = mergeUniqueTrailers(
     tmdbTrailers,
     activeMalTrailers,
+    tenraiTrailers,
     currentSeason?.trailers,
     activeSeasonMedia.trailers,
     activeSeasonAnime.id !== anime.id || activeSeasonNumber === 1
@@ -793,7 +852,9 @@ export function DetailPage() {
     }));
   const relatedCards = [...primaryRelated, ...fallbackRelated];
 
-  const effectiveGenres = activeSeasonMedia.genres;
+  const effectiveGenres = isUpcomingEntry && anime.upcoming?.genres.length
+    ? anime.upcoming.genres
+    : activeSeasonMedia.genres;
   const aboutGenres = effectiveGenres.map((g) => g.toUpperCase()).join(', ');
   const externalSiteLinks = extractExternalSiteLinks(activeSeasonMedia.externalLinks);
 
@@ -1192,9 +1253,18 @@ export function DetailPage() {
           resolvedSubtitle={activeNativeTitle || ''}
           resolvedDescription={activeDescription}
           resolvedReleaseYear={activeReleaseYear}
-          resolvedGenres={activeSeasonMedia.genres}
-          resolvedStatus={activeSeasonMedia.status ?? ''}
-          resolvedRating={activeSeasonMedia.rating ?? ''}
+          resolvedGenres={effectiveGenres}
+          resolvedStatus={isUpcomingEntry ? 'Coming soon' : activeSeasonMedia.status ?? ''}
+          resolvedRating={isUpcomingEntry ? anime.upcoming?.rating || 'Unknown' : activeSeasonMedia.rating ?? ''}
+          isUpcoming={isUpcomingEntry}
+          onToggleSchedule={isUpcomingEntry ? () => {
+            toggleLibrary(anime.id, displayTitle);
+            if (isAuthenticated) {
+              showToast(inLibrary
+                ? 'Removed from your schedule.'
+                : "Added to your schedule — you'll see it in your Notifications when it airs.");
+            }
+          } : undefined}
           resolvedAverageScore={activeSeasonMedia.averageScore}
           resolvedMalId={activeMalId}
           resolvedAnilistId={activeAnilistId}
@@ -1535,43 +1605,46 @@ export function DetailPage() {
                 Released
               </dt>
               <dd className="text-sm text-white/60">
-                {formatSeasonYear(activeSeasonMedia.season, activeReleaseYear)}
+                {isUpcomingEntry
+                  ? anime.upcoming?.releaseDateLabel || 'Release date TBA'
+                  : formatSeasonYear(activeSeasonMedia.season, activeReleaseYear)}
               </dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Rated
               </dt>
-              <dd className="text-sm text-white/60">{activeSeasonMedia.rating}</dd>
+              <dd className="text-sm text-white/60">{isUpcomingEntry ? anime.upcoming?.rating || 'Unknown' : activeSeasonMedia.rating}</dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Content Advisories
               </dt>
               <dd className="text-sm text-white/60">
-                {activeSeasonMedia.contentAdvisories?.join(', ') ||
-                  deriveContentAdvisories(effectiveGenres)}
+                {isUpcomingEntry
+                  ? 'Unknown'
+                  : activeSeasonMedia.contentAdvisories?.join(', ') || deriveContentAdvisories(effectiveGenres)}
               </dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Studio
               </dt>
-              <dd className="text-sm text-white/60">{activeSeasonMedia.studio}</dd>
+              <dd className="text-sm text-white/60">{isUpcomingEntry ? anime.upcoming?.studios.join(', ') || 'Unknown' : activeSeasonMedia.studio}</dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Based on
               </dt>
               <dd className="text-sm text-white/60">
-                {formatAniListSource(activeSeasonMedia.source)}
+                {isUpcomingEntry ? anime.upcoming?.source || 'Unknown' : formatAniListSource(activeSeasonMedia.source)}
               </dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Region of Origin
               </dt>
-              <dd className="text-sm text-white/60">{anime.regionOfOrigin}</dd>
+              <dd className="text-sm text-white/60">{isUpcomingEntry ? 'Unknown' : anime.regionOfOrigin}</dd>
             </div>
           </dl>
         </section>
@@ -1590,19 +1663,19 @@ export function DetailPage() {
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Original Audio
               </dt>
-              <dd className="text-sm text-white/60">Japanese</dd>
+              <dd className="text-sm text-white/60">{isUpcomingEntry ? 'Unknown' : 'Japanese'}</dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Audio
               </dt>
-              <dd className="text-sm text-white/60">Japanese, English</dd>
+              <dd className="text-sm text-white/60">{isUpcomingEntry ? 'Unknown' : 'Japanese, English'}</dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Subtitles
               </dt>
-              <dd className="text-sm text-white/60">English</dd>
+              <dd className="text-sm text-white/60">{isUpcomingEntry ? 'Unknown' : 'English'}</dd>
             </div>
           </dl>
         </section>
@@ -1622,30 +1695,36 @@ export function DetailPage() {
                 Format
               </dt>
               <dd className="text-sm text-white/60">
-                {formatAniListFormat(activeSeasonMedia.rawFormat ??
-                  (activeSeasonNumber === 1 ? anime.mediaFormat : undefined))}
+                {isUpcomingEntry
+                  ? anime.upcoming?.format || 'Unknown'
+                  : formatAniListFormat(activeSeasonMedia.rawFormat ??
+                    (activeSeasonNumber === 1 ? anime.mediaFormat : undefined))}
               </dd>
             </div>
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Episodes
-              </dt>
-              <dd className="text-sm tabular-nums text-white/60">
-                {activeEpisodeCount}
-              </dd>
-            </div>
+            {(!isUpcomingEntry || activeEpisodeCount != null) && (
+              <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
+                <dt className="w-40 shrink-0 text-sm font-semibold text-white">
+                  Episodes
+                </dt>
+                <dd className="text-sm tabular-nums text-white/60">
+                  {isUpcomingEntry ? `${activeEpisodeCount} episodes` : activeEpisodeCount}
+                </dd>
+              </div>
+            )}
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Episode Length
               </dt>
-              <dd className="text-sm text-white/60">{episodeLengthLabel}</dd>
+              <dd className="text-sm text-white/60">{isUpcomingEntry ? 'Unknown' : episodeLengthLabel}</dd>
             </div>
             <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
               <dt className="w-40 shrink-0 text-sm font-semibold text-white">
                 Status
               </dt>
               <dd className="text-sm text-white/60">
-                {formatAniListStatus(activeSeasonMedia.status)}
+                {isUpcomingEntry
+                  ? `Coming soon${anime.upcoming?.broadcast ? ` · ${anime.upcoming.broadcast}` : ''}`
+                  : formatAniListStatus(activeSeasonMedia.status)}
               </dd>
             </div>
           </dl>

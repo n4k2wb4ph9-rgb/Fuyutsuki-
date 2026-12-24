@@ -720,6 +720,11 @@ export function SearchPage() {
                               <p className="line-clamp-2 text-[16px] font-bold leading-snug tracking-tight text-white transition-colors group-hover:text-[#0A84FF] sm:text-[17px]">
                                 <AnimeTitleText anime={item} />
                               </p>
+                              {item.isUpcoming && (
+                                <span className="mt-1 inline-flex rounded-full bg-[#0A84FF]/15 px-2 py-0.5 text-[10px] font-bold text-[#72b7ff]">
+                                  Coming soon
+                                </span>
+                              )}
                               <p className="mt-0.5 truncate text-[13px] font-medium text-[#8E8E93] sm:text-sm">
                                 {metaLine}
                               </p>

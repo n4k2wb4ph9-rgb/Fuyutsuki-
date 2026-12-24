@@ -7,6 +7,7 @@ import {
   fetchAnikuraSchedule,
   mapAnikuraScheduleEntry,
 } from '../services/anikuraCatalog';
+import { fetchTenraiUpcomingEntries } from '../api/tenrai';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import {
@@ -20,7 +21,7 @@ import {
 } from '../utils/catalog';
 
 export function SchedulePage() {
-  const { registerEntries } = useAppState();
+  const { registerEntries, libraryIds, catalogMap } = useAppState();
   const getAnimeTitle = useAnimeTitleResolver();
   const [entries, setEntries] = useState<AiringScheduleEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -33,6 +34,18 @@ export function SchedulePage() {
     const timer = window.setInterval(() => setClockNowMs(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchTenraiUpcomingEntries(controller.signal)
+      .then((upcoming) => {
+        if (!controller.signal.aborted && upcoming.length > 0) registerEntries(upcoming);
+      })
+      .catch(() => {
+        // Your shows stays hidden if the cached/upcoming feed is unavailable.
+      });
+    return () => controller.abort();
+  }, [registerEntries]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -126,6 +139,9 @@ export function SchedulePage() {
     : orderedDays[0] || 'Today';
 
   const activeEntries = groupedByDay.get(activeDay) ?? [];
+  const yourUpcoming = libraryIds
+    .map((id) => catalogMap[id])
+    .filter((anime) => Boolean(anime?.isUpcoming));
 
   return (
     <div className="min-h-screen pb-16">
@@ -210,6 +226,42 @@ export function SchedulePage() {
           })}
         </div>
       </header>
+
+      {yourUpcoming.length > 0 && (
+        <section aria-labelledby="heading-your-upcoming" className="mx-auto mb-8 max-w-7xl px-5 sm:px-8">
+          <h2 id="heading-your-upcoming" className="mb-3 text-xl font-bold tracking-tight">
+            Your shows
+          </h2>
+          <div className="scrollbar-hide flex gap-3 overflow-x-auto pb-2">
+            {yourUpcoming.map((anime) => (
+              <Link
+                key={`your-upcoming-${anime.id}`}
+                to={`/anime/${anime.id}`}
+                state={{ anime }}
+                className="group w-28 shrink-0 sm:w-32"
+              >
+                <div className="relative aspect-[2/3] overflow-hidden rounded-xl border border-white/10 bg-[#1C1C1E]">
+                  <ArtworkDisplay
+                    imageUrl={anime.posterUrl}
+                    alt={getAnimeTitle(anime)}
+                    title={anime.posterUrl ? undefined : getAnimeTitle(anime)}
+                    anime={anime}
+                    artTheme={anime.artTheme}
+                    variant="poster"
+                  />
+                  <span className="absolute left-1.5 top-1.5 rounded-full bg-black/80 px-2 py-1 text-[10px] font-bold text-white">
+                    Coming soon
+                  </span>
+                </div>
+                <p className="mt-1.5 line-clamp-2 text-xs font-semibold">{getAnimeTitle(anime)}</p>
+                <p className="mt-0.5 truncate text-[10px] text-white/60">
+                  {anime.upcoming?.releaseDateLabel || 'Release date TBA'}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <main className="mx-auto max-w-7xl px-5 sm:px-8">
         {isLoading && entries.length === 0 ? (

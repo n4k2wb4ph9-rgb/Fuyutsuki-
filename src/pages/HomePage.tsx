@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAppState } from '../context/AppStateContext';
 import { HomeSpotlightCarousel } from '../components/HomeSpotlightCarousel';
 import {
+  HomeComingSoonSection,
   HomeContinueWatchingSection,
   HomePosterGrid,
   HomeTop10Grid,
@@ -17,11 +18,13 @@ import {
 } from '../api/anilist';
 import type { AnimeEntry } from '../types/anime';
 import { fetchAnikuraTop, fetchAnikuraTrending } from '../services/anikuraCatalog';
+import { fetchTenraiUpcomingEntries } from '../api/tenrai';
 
 const HOME_GENRES = ['Comedy', 'Action', 'Fantasy', 'Drama', 'Sci-Fi'] as const;
 
 export function HomePage() {
   const [simulcasts, setSimulcasts] = useState<AnimeEntry[]>([]);
+  const [comingSoon, setComingSoon] = useState<AnimeEntry[]>([]);
   const [moviesPool, setMoviesPool] = useState<AnimeEntry[]>([]);
   const [anikuraTrending, setAnikuraTrending] = useState<AnimeEntry[]>([]);
   const [anikuraTop, setAnikuraTop] = useState<AnimeEntry[]>([]);
@@ -42,6 +45,16 @@ export function HomePage() {
     reloadTrending();
     refreshHomeFeeds();
   }, [reloadTrending, refreshHomeFeeds]);
+
+  const refreshComingSoon = useCallback(() => {
+    const controller = new AbortController();
+    fetchTenraiUpcomingEntries(controller.signal, [], true)
+      .then((entries) => {
+        setComingSoon(entries);
+        if (entries.length > 0) registerEntries(entries);
+      })
+      .catch(() => setComingSoon([]));
+  }, [registerEntries]);
 
   // Periodically rebuild the Home grids from fresh AniList and Anikura data.
   useEffect(() => {
@@ -135,6 +148,20 @@ export function HomePage() {
     return () => controller.abort();
   }, [homeFeedRefreshKey, registerEntries]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchTenraiUpcomingEntries(controller.signal)
+      .then((entries) => {
+        if (controller.signal.aborted) return;
+        setComingSoon(entries);
+        if (entries.length > 0) registerEntries(entries);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setComingSoon([]);
+      });
+    return () => controller.abort();
+  }, [homeFeedRefreshKey, registerEntries]);
+
   const homeTrending = anikuraTrending.length > 0 ? anikuraTrending : trendingAnime;
   const collections = useMemo(
     () =>
@@ -158,6 +185,8 @@ export function HomePage() {
         </header>
 
         <HomeContinueWatchingSection />
+
+        <HomeComingSoonSection items={comingSoon} onRefresh={refreshComingSoon} />
 
         <HomeTop10Grid items={anikuraTop.length > 0 ? anikuraTop.slice(0, 10) : collections.top10} />
 

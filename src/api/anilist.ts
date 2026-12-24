@@ -453,6 +453,38 @@ export async function fetchAnimeById(
   return mapped;
 }
 
+const MAL_CROSS_REFERENCE_QUERY = `
+  query ($ids: [Int]) {
+    Page(perPage: 50) {
+      media(type: ANIME, idMal_in: $ids) {
+        id idMal format averageScore
+        title { romaji english native }
+        coverImage { extraLarge large color }
+        bannerImage description genres episodes duration season seasonYear source status
+        trailer { id site thumbnail }
+        streamingEpisodes { title thumbnail url site }
+        externalLinks { site url }
+        studios(isMain: true) { nodes { name } }
+      }
+    }
+  }
+`;
+
+/** Resolve MAL ids to AniList artwork/detail links without using AniList as the upcoming feed. */
+export async function fetchAnimeByMalIds(
+  malIds: number[],
+  signal?: AbortSignal,
+): Promise<AnimeEntry[]> {
+  const ids = [...new Set(malIds.filter((id) => Number.isInteger(id) && id > 0))].slice(0, 50);
+  if (!ids.length) return [];
+  const data = await runAniListQuery<{ Page?: { media?: AniListMedia[] } }>(
+    MAL_CROSS_REFERENCE_QUERY,
+    { ids },
+    signal,
+  );
+  return (data.Page?.media ?? []).map((media, index) => mapAniListMediaToAnimeEntry(media, index));
+}
+
 export async function fetchSequelChain(
   startAnime: AnimeEntry,
   signal?: AbortSignal,
