@@ -10,6 +10,28 @@ p = ROOT / "src/api/searchCatalog.ts"
 t = p.read_text(encoding="utf-8")
 t = t.replace("import { fetchTenraiSearchData, mapTenraiUpcomingItems } from './tenrai';\n", "")
 t = t.replace('import { fetchTenraiSearchData, mapTenraiUpcomingItems } from "./tenrai";\n', "")
+
+old_fn = """export function shouldQueryTenraiForSearch(
+  _query: string,
+  anilistResults: readonly AnimeEntry[],
+): boolean {
+  if (anilistResults.length === 0) return true;
+  const primary = anilistResults[0];
+  return Boolean(primary.isUpcoming || isUnreleasedStatus(primary.status));
+}"""
+new_fn = """export function shouldQueryTenraiForSearch(
+  _query: string,
+  _anilistResults: readonly AnimeEntry[],
+): boolean {
+  // Tenrai provider removed — never query.
+  return false;
+}"""
+if "fetchTenraiSearchData" in t or "return Boolean(primary.isUpcoming" in t:
+    if old_fn in t:
+        t = t.replace(old_fn, new_fn, 1)
+    elif "Tenrai provider removed" not in t:
+        raise SystemExit("shouldQueryTenraiForSearch body not found")
+
 old = """  const anilist = await anilistPromise;
   if (!signal?.aborted) onPrimaryResults?.(anilist);
   const tenraiDataPromise = shouldQueryTenraiForSearch(clean, anilist)
@@ -37,12 +59,8 @@ if "fetchTenraiSearchData" in t:
     if old not in t:
         raise SystemExit("searchCatalog tenrai block missing")
     t = t.replace(old, new, 1)
-t = re.sub(
-    r"export function shouldQueryTenraiForSearch\([\s\S]*?\)\s*\{[\s\S]*?\n\}",
-    "export function shouldQueryTenraiForSearch(\n  _query: string,\n  _anilistResults: readonly AnimeEntry[],\n): boolean {\n  // Tenrai provider removed — never query.\n  return false;\n}",
-    t,
-    count=1,
-)
+if "export function searchLocalAnime" not in t and "export function searchLocalAnime(" not in t:
+    raise SystemExit("searchLocalAnime export missing after patch")
 p.write_text(t, encoding="utf-8")
 print("searchCatalog")
 
@@ -116,7 +134,7 @@ if "fetchUpcomingOnly" in t:
 p.write_text(t, encoding="utf-8")
 print("resolver")
 
-# --- searchCatalog tests ---
+# --- tests ---
 p = ROOT / "src/api/searchCatalog.test.ts"
 if p.exists():
     t = p.read_text(encoding="utf-8")
