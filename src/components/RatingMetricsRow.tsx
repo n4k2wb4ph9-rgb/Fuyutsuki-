@@ -67,6 +67,13 @@ function PopcornmeterIcon() {
   );
 }
 
+export function formatPercentRatingMetric(value?: string): string {
+  const normalized = value?.trim();
+  if (!normalized || normalized === '—' || normalized === '-') return '—';
+  const numeric = normalized.replace(/%$/, '').trim();
+  return numeric ? `${numeric}%` : '—';
+}
+
 export function RatingMetricsRow({ metrics, className = '' }: RatingMetricsRowProps) {
   return (
     <div
@@ -106,7 +113,7 @@ export function RatingMetricsRow({ metrics, className = '' }: RatingMetricsRowPr
       <div className="flex shrink-0 items-center gap-1">
         <RottenTomatoesIcon />
         <span className="text-[14.5px] font-extrabold tracking-tight text-[#FA320A] tabular-nums sm:text-[15px]">
-          {metrics.rottenTomatoes === '—' ? '—' : `${metrics.rottenTomatoes.replace(/%$/, '')}%`}
+          {formatPercentRatingMetric(metrics.rottenTomatoes)}
         </span>
       </div>
 
@@ -114,7 +121,7 @@ export function RatingMetricsRow({ metrics, className = '' }: RatingMetricsRowPr
       <div className="flex shrink-0 items-center gap-1 pr-2 sm:pr-0">
         <PopcornmeterIcon />
         <span className="text-[14.5px] font-extrabold tracking-tight text-[#FA320A] tabular-nums sm:text-[15px]">
-          {metrics.popcornmeter === '—' ? '—' : `${metrics.popcornmeter.replace(/%$/, '')}%`}
+          {formatPercentRatingMetric(metrics.popcornmeter)}
         </span>
       </div>
     </div>
