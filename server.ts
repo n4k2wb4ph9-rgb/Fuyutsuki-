@@ -98,6 +98,7 @@ import {
   shouldUseLocalProxy,
   validateUpstreamUrl,
 } from './lib/stream/proxyUtils.ts';
+import { ImgProxyError, fetchAllowlistedImage } from './lib/imgProxy.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -174,7 +175,7 @@ function createApiRateLimiter() {
   return (req: Request, res: Response, next: () => void) => {
     const path = req.path;
     const group = path.startsWith('/auth/') ? 'auth'
-      : path === '/proxy' || path.endsWith('/proxy') || path.includes('/segment') || path.includes('/playlist') ? 'proxy'
+      : path === '/proxy' || path === '/img' || path.endsWith('/proxy') || path.includes('/segment') || path.includes('/playlist') ? 'proxy'
       : path === '/stream' || path.startsWith('/stream/') ? 'stream'
       : 'api';
     const policy = group === 'auth' ? { limit: 20, windowMs: 60_000 }
@@ -219,6 +220,7 @@ async function createServer() {
   app.use((_req: Request, res: Response, next: () => void) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Frame-Options', 'DENY');
     next();
   });
   app.use(express.json({ limit: '32kb' }));
@@ -1413,6 +1415,40 @@ async function createServer() {
     }
   });
 
+  app.get('/api/img', async (req: Request, res: Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type');
+
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
+    if (!rawUrl || rawUrl.length > 4096) {
+      res.status(400).json({ error: 'Missing or invalid image URL' });
+      return;
+    }
+
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+      const result = await fetchAllowlistedImage(rawUrl, { signal: controller.signal });
+      res.setHeader('Content-Type', result.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Content-Length', String(result.bytes.byteLength));
+      res.status(200).send(Buffer.from(result.bytes));
+    } catch (error) {
+      if (res.headersSent) return;
+      if (error instanceof ImgProxyError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      res.status(502).json({
+        error: error instanceof Error ? error.message : 'Image proxy request failed',
+      });
+    }
+  });
+
   app.get('/api/proxy', async (req: Request, res: Response) => {
     for (const [k, v] of Object.entries(CORS_HEADERS)) {
       res.setHeader(k, v);
@@ -1746,4 +1782,17 @@ async function createServer() {
   });
 }
 
-void createServer();
+void createServer().catch((err: unknown) => {
+  console.error('[server] failed to start:', err);
+  process.exit(1);
+});
+
+process.on('SIGTERM', () => {
+  console.warn('[server] received SIGTERM — shutting down');
+  process.exit(0);
+});
+
+process.on('SIGINT', () => {
+  console.warn('[server] received SIGINT — shutting down');
+  process.exit(0);
+});

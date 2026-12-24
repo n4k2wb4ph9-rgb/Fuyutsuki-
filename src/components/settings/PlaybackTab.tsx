@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { ChevronRight, Keyboard, X } from 'lucide-react';
+import { Keyboard, X } from 'lucide-react';
 import { useAppState, type SettingsTab } from '../../context/AppStateContext';
 import {
   DEFAULT_KEYBOARD_SHORTCUTS,
-  type Anime4KMode,
   type KeyboardShortcutsMap,
   type StreamServerPreference,
 } from '../../utils/settingsData';
 import {
+  SettingsActionButton,
   SettingsRow,
   SettingsSection,
   SettingsSelect,
@@ -16,12 +16,11 @@ import {
 
 const SERVER_OPTIONS: Array<{ value: StreamServerPreference; label: string }> = [
   { value: 'auto', label: 'Auto' },
-  { value: 'anikoto', label: 'Anikoto' },
-  { value: 'animee', label: 'Animee' },
   { value: 'acuanime', label: 'AcuAnime' },
   { value: 'stremio', label: 'PenguPlay' },
+  { value: 'anikoto', label: 'AniKoto' },
+  { value: 'animee', label: 'Animee' },
   { value: 'torrentio', label: 'Torrentio' },
-  { value: 'fallback', label: 'Fallback HLS' },
 ];
 
 const SHORTCUT_FIELDS: Array<{
@@ -50,11 +49,6 @@ export function PlaybackTab({
     settings.keyboardShortcuts
   );
 
-  const openShortcuts = () => {
-    setDraftShortcuts(settings.keyboardShortcuts);
-    setShortcutsModalOpen(true);
-  };
-
   const handleSaveShortcuts = (e: React.FormEvent) => {
     e.preventDefault();
     updateSettings({ keyboardShortcuts: draftShortcuts });
@@ -64,7 +58,7 @@ export function PlaybackTab({
 
   return (
     <div className="space-y-6">
-      <h2 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
+      <h2 className="text-2xl font-bold tracking-tight text-white">
         Playback
       </h2>
 
@@ -72,7 +66,7 @@ export function PlaybackTab({
       <SettingsSection title="Stream & audio">
         <SettingsRow
           label="Default audio"
-          description="Preferred track for anime (Western titles play in English)."
+          description="Which version plays first. Western titles always play in English."
           stacked
         >
           <SettingsSelect<'SUB' | 'DUB'>
@@ -94,64 +88,27 @@ export function PlaybackTab({
         </SettingsRow>
 
         <SettingsRow
-          label="Preferred server (Sub)"
-          description="Sticky server for Japanese audio; falls back to Auto if unavailable."
+          label="Preferred server"
+          description="Tried first. If it's down, we pick another."
+          stacked
         >
           <SettingsSelect<StreamServerPreference>
-            label="Preferred server (Sub)"
-            value={settings.preferredServerSub}
-            options={SERVER_OPTIONS}
-            onChange={(preferredServerSub) =>
-              updateSettings({ preferredServerSub })
+            label="Preferred server"
+            value={
+              settings.defaultAudio === 'DUB'
+                ? settings.preferredServerDub
+                : settings.preferredServerSub
             }
-          />
-        </SettingsRow>
-
-        <SettingsRow
-          label="Preferred server (Dub)"
-          description="Sticky server for English audio; falls back to Auto if unavailable."
-        >
-          <SettingsSelect<StreamServerPreference>
-            label="Preferred server (Dub)"
-            value={settings.preferredServerDub}
             options={SERVER_OPTIONS}
-            onChange={(preferredServerDub) =>
-              updateSettings({ preferredServerDub })
-            }
-          />
-        </SettingsRow>
-
-        <SettingsRow
-          label="Volume boost"
-          description="Amplify quiet audio tracks above 100%."
-        >
-          <SettingsSelect<number>
-            label="Volume boost"
-            value={settings.volumeBoost}
-            options={[
-              { value: 100, label: '100%' },
-              { value: 125, label: '125%' },
-              { value: 150, label: '150%' },
-              { value: 175, label: '175%' },
-              { value: 200, label: '200%' },
-            ]}
-            onChange={(volumeBoost) => updateSettings({ volumeBoost })}
-          />
-        </SettingsRow>
-
-        <SettingsRow
-          label="Anime4K upscale"
-          description="Disabled on this device for stability. Use desktop for Anime4K."
-        >
-          <SettingsSelect<Anime4KMode>
-            label="Anime4K upscale"
-            value={settings.anime4kUpscale}
-            options={[
-              { value: 'off', label: 'Off' },
-              { value: 'mode-a', label: 'Mode A (Fast)' },
-              { value: 'mode-b', label: 'Mode B (HQ)' },
-            ]}
-            onChange={(anime4kUpscale) => updateSettings({ anime4kUpscale })}
+            onChange={(server) => {
+              updateSettings({
+                preferredServerSub: server,
+                preferredServerDub: server,
+              });
+              const label =
+                SERVER_OPTIONS.find((opt) => opt.value === server)?.label ?? server;
+              showToast(`Preferred server set to ${label}`);
+            }}
           />
         </SettingsRow>
       </SettingsSection>
@@ -171,7 +128,7 @@ export function PlaybackTab({
 
         <SettingsRow
           label="Auto skip opening & ending"
-          description="Jump past opening and ending sequences automatically when marked."
+          description="Jump past opening and ending sequences when skip markers exist."
         >
           <SettingsSwitch
             label="Auto skip opening & ending"
@@ -181,11 +138,12 @@ export function PlaybackTab({
         </SettingsRow>
 
         <SettingsRow
-          label="Seek step"
-          description={`How far rewind/forward jumps for buttons and keyboard seek. Double-tap jumps ${settings.seekStepSeconds * 2} seconds.`}
+          label="Skip length"
+          description="How far rewind, forward, and arrow keys jump. Double-tap always jumps 10 seconds."
+          stacked
         >
           <SettingsSelect<number>
-            label="Seek step"
+            label="Skip length"
             value={settings.seekStepSeconds}
             options={[
               { value: 5, label: '5 seconds' },
@@ -193,13 +151,16 @@ export function PlaybackTab({
               { value: 15, label: '15 seconds' },
               { value: 30, label: '30 seconds' },
             ]}
-            onChange={(seekStepSeconds) => updateSettings({ seekStepSeconds })}
+            onChange={(seekStepSeconds) => {
+              updateSettings({ seekStepSeconds });
+              showToast(`Skip length set to ${seekStepSeconds}s`);
+            }}
           />
         </SettingsRow>
 
         <SettingsRow
           label="Show filler episodes"
-          description="When off, non-canon filler episodes are hidden in lists and skipped on autoplay."
+          description="When off, filler episodes are hidden and autoplay skips them."
         >
           <SettingsSwitch
             label="Show filler episodes"
@@ -211,46 +172,43 @@ export function PlaybackTab({
         </SettingsRow>
       </SettingsSection>
 
-      {/* Subtitles Link Card */}
+      {/* Subtitles quick link */}
       <SettingsSection title="Subtitles">
         <SettingsRow
           label="Subtitle style"
-          description="Font, size, colours, edges and position, with a live preview."
+          description="Customize fonts, colors, edges, box opacity, position, and timing."
         >
-          <button
-            type="button"
+          <SettingsActionButton
             onClick={() => {
               playUiFeedbackSound();
               onSwitchTab('subtitles');
             }}
-            className="min-h-[40px] rounded-xl border border-black/15 bg-black/5 px-3.5 py-2 text-xs font-semibold text-gray-900 transition-colors hover:bg-black/10 dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10"
           >
             Customize
-          </button>
+          </SettingsActionButton>
         </SettingsRow>
       </SettingsSection>
 
       {/* Keyboard shortcuts */}
-      <SettingsSection>
+      <SettingsSection title="Controls">
         <SettingsRow
           label="Keyboard shortcuts"
-          description="Customize player and navigation hotkeys."
+          description="Customize player hotkeys."
         >
-          <button
-            type="button"
-            onClick={openShortcuts}
-            className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-black/15 bg-black/5 px-3.5 py-2 text-xs font-semibold text-gray-900 transition-colors hover:bg-black/10 dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10"
+          <SettingsActionButton
+            onClick={() => {
+              setDraftShortcuts(settings.keyboardShortcuts);
+              setShortcutsModalOpen(true);
+            }}
           >
-            <span>Customize</span>
-            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+            Customize
+          </SettingsActionButton>
         </SettingsRow>
       </SettingsSection>
 
-      {/* Keyboard Shortcuts Modal */}
       {shortcutsModalOpen && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           onClick={() => setShortcutsModalOpen(false)}
         >
           <form
@@ -259,11 +217,11 @@ export function PlaybackTab({
             aria-label="Customize keyboard shortcuts"
             onSubmit={handleSaveShortcuts}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#121214] p-5 text-white shadow-2xl"
+            className="w-full max-w-md space-y-4 rounded-2xl border border-white/10 bg-[#0A0A0A] p-5 text-white shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Keyboard className="h-4 w-4 text-pink-400" />
+                <Keyboard className="h-4 w-4 text-gray-300" />
                 <h3 className="text-base font-bold">Keyboard shortcuts</h3>
               </div>
               <button
@@ -280,11 +238,11 @@ export function PlaybackTab({
               {SHORTCUT_FIELDS.map(({ key, label }) => (
                 <div
                   key={key}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/35 px-3 py-2"
+                  className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#111111] px-3 py-2"
                 >
                   <label
                     htmlFor={`shortcut-${key}`}
-                    className="text-xs font-medium text-zinc-200"
+                    className="text-xs font-medium text-gray-300"
                   >
                     {label}
                   </label>
@@ -298,7 +256,7 @@ export function PlaybackTab({
                         [key]: e.target.value,
                       }))
                     }
-                    className="h-8 w-28 rounded-lg border border-white/15 bg-zinc-900 px-2.5 text-center font-mono text-xs text-white focus:border-[#0A84FF] focus:outline-none"
+                    className="h-8 w-28 rounded-lg border border-white/12 bg-black px-2.5 text-center font-mono text-xs text-white focus:border-white/35 focus:outline-none"
                   />
                 </div>
               ))}
@@ -308,21 +266,17 @@ export function PlaybackTab({
               <button
                 type="button"
                 onClick={() => setDraftShortcuts({ ...DEFAULT_KEYBOARD_SHORTCUTS })}
-                className="min-h-[40px] rounded-xl px-3 text-xs font-semibold text-zinc-400 hover:text-white"
+                className="min-h-[38px] rounded-lg px-3 text-xs font-semibold text-gray-400 hover:text-white"
               >
                 Reset defaults
               </button>
               <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShortcutsModalOpen(false)}
-                  className="min-h-[40px] rounded-xl border border-white/15 px-3.5 text-xs font-semibold hover:bg-white/10"
-                >
+                <SettingsActionButton onClick={() => setShortcutsModalOpen(false)}>
                   Cancel
-                </button>
+                </SettingsActionButton>
                 <button
                   type="submit"
-                  className="min-h-[40px] rounded-xl bg-white px-4 text-xs font-bold text-black hover:bg-zinc-200"
+                  className="min-h-[38px] rounded-lg bg-white px-4 text-sm font-semibold text-black hover:bg-gray-200"
                 >
                   Save
                 </button>

@@ -1,12 +1,14 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Link2 } from 'lucide-react';
 import {
+  createFallbackAnimeEntry,
   type AnimeEntry,
   type CastMember,
   type EpisodeItem,
   type SeasonData,
 } from '../types/anime';
+import { AnimeCoverTrigger } from '../components/AnimeCoverTrigger';
 import { fetchAnimeById, fetchSequelChain } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import {
@@ -27,7 +29,6 @@ import {
   type TmdbArtworkSuccess,
 } from '../api/tmdbArtwork';
 import { fetchMalAnimeTrailers } from '../api/animeTrailers';
-import { fetchMalAnimeScore } from '../api/malRatings';
 import { fetchTenraiAnimeByMalId } from '../api/tenrai';
 import { mergeUniqueTrailers } from '../utils/trailers';
 import { useAppState } from '../context/AppStateContext';
@@ -65,24 +66,10 @@ import { PersonAvatar } from '../components/PersonAvatar';
 import { buildPersonProfilePath } from '../utils/castFilmography';
 import {
   AboutSheetModal,
-  AgeCheckIcon,
-  TomatoScoreIcon,
   type AboutSheetKind,
 } from '../components/AboutSheetModal';
-
-const HUNTER_X_HUNTER_TMDB_ID = 46298;
-const HUNTER_X_HUNTER_NEUTRAL_POSTER_URL =
-  'https://image.tmdb.org/t/p/original/ueUhynUVf0JoKTB9qmay6hBaMU3.jpg';
-
-function isHunterXHunter(anime: AnimeEntry): boolean {
-  if (anime.tmdbId === HUNTER_X_HUNTER_TMDB_ID || anime.anilistId === 11061) return true;
-  return [anime.title, anime.englishTitle, anime.romajiTitle, anime.nativeTitle]
-    .filter((title): title is string => Boolean(title))
-    .some((title) => {
-      const normalized = title.toLowerCase().replace(/×/g, 'x').replace(/[^a-z0-9]/g, '');
-      return normalized === 'hunterxhunter' || normalized === 'hunterxhunter2011';
-    });
-}
+import { InformationSheetModal } from '../components/InformationSheetModal';
+import { TrackingEntryModal } from '../components/TrackingEntryModal';
 
 function logSeasonSwitch(
   season: SeasonData | undefined,
@@ -104,8 +91,8 @@ function logSeasonSwitch(
       rt: externalRatings?.rottenTomatoes ?? null,
       popcorn: externalRatings?.popcornmeter ?? null,
     },
-    episodesCount: artwork?.episodeCount ?? season?.episodes?.length ?? 0,
-    trailersCount: artwork?.videos?.length ?? season?.trailers?.length ?? 0,
+    episodesCount: artwork?.episodeCount ?? season?.episodes.length ?? 0,
+    trailersCount: artwork?.videos.length ?? season?.trailers?.length ?? 0,
   });
 }
 
@@ -123,6 +110,7 @@ export function DetailPage() {
     toggleLibrary,
     isEpisodeWatched,
     toggleEpisodeWatched,
+    watchHistory,
     isAuthenticated,
     currentUser,
     userProfile,
@@ -152,10 +140,6 @@ export function DetailPage() {
     key: string;
     trailers: NonNullable<AnimeEntry['trailers']>;
   }>({ key: '', trailers: [] });
-  const [malScoreState, setMalScoreState] = useState<{
-    key: string;
-    score: string | null;
-  }>({ key: '', score: null });
   const [failedTmdbPosterUrl, setFailedTmdbPosterUrl] = useState<string | null>(null);
   const [failedTmdbLogoUrl, setFailedTmdbLogoUrl] = useState<string | null>(null);
   const tmdbRequestIdRef = useRef(0);
@@ -176,6 +160,9 @@ export function DetailPage() {
   });
   const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
   const [activeAboutSheet, setActiveAboutSheet] = useState<AboutSheetKind | null>(null);
+  const [trackingModalOpen, setTrackingModalOpen] = useState(false);
+  const [infoModalOpen, setInfoModalOpen] = useState(false);
+  const [aboutExpanded, setAboutExpanded] = useState(false);
 
   useEffect(() => {
     const updateStickyHeader = () => {
@@ -288,9 +275,7 @@ export function DetailPage() {
         const aioEnriched: AnimeEntry = {
           ...current,
           title: current.anikuraTitle || anikuraMetaRef.current?.title || meta.name || current.title,
-          synopsis: current.isUpcoming
-            ? current.synopsis
-            : current.anikuraSynopsis || anikuraMetaRef.current?.synopsis || meta.description || current.synopsis,
+          synopsis: current.anikuraSynopsis || anikuraMetaRef.current?.synopsis || meta.description || current.synopsis,
           posterUrl: current.anikuraPoster || meta.poster || current.posterUrl,
           bannerImage: current.anikuraBanner || current.bannerImage || undefined,
           heroUrl: current.anikuraBanner || current.bannerImage || current.heroUrl || undefined,
@@ -347,13 +332,20 @@ export function DetailPage() {
         fetchTenraiAnimeByMalId(routeMalId, controller.signal, base)
           .then((fresh) => {
             if (!mounted || !fresh) return;
-            const merged = { ...base, ...fresh, id: base.id, posterUrl: base.posterUrl || fresh.posterUrl, bannerImage: base.bannerImage || fresh.bannerImage, heroUrl: base.heroUrl || fresh.heroUrl };
+            const merged = {
+              ...base,
+              ...fresh,
+              id: base.id,
+              posterUrl: base.posterUrl || fresh.posterUrl,
+              bannerImage: base.bannerImage || fresh.bannerImage,
+              heroUrl: base.heroUrl || fresh.heroUrl,
+            };
             animeRef.current = merged;
             setAnime(merged);
             registerEntries([merged]);
           })
           .catch(() => {
-            // The route-state or cached Tenrai entry remains usable offline.
+            // Keep the route-state or cached entry available when Tenrai is offline.
           });
       }
       return () => {
@@ -384,6 +376,8 @@ export function DetailPage() {
           anilistId: detailed.anilistId || base.anilistId || numericId,
           kitsuId: detailed.kitsuId || base.kitsuId || live.kitsuId,
           tmdbId: detailed.tmdbId || base.tmdbId || live.tmdbId,
+          isUpcoming: base.isUpcoming || live.isUpcoming || detailed.isUpcoming,
+          upcoming: base.upcoming || live.upcoming || detailed.upcoming,
           anikuraId: anikuraMeta?.anikuraId || detailed.anikuraId || base.anikuraId || live.anikuraId,
           anikuraPoster,
           anikuraBanner,
@@ -418,35 +412,11 @@ export function DetailPage() {
               ? detailed.relatedIds
               : fallbackRelatedIds,
         };
-        const mergedBase = mergeAnikuraMetadataIntoAnimeEntry(
+        const enriched = mergeAnikuraMetadataIntoAnimeEntry(
           enrichedBase,
           anikuraMetaRef.current,
           aioMetaRef.current
         );
-        const enriched: AnimeEntry = base.isUpcoming
-          ? {
-              ...mergedBase,
-              title: base.title || mergedBase.title,
-              englishTitle: base.englishTitle || mergedBase.englishTitle,
-              romajiTitle: base.romajiTitle || mergedBase.romajiTitle,
-              nativeTitle: base.nativeTitle || mergedBase.nativeTitle,
-              synopsis: base.synopsis,
-              genres: base.upcoming?.genres.length ? base.upcoming.genres : base.genres,
-              genre: base.upcoming?.genres[0] || base.genre,
-              rawFormat: base.upcoming?.format || base.rawFormat,
-              mediaFormat: base.mediaFormat || mergedBase.mediaFormat,
-              releaseYear: base.releaseYear || mergedBase.releaseYear,
-              season: base.upcoming?.season || base.season,
-              source: base.upcoming?.source || base.source,
-              status: 'Not yet aired',
-              rating: base.upcoming?.rating || 'Unknown',
-              studio: base.upcoming?.studios.join(', ') || 'Unknown',
-              averageScore: base.averageScore ?? mergedBase.averageScore,
-              totalEpisodes: base.upcoming?.episodes,
-              isUpcoming: true,
-              upcoming: base.upcoming,
-            }
-          : mergedBase;
         animeRef.current = enriched;
         setAnime(enriched);
         registerEntries([enriched]);
@@ -600,9 +570,9 @@ export function DetailPage() {
   });
 
   const activeSeasonNumber = currentSeason?.seasonNumber ?? 1;
+  const isUpcomingEntry = Boolean(anime.isUpcoming);
   const activeSeasonAnime =
     sequelChain.find((entry) => entry.id === activeSeasonMedia.effectiveAnimeId) || anime;
-  const isUpcomingEntry = Boolean(anime.isUpcoming);
   const isMovie = anime.mediaFormat === 'MOVIE';
   const isNonBaseSeason = activeSeasonNumber !== 1 || Boolean(currentSeason?.isSpecials);
   const activeThumbsKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
@@ -631,26 +601,9 @@ export function DetailPage() {
   const episodeLengthLabel = rawDuration
     ? formatAppleInformationRuntime(rawDuration)
     : 'Unavailable';
-  const activeMalTrailersKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
-  const activeMalScore =
-    malScoreState.key === activeMalTrailersKey ? malScoreState.score : null;
-  const activeAnilistId =
-    activeSeasonAnime.anilistId ||
-    currentSeason?.anilistId ||
-    (Number.isSafeInteger(Number(activeSeasonAnime.id)) && Number(activeSeasonAnime.id) > 0
-      ? Number(activeSeasonAnime.id)
-      : undefined) ||
-    anime.anilistId;
-  const activeMalId =
-    currentSeason?.malId ||
-    activeSeasonAnime.malId ||
-    anime.malId;
   const activeExternalRatings = {
     ...(activeSeasonMedia.externalRatings || {}),
-    ...(activeMalScore && !activeSeasonMedia.externalRatings?.mal
-      ? { mal: activeMalScore }
-      : {}),
-    ...(activeTmdbArtwork?.voteAverage != null && activeTmdbArtwork.voteAverage > 0
+    ...(activeTmdbArtwork?.voteAverage != null
       ? { tmdb: `${activeTmdbArtwork.voteAverage.toFixed(1)}/10` }
       : {}),
   };
@@ -799,9 +752,10 @@ export function DetailPage() {
     : activeTmdbArtwork?.episodeCount ?? activeSeasonMedia.totalEpisodes ?? finalDisplayedEpisodes.length;
   const showEpisodesSection = !isUpcomingEntry && (isSeasonSwitchingLoading || finalDisplayedEpisodes.length > 0);
 
+  const activeMalTrailersKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
   const activeMalTrailers =
     malTrailersState.key === activeMalTrailersKey ? malTrailersState.trailers : [];
-  const tmdbTrailers = activeTmdbArtwork?.videos
+  const tmdbTrailers = activeTmdbArtwork
     ? activeTmdbArtwork.videos.map((v) => ({
         id: `tmdb-${v.key}`,
         key: v.key,
@@ -815,21 +769,9 @@ export function DetailPage() {
         url: `https://www.youtube.com/watch?v=${encodeURIComponent(v.key)}`,
       }))
     : [];
-  const tenraiTrailerId = anime.upcoming?.trailerYoutubeId;
-  const tenraiTrailers = tenraiTrailerId && /^[A-Za-z0-9_-]{11}$/.test(tenraiTrailerId)
-    ? [{
-        id: `tenrai-${tenraiTrailerId}`,
-        key: tenraiTrailerId,
-        site: 'YouTube',
-        title: `${displayTitle} trailer`,
-        url: `https://www.youtube.com/watch?v=${encodeURIComponent(tenraiTrailerId)}`,
-        thumbnailUrl: `https://img.youtube.com/vi/${encodeURIComponent(tenraiTrailerId)}/hqdefault.jpg`,
-      }]
-    : [];
   const trailers = mergeUniqueTrailers(
     tmdbTrailers,
     activeMalTrailers,
-    tenraiTrailers,
     currentSeason?.trailers,
     activeSeasonMedia.trailers,
     activeSeasonAnime.id !== anime.id || activeSeasonNumber === 1
@@ -852,9 +794,7 @@ export function DetailPage() {
     }));
   const relatedCards = [...primaryRelated, ...fallbackRelated];
 
-  const effectiveGenres = isUpcomingEntry && anime.upcoming?.genres.length
-    ? anime.upcoming.genres
-    : activeSeasonMedia.genres;
+  const effectiveGenres = activeSeasonMedia.genres;
   const aboutGenres = effectiveGenres.map((g) => g.toUpperCase()).join(', ');
   const externalSiteLinks = extractExternalSiteLinks(activeSeasonMedia.externalLinks);
 
@@ -878,7 +818,6 @@ export function DetailPage() {
     setSearchParams(nextParams, { replace: true });
     setSeasonMenuOpen(false);
     setAioLogoFailed(false);
-    setBackgroundFailed(false);
 
     const targetId = season.id || season.animeId || anime.id;
     seasonFetchAbortRef.current?.abort();
@@ -1143,28 +1082,10 @@ export function DetailPage() {
     return () => controller.abort();
   }, [activeMalTrailersKey, activeSeasonAnime.malId, anime.malId]);
 
-  useEffect(() => {
-    const malId = activeMalId;
-    if (!malId || activeSeasonMedia.externalRatings?.mal) {
-      setMalScoreState({ key: activeMalTrailersKey, score: null });
-      return;
-    }
-
-    const controller = new AbortController();
-    fetchMalAnimeScore(malId, { signal: controller.signal }).then((score) => {
-      if (controller.signal.aborted) return;
-      setMalScoreState({ key: activeMalTrailersKey, score });
-    });
-
-    return () => controller.abort();
-  }, [activeMalTrailersKey, activeMalId, activeSeasonMedia.externalRatings?.mal]);
-
-  const seasonFallbackBackdrop = !backgroundFailed
-    ? activeSeasonMedia.heroImageUrl || undefined
-    : undefined;
-  const seasonFallbackPoster = !backgroundFailed
-    ? activeSeasonMedia.posterUrl || undefined
-    : undefined;
+  const seasonFallbackHero =
+    !backgroundFailed
+      ? activeSeasonMedia.heroImageUrl || activeSeasonMedia.posterUrl || undefined
+      : undefined;
   const activeTmdbPosterUrl =
     activeTmdbArtwork?.posterUrl && activeTmdbArtwork.posterUrl !== failedTmdbPosterUrl
       ? activeTmdbArtwork.posterUrl
@@ -1173,74 +1094,62 @@ export function DetailPage() {
     activeTmdbArtwork?.logoUrl && activeTmdbArtwork.logoUrl !== failedTmdbLogoUrl
       ? activeTmdbArtwork.logoUrl
       : undefined;
-  const hunterXHunterPosterUrl =
-    isHunterXHunter(anime) || isHunterXHunter(activeSeasonAnime)
-      ? HUNTER_X_HUNTER_NEUTRAL_POSTER_URL
-      : undefined;
   const detailHeroUrl =
     (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? undefined
-      : hunterXHunterPosterUrl && hunterXHunterPosterUrl !== failedTmdbPosterUrl
-        ? hunterXHunterPosterUrl
-        : activeTmdbPosterUrl ||
-          resolvedDetailArtwork.heroUrl ||
-          seasonFallbackBackdrop ||
-          seasonFallbackPoster;
-  const originalTitleLogoCandidate = !aioLogoFailed
-    ? aioMeta?.logo || anime.logoUrl || undefined
-    : undefined;
-  const originalTitleLogoUrl =
-    originalTitleLogoCandidate &&
-    ![
-      aioMeta?.poster,
-      anime.posterUrl,
-      anime.anikuraPoster,
-      activeSeasonMedia.posterUrl,
-    ].includes(originalTitleLogoCandidate)
-      ? originalTitleLogoCandidate
-      : undefined;
-  const detailTitleLogoUrl: string | undefined =
-    ((resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
+      : activeTmdbPosterUrl || resolvedDetailArtwork.heroUrl || seasonFallbackHero;
+  const detailTitleLogoUrl =
+    (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? ''
-      : activeTmdbLogoUrl ||
-        resolvedDetailArtwork.logoUrl ||
-        activeSeasonMedia.logoUrl ||
-        originalTitleLogoUrl) || undefined;
-  const seasonLibraryId =
-    activeSeasonAnime.id !== anime.id
-      ? activeSeasonAnime.id
-      : activeSeasonNumber !== 1 && !isMovie
-        ? `${anime.id}:s${activeSeasonNumber}`
-        : anime.id;
-  const inLibrary = isInLibrary(seasonLibraryId);
-  const fullPageAmbient = settings.fullPageAmbientColors;
+      : activeTmdbLogoUrl || resolvedDetailArtwork.logoUrl || activeSeasonMedia.logoUrl;
+  const inLibrary = isInLibrary(anime.id);
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
   const playerTargetSeasonNum =
     playerTargetAnimeId !== anime.id ? 1 : activeSeasonNumber;
+  const matchingHistory = watchHistory.find(
+    (entry) =>
+      entry.animeId === playerTargetAnimeId ||
+      entry.animeId === anime.id
+  );
+  const continueWatchingData =
+    matchingHistory &&
+    matchingHistory.progress > 0 &&
+    matchingHistory.progress < 98
+      ? (() => {
+          const totalSec =
+            matchingHistory.duration && matchingHistory.duration > 0
+              ? matchingHistory.duration
+              : (activeEpisodeDuration || 24) * 60;
+          const curSec =
+            matchingHistory.currentTime && matchingHistory.currentTime > 0
+              ? matchingHistory.currentTime
+              : Math.round((matchingHistory.progress / 100) * totalSec);
+          const remainingMin = Math.max(
+            1,
+            Math.ceil((totalSec - curSec) / 60)
+          );
+          return {
+            progressPercent: matchingHistory.progress,
+            remainingLabel: `${remainingMin}m`,
+            episodeNumber:
+              matchingHistory.episodeNumber ||
+              matchingHistory.episode ||
+              1,
+            resumeSeconds: Math.floor(curSec),
+          };
+        })()
+      : null;
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-black pb-16 text-white">
-      {/* Feature 2: Sticky Glassmorphism Header on Scroll */}
+      {/* Feature 2: Sticky Boxy Header on Scroll */}
       <DetailStickyHeader
         visible={stickyHeaderVisible}
         title={displayTitle}
         logoUrl={detailTitleLogoUrl}
         inList={inLibrary}
         onBack={handleBack}
-        onToggleList={() => {
-          if (seasonLibraryId !== anime.id && seasonLibraryId.includes(':s')) {
-            registerEntries([
-              {
-                ...anime,
-                id: seasonLibraryId,
-                title: displayTitle,
-                posterUrl: detailHeroUrl || activeSeasonMedia.posterUrl || anime.posterUrl,
-                heroUrl: detailHeroUrl || anime.heroUrl,
-              },
-            ]);
-          }
-          toggleLibrary(seasonLibraryId, displayTitle);
-        }}
+        onToggleList={() => setTrackingModalOpen(true)}
       />
 
       {/* 1. Apple TV iOS 26 In-Depth Atmospheric Hero */}
@@ -1253,21 +1162,11 @@ export function DetailPage() {
           resolvedSubtitle={activeNativeTitle || ''}
           resolvedDescription={activeDescription}
           resolvedReleaseYear={activeReleaseYear}
-          resolvedGenres={effectiveGenres}
+          resolvedGenres={activeSeasonMedia.genres}
           resolvedStatus={isUpcomingEntry ? 'Coming soon' : activeSeasonMedia.status ?? ''}
           resolvedRating={isUpcomingEntry ? anime.upcoming?.rating || 'Unknown' : activeSeasonMedia.rating ?? ''}
-          isUpcoming={isUpcomingEntry}
-          onToggleSchedule={isUpcomingEntry ? () => {
-            toggleLibrary(anime.id, displayTitle);
-            if (isAuthenticated) {
-              showToast(inLibrary
-                ? 'Removed from your schedule.'
-                : "Added to your schedule — you'll see it in your Notifications when it airs.");
-            }
-          } : undefined}
+          isUnreleased={isUpcomingEntry}
           resolvedAverageScore={activeSeasonMedia.averageScore}
-          resolvedMalId={activeMalId}
-          resolvedAnilistId={activeAnilistId}
           resolvedExternalRatings={activeExternalRatings}
           resolvedTmdbVoteAverage={activeTmdbArtwork?.voteAverage}
           resolvedWriterCredit={activeSeasonMedia.writer || activeSeasonMedia.director}
@@ -1279,15 +1178,10 @@ export function DetailPage() {
           isHeroLoading={(resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason}
           runtimeLabel={runtimeLabel}
           currentSeasonNumber={activeSeasonNumber}
-          isSpecialsSeason={Boolean(currentSeason?.isSpecials || activeSeasonNumber === 0)}
           firstEpisodeNumber={finalDisplayedEpisodes[0]?.number ?? 1}
-          seasonEpisodeNumbers={finalDisplayedEpisodes.map((ep) => ep.number)}
           hideTopNav={stickyHeaderVisible}
-          onReport={() => showToast(`Reported an issue with ${displayTitle}`)}
           onBackgroundError={() => {
-            if (detailHeroUrl === HUNTER_X_HUNTER_NEUTRAL_POSTER_URL) {
-              setFailedTmdbPosterUrl(HUNTER_X_HUNTER_NEUTRAL_POSTER_URL);
-            } else if (activeTmdbPosterUrl) {
+            if (activeTmdbPosterUrl) {
               setFailedTmdbPosterUrl(activeTmdbPosterUrl);
             } else if (resolvedDetailArtwork.heroUrl) {
               resolvedDetailArtwork.reportHeroError();
@@ -1311,6 +1205,17 @@ export function DetailPage() {
               playerTargetAnimeId,
               playerTargetSeasonNum,
               finalDisplayedEpisodes[0]?.number ?? 1
+            )
+          }
+          onOpenTracking={() => setTrackingModalOpen(true)}
+          onOpenInfo={() => setInfoModalOpen(true)}
+          continueWatching={continueWatchingData}
+          onResume={(epNum, resumeSeconds) =>
+            openPlayer(
+              playerTargetAnimeId,
+              playerTargetSeasonNum,
+              epNum,
+              resumeSeconds
             )
           }
         />
@@ -1352,11 +1257,22 @@ export function DetailPage() {
           />
         )}
 
-        {/* 3. TRAILERS CAROUSEL (16:9 Anikura match) */}
+        {/* 3. TRAILERS CAROUSEL */}
         <TrailersCarousel
           trailers={trailers}
           fallbackPosterUrl={activeSeasonMedia.posterUrl}
           loading={isSeasonSwitchingLoading}
+          trailersPageTo={`/anime/${activeSeasonMedia.effectiveAnimeId}/trailers`}
+          trailersRouteState={{
+            trailers,
+            title: displayTitle,
+            fallbackPosterUrl: activeSeasonMedia.posterUrl,
+            animeId: activeSeasonMedia.effectiveAnimeId,
+            seasonNumber: activeSeasonNumber,
+            mediaFormat: anime.mediaFormat,
+            malId: activeSeasonAnime.malId ?? anime.malId,
+            tmdbId: activeSeasonAnime.tmdbId ?? anime.tmdbId,
+          }}
           onCopyUrl={(url, title) => {
             void handleCopyTrailerUrl(url, title);
           }}
@@ -1365,23 +1281,53 @@ export function DetailPage() {
         {/* 4. RELATED CAROUSEL */}
         {relatedCards.length > 0 && (
           <section aria-labelledby="heading-related" className="mt-8 text-left">
-            <h2
-              id="heading-related"
-              className="mb-3.5 flex items-center gap-1 text-xl font-bold tracking-tight text-white"
+            <Link
+              to={`/anime/${activeSeasonMedia.effectiveAnimeId}/related`}
+              state={{
+                related: relatedCards,
+                title: displayTitle,
+                animeId: activeSeasonMedia.effectiveAnimeId,
+              }}
+              className="group mb-3.5 inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-white"
             >
-              <span>Related</span>
-              <ChevronRight className="h-5 w-5 text-gray-400" aria-hidden="true" />
-            </h2>
+              <h2
+                id="heading-related"
+                className="text-xl font-bold tracking-tight text-white group-hover:underline"
+              >
+                Related
+              </h2>
+              <ChevronRight
+                className="h-5 w-5 text-gray-400 transition-transform group-hover:translate-x-0.5 group-hover:text-white"
+                aria-hidden="true"
+              />
+            </Link>
             <div className="scrollbar-hidden -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
-              {relatedCards.map((rel) => (
+              {relatedCards.map((rel) => {
+                const relAnime = {
+                  ...createFallbackAnimeEntry(rel.id),
+                  ...getAnimeById(rel.id),
+                  id: rel.id,
+                  title: rel.title,
+                  englishTitle: 'englishTitle' in rel ? rel.englishTitle : undefined,
+                  romajiTitle: 'romajiTitle' in rel ? rel.romajiTitle : undefined,
+                  nativeTitle: rel.nativeTitle,
+                  posterUrl: rel.posterUrl,
+                  artTheme: rel.artTheme || anime.artTheme,
+                  genre: rel.genre || 'Anime',
+                };
+                return (
                 <motion.div
                   key={rel.id}
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.96 }}
+                  whileTap={{ scale: 0.97 }}
                   className="w-[114px] shrink-0 sm:w-[152px]"
                 >
-                  <Link to={`/anime/${rel.id}`} className="block text-left">
-                    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[14px] bg-[#1C1C1E]">
+                  <AnimeCoverTrigger
+                    anime={relAnime}
+                    onActivate={() => navigate(`/anime/${rel.id}`)}
+                    ariaLabel={rel.title}
+                    className="block text-left"
+                  >
+                    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-white/10 bg-[#0A0A0A]">
                       <ArtworkDisplay
                         imageUrl={rel.posterUrl}
                         alt={rel.title}
@@ -1394,12 +1340,13 @@ export function DetailPage() {
                     <p className="mt-1.5 truncate text-xs font-semibold tracking-tight text-white sm:text-sm">
                       <AnimeTitleText anime={rel} />
                     </p>
-                    <p className="truncate text-[11px] text-white/55 sm:text-xs">
+                    <p className="truncate text-[11px] text-gray-400 sm:text-xs">
                       {rel.nativeTitle || rel.genre || 'Anime'}
                     </p>
-                  </Link>
+                  </AnimeCoverTrigger>
                 </motion.div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
@@ -1414,16 +1361,16 @@ export function DetailPage() {
                 title: displayTitle,
                 animeId: activeSeasonMedia.effectiveAnimeId,
               }}
-              className="group mb-3.5 inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+              className="group mb-3.5 inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-white"
             >
               <h2
                 id="heading-cast"
-                className="text-xl font-bold tracking-tight text-white transition-colors group-hover:text-[#0A84FF]"
+                className="text-xl font-bold tracking-tight text-white group-hover:underline"
               >
-                Cast &amp; Crew
+                Cast &amp; crew
               </h2>
               <ChevronRight
-                className="h-5 w-5 stroke-[2.6] text-gray-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#0A84FF]"
+                className="h-5 w-5 text-gray-400 transition-transform group-hover:translate-x-0.5 group-hover:text-white"
                 aria-hidden="true"
               />
             </Link>
@@ -1438,16 +1385,16 @@ export function DetailPage() {
                     fromAnimeId: activeSeasonMedia.effectiveAnimeId,
                     fromTitle: displayTitle,
                   }}
-                  className="group flex w-24 shrink-0 flex-col items-center text-center focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[104px]"
+                  className="group flex w-24 shrink-0 flex-col items-center text-center focus-visible:outline-2 focus-visible:outline-white sm:w-[104px]"
                 >
-                  <div className="transition-transform duration-150 group-hover:scale-[1.03] group-active:scale-[0.97]">
+                  <div className="transition-transform duration-150 group-active:scale-[0.97]">
                     <PersonAvatar member={member} size="carousel" />
                   </div>
-                  <p className="mt-2 line-clamp-2 w-full text-center text-[13px] leading-[1.2] font-bold text-white transition-colors group-hover:text-[#0A84FF] sm:text-[14px]">
+                  <p className="mt-2 line-clamp-2 w-full text-center text-[13px] leading-[1.2] font-bold text-white group-hover:underline sm:text-[14px]">
                     {member.name}
                   </p>
-                  <p className="mt-0.5 line-clamp-2 w-full text-center text-[12px] leading-[1.2] font-medium text-[#8E8E93] sm:text-[13px]">
-                    {member.character}
+                  <p className="mt-0.5 line-clamp-2 w-full text-center text-[12px] leading-[1.2] font-medium text-gray-400 sm:text-[13px]">
+                    {member.character || 'Character'}
                   </p>
                 </Link>
               ))}
@@ -1455,11 +1402,12 @@ export function DetailPage() {
           </section>
         )}
 
-        {/* 6. RATINGS & REVIEWS SECTION (Anikura match) */}
+        {/* 6. RATINGS & REVIEWS SECTION */}
         <RatingsReviews
           animeId={activeSeasonAnime.id === anime.id && activeSeasonNumber !== 1
             ? `${anime.id}-season-${activeSeasonNumber}`
             : activeSeasonMedia.effectiveAnimeId}
+          routeAnimeId={activeSeasonMedia.effectiveAnimeId}
           animeTitle={displayTitle}
           username={
             isAuthenticated
@@ -1470,268 +1418,172 @@ export function DetailPage() {
           onNotify={showToast}
         />
 
-        {/* 7. ABOUT SECTION (Apple TV Synopsis + Common Sense + Tomatometer Cards) */}
+        {/* 7. ABOUT CARD + 2-COLUMN METADATA GRID */}
         <section aria-labelledby="heading-about" className="mt-8 text-left">
-          <h2
-            id="heading-about"
-            className="mb-3.5 text-xl font-bold tracking-tight text-white sm:text-2xl"
-          >
-            About
-          </h2>
-
-          <div className="scrollbar-hide -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
-            {/* Box 1: Synopsis Card */}
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2
+              id="heading-about"
+              className="text-xl font-bold tracking-tight text-white"
+            >
+              About
+            </h2>
             <button
               type="button"
-              onClick={() => setActiveAboutSheet('synopsis')}
-              aria-label={`Read full synopsis for ${displayTitle}`}
-              className={`flex min-h-[172px] w-[224px] shrink-0 flex-col justify-between rounded-2xl p-4 text-left transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[260px] ${
-                fullPageAmbient
-                  ? 'border border-white/10 bg-[#1C1C1E]/75 backdrop-blur-md hover:bg-[#242428]/85'
-                  : 'bg-[#1C1C1E] hover:bg-[#242428]'
-              }`}
+              onClick={() => setInfoModalOpen(true)}
+              className="rounded-lg border border-white/12 bg-[#111111] px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-white hover:text-black"
             >
-              <div>
-                <h3 className="truncate text-[15px] font-bold tracking-tight text-white">
-                  {displayTitle}
-                </h3>
-                <p className="mt-0.5 truncate text-[11px] font-bold tracking-wider text-white/50 uppercase">
-                  {aboutGenres}
-                </p>
-              </div>
-              <div className="relative mt-3">
-                <p className="line-clamp-4 text-[13.5px] leading-[1.32] font-semibold text-white/90">
-                  {activeDescription}
-                </p>
-                <div className="mt-1.5 flex justify-end">
-                  <span className="text-[11px] font-bold tracking-wider text-white/55 uppercase">
-                    MORE
-                  </span>
-                </div>
-              </div>
-            </button>
-
-            {/* Box 2: Common Sense Age & Advisories Card */}
-            <button
-              type="button"
-              onClick={() => setActiveAboutSheet('common-sense')}
-              aria-label={`Open Common Sense age rating ${commonSenseData.ageLabel} details`}
-              className={`flex min-h-[172px] w-[176px] shrink-0 flex-col justify-between rounded-2xl p-4 text-left transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[200px] ${
-                fullPageAmbient
-                  ? 'border border-white/10 bg-[#1C1C1E]/75 backdrop-blur-md hover:bg-[#242428]/85'
-                  : 'bg-[#1C1C1E] hover:bg-[#242428]'
-              }`}
-            >
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <AgeCheckIcon className="h-[18px] w-[18px]" />
-                  <span className="text-[19px] leading-none font-extrabold tracking-tight text-white tabular-nums">
-                    {commonSenseData.ageLabel}
-                  </span>
-                </div>
-                <p className="mt-1 truncate text-[11px] font-bold tracking-wider text-white/50 uppercase">
-                  COMMON SENSE
-                </p>
-              </div>
-              <div className="mt-3">
-                <p className="line-clamp-4 text-[13.5px] leading-[1.28] font-bold text-white/90">
-                  {commonSenseData.summary}
-                </p>
-                <div className="mt-1.5 flex justify-end">
-                  <span className="text-[11px] font-bold tracking-wider text-white/55 uppercase">
-                    MORE
-                  </span>
-                </div>
-              </div>
-            </button>
-
-            {/* Box 3: Tomatometer Breakdown Card */}
-            <button
-              type="button"
-              onClick={() => setActiveAboutSheet('tomatometer')}
-              aria-label={`Open Tomatometer ${tomatometerData.scorePercent} review breakdown`}
-              className={`flex min-h-[172px] w-[176px] shrink-0 flex-col justify-between rounded-2xl p-4 text-left transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0A84FF] sm:w-[200px] ${
-                fullPageAmbient
-                  ? 'border border-white/10 bg-[#1C1C1E]/75 backdrop-blur-md hover:bg-[#242428]/85'
-                  : 'bg-[#1C1C1E] hover:bg-[#242428]'
-              }`}
-            >
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <TomatoScoreIcon className="h-[18px] w-[18px]" />
-                  <span className="text-[19px] leading-none font-extrabold tracking-tight text-white tabular-nums">
-                    {tomatometerData.scorePercent}
-                  </span>
-                </div>
-                <p className="mt-1 truncate text-[11px] font-bold tracking-wider text-white/50 uppercase">
-                  TOMATOMETER
-                </p>
-              </div>
-
-              <dl className="mt-3 space-y-0.5 text-[13px] font-bold">
-                <div className="flex items-center justify-between">
-                  <dt className="text-white/75">Reviews</dt>
-                  <dd className="text-white tabular-nums">{tomatometerData.reviews}</dd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <dt className="text-white/75">Fresh</dt>
-                  <dd className="text-white tabular-nums">{tomatometerData.fresh}</dd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <dt className="text-white/75">Rotten</dt>
-                  <dd className="text-white tabular-nums">{tomatometerData.rotten}</dd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <dt className="text-white/75">Average</dt>
-                  <dd className="text-white tabular-nums">{tomatometerData.average}</dd>
-                </div>
-              </dl>
+              Information
             </button>
           </div>
-        </section>
 
-        {/* 7. INFORMATION SECTION */}
-        <section aria-labelledby="heading-information" className="mt-10 text-left">
-          <h2
-            id="heading-information"
-            className="mb-3 text-xl font-bold tracking-tight text-white sm:text-2xl"
-          >
-            Information
-          </h2>
+          <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+            <h3 className="text-base font-bold tracking-tight text-white">
+              {displayTitle}
+            </h3>
 
-          <dl className="divide-y divide-white/10 border-b border-white/10">
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Released
-              </dt>
-              <dd className="text-sm text-white/60">
-                {isUpcomingEntry
-                  ? anime.upcoming?.releaseDateLabel || 'Release date TBA'
-                  : formatSeasonYear(activeSeasonMedia.season, activeReleaseYear)}
-              </dd>
-            </div>
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Rated
-              </dt>
-              <dd className="text-sm text-white/60">{isUpcomingEntry ? anime.upcoming?.rating || 'Unknown' : activeSeasonMedia.rating}</dd>
-            </div>
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Content Advisories
-              </dt>
-              <dd className="text-sm text-white/60">
-                {isUpcomingEntry
-                  ? 'Unknown'
-                  : activeSeasonMedia.contentAdvisories?.join(', ') || deriveContentAdvisories(effectiveGenres)}
-              </dd>
-            </div>
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Studio
-              </dt>
-              <dd className="text-sm text-white/60">{isUpcomingEntry ? anime.upcoming?.studios.join(', ') || 'Unknown' : activeSeasonMedia.studio}</dd>
-            </div>
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Based on
-              </dt>
-              <dd className="text-sm text-white/60">
-                {isUpcomingEntry ? anime.upcoming?.source || 'Unknown' : formatAniListSource(activeSeasonMedia.source)}
-              </dd>
-            </div>
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Region of Origin
-              </dt>
-              <dd className="text-sm text-white/60">{isUpcomingEntry ? 'Unknown' : anime.regionOfOrigin}</dd>
-            </div>
-          </dl>
-        </section>
-
-        {/* 8. LANGUAGES SECTION */}
-        <section aria-labelledby="heading-languages" className="mt-10 text-left">
-          <h2
-            id="heading-languages"
-            className="mb-3 text-xl font-bold tracking-tight text-white sm:text-2xl"
-          >
-            Languages
-          </h2>
-
-          <dl className="divide-y divide-white/10 border-b border-white/10">
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Original Audio
-              </dt>
-              <dd className="text-sm text-white/60">{isUpcomingEntry ? 'Unknown' : 'Japanese'}</dd>
-            </div>
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Audio
-              </dt>
-              <dd className="text-sm text-white/60">{isUpcomingEntry ? 'Unknown' : 'Japanese, English'}</dd>
-            </div>
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Subtitles
-              </dt>
-              <dd className="text-sm text-white/60">{isUpcomingEntry ? 'Unknown' : 'English'}</dd>
-            </div>
-          </dl>
-        </section>
-
-        {/* 9. DETAILS SECTION */}
-        <section aria-labelledby="heading-details" className="mt-10 text-left">
-          <h2
-            id="heading-details"
-            className="mb-3 text-xl font-bold tracking-tight text-white sm:text-2xl"
-          >
-            Details
-          </h2>
-
-          <dl className="divide-y divide-white/10 border-b border-white/10">
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Format
-              </dt>
-              <dd className="text-sm text-white/60">
-                {isUpcomingEntry
-                  ? anime.upcoming?.format || 'Unknown'
-                  : formatAniListFormat(activeSeasonMedia.rawFormat ??
-                    (activeSeasonNumber === 1 ? anime.mediaFormat : undefined))}
-              </dd>
-            </div>
-            {(!isUpcomingEntry || activeEpisodeCount != null) && (
-              <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-                <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                  Episodes
-                </dt>
-                <dd className="text-sm tabular-nums text-white/60">
-                  {isUpcomingEntry ? `${activeEpisodeCount} episodes` : activeEpisodeCount}
-                </dd>
+            {activeDescription && (
+              <div className="mt-2">
+                <p
+                  className={`text-sm leading-relaxed text-white/80 ${
+                    aboutExpanded ? '' : 'line-clamp-4'
+                  }`}
+                >
+                  {activeDescription}
+                </p>
+                {activeDescription.length > 180 && (
+                  <button
+                    type="button"
+                    onClick={() => setAboutExpanded((v) => !v)}
+                    className="mt-1.5 text-xs font-bold text-white hover:underline"
+                  >
+                    {aboutExpanded ? 'Less' : 'More'}
+                  </button>
+                )}
               </div>
             )}
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Episode Length
-              </dt>
-              <dd className="text-sm text-white/60">{isUpcomingEntry ? 'Unknown' : episodeLengthLabel}</dd>
-            </div>
-            <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:gap-8">
-              <dt className="w-40 shrink-0 text-sm font-semibold text-white">
-                Status
-              </dt>
-              <dd className="text-sm text-white/60">
+
+            {effectiveGenres.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-1.5">
+                {effectiveGenres.map((genre) => (
+                  <span
+                    key={genre}
+                    className="rounded-md border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white"
+                  >
+                    {genre}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {(externalSiteLinks.officialUrl || externalSiteLinks.twitterUrl) && (
+              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-white/10 pt-3.5">
+                {externalSiteLinks.officialUrl && (
+                  <a
+                    href={externalSiteLinks.officialUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-white hover:underline"
+                  >
+                    <Link2 className="h-3.5 w-3.5 text-gray-400" aria-hidden="true" />
+                    <span>Official Site</span>
+                  </a>
+                )}
+                {externalSiteLinks.twitterUrl && externalSiteLinks.twitterHandle && (
+                  <a
+                    href={externalSiteLinks.twitterUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-white hover:underline"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0 fill-current text-gray-400"
+                    >
+                      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                    </svg>
+                    <span>X {externalSiteLinks.twitterHandle}</span>
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 2-Column Metadata Grid */}
+          <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+            <div>
+              <dt className="text-xs text-gray-400">Released</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-white uppercase">
                 {isUpcomingEntry
-                  ? `Coming soon${anime.upcoming?.broadcast ? ` · ${anime.upcoming.broadcast}` : ''}`
-                  : formatAniListStatus(activeSeasonMedia.status)}
+                  ? activeReleaseYear
+                  : activeSeasonMedia.season || formatSeasonYear(activeSeasonMedia.season, activeReleaseYear)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-gray-400">Status</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-white">
+                {isUpcomingEntry ? 'Coming soon' : formatAniListStatus(activeSeasonMedia.status)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-gray-400">Format</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-white">
+                {isUpcomingEntry
+                  ? anime.upcoming?.format || 'Unknown'
+                  : formatAniListFormat(
+                      activeSeasonMedia.rawFormat ??
+                        (activeSeasonNumber === 1 ? anime.mediaFormat : undefined)
+                    )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-gray-400">Rated</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-white">
+                {isUpcomingEntry
+                  ? anime.upcoming?.rating || 'Unknown'
+                  : activeSeasonMedia.rating || deriveRatingBoxLabel(activeSeasonMedia.rating)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-gray-400">Studio</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-white">
+                {isUpcomingEntry
+                  ? anime.upcoming?.studios.join(', ') || 'Unknown'
+                  : activeSeasonMedia.studio || 'Unknown'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-gray-400">Based on</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-white">
+                {isUpcomingEntry
+                  ? anime.upcoming?.source || 'Unknown'
+                  : formatAniListSource(activeSeasonMedia.source)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-gray-400">Audio</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-white">
+                Japanese, English
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-gray-400">Subtitles</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-white">
+                English
+              </dd>
+            </div>
+            <div className="col-span-2 border-t border-white/10 pt-3">
+              <dt className="text-xs text-gray-400">Content advisory</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-white">
+                {activeSeasonMedia.contentAdvisories?.join(', ') ||
+                  deriveContentAdvisories(effectiveGenres)}
               </dd>
             </div>
           </dl>
         </section>
       </div>
 
-      {/* Apple TV About Folder / Sheet Modal */}
+      {/* Legacy About Sheet Modal (kept for Common Sense / Tomatometer compatibility) */}
       <AboutSheetModal
         activeSheet={activeAboutSheet}
         onClose={() => setActiveAboutSheet(null)}
@@ -1744,6 +1596,32 @@ export function DetailPage() {
         officialUrl={externalSiteLinks.officialUrl}
         twitterUrl={externalSiteLinks.twitterUrl}
         twitterHandle={externalSiteLinks.twitterHandle}
+      />
+
+      {/* Dedicated Boxy Information Sheet Modal */}
+      <InformationSheetModal
+        open={infoModalOpen}
+        onClose={() => setInfoModalOpen(false)}
+        title={displayTitle}
+        synopsis={activeDescription}
+        releaseYear={activeReleaseYear}
+        ageRating={deriveRatingBoxLabel(activeSeasonMedia.rating)}
+        studio={isUpcomingEntry ? anime.upcoming?.studios.join(', ') || 'Unknown' : activeSeasonMedia.studio}
+        basedOn={isUpcomingEntry ? anime.upcoming?.source || 'Unknown' : formatAniListSource(activeSeasonMedia.source)}
+        status={isUpcomingEntry ? 'Coming soon' : formatAniListStatus(activeSeasonMedia.status)}
+        episodesCount={activeEpisodeCount}
+      />
+
+      {/* Add/Edit Tracking Modal (List Entry & More Details) */}
+      <TrackingEntryModal
+        open={trackingModalOpen}
+        onClose={() => setTrackingModalOpen(false)}
+        anime={activeSeasonAnime}
+        displayTitle={displayTitle}
+        posterUrl={activeSeasonMedia.posterUrl}
+        bannerUrl={detailHeroUrl || activeSeasonMedia.heroImageUrl}
+        totalEpisodes={activeEpisodeCount}
+        currentSeasonNumber={activeSeasonNumber}
       />
     </div>
   );

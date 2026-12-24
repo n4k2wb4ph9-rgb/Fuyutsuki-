@@ -5,6 +5,7 @@ import { Check, ListFilter, Star } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
 import { AnimeTitleText } from '../components/AnimeTitleText';
+import { AnimeCoverTrigger } from '../components/AnimeCoverTrigger';
 import {
   AddListIcon,
   CreateListModal,
@@ -293,30 +294,18 @@ export function MyLibraryPage() {
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
             {recentlyAdded.map((item) => (
               <motion.div key={item.id} whileTap={{ scale: 0.97 }}>
-                <Link
-                  to={item.targetRoute}
-                  state={item.anime ? { anime: item.anime } : undefined}
-                  className="group block"
-                >
-                  <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/10">
-                    {item.kind === 'list' ? (
-                      item.isFavoriteTile ? (
-                        <FavoriteStarTile size="md" />
-                      ) : item.coverUrl ? (
-                        <ArtworkDisplay
-                          imageUrl={item.coverUrl}
-                          alt={item.title}
-                          variant="poster"
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
-                      ) : (
-                        <PlaylistGradientTile
-                          title={item.coverText || item.title}
-                          gradient={item.gradient!}
-                          size="md"
-                        />
-                      )
-                    ) : (
+                {item.kind === 'anime' && item.anime ? (
+                  <AnimeCoverTrigger
+                    anime={item.anime}
+                    onActivate={() =>
+                      navigate(item.targetRoute, {
+                        state: item.anime ? { anime: item.anime } : undefined,
+                      })
+                    }
+                    ariaLabel={item.title}
+                    className="group block"
+                  >
+                    <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/10">
                       <ArtworkDisplay
                         imageUrl={item.coverUrl}
                         alt={item.title}
@@ -325,28 +314,68 @@ export function MyLibraryPage() {
                         variant="poster"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
-                    )}
-                  </div>
-
-                  <div className="mt-2 flex items-center gap-1">
-                    <p className="truncate text-[15px] font-semibold tracking-tight text-white">
-                      {item.kind === 'anime' && item.anime ? (
+                    </div>
+                    <div className="mt-2 flex items-center gap-1">
+                      <p className="truncate text-[15px] font-semibold tracking-tight text-white">
                         <AnimeTitleText anime={item.anime} />
-                      ) : (
-                        item.title
-                      )}
+                      </p>
+                    </div>
+                    <p className="truncate text-[13px] text-gray-400">
+                      {item.subtitle}
                     </p>
-                    {item.isFavoriteTile && (
-                      <Star
-                        className="h-3.5 w-3.5 shrink-0 fill-[#FFD60A] text-[#FFD60A]"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </div>
-                  <p className="truncate text-[13px] text-gray-400">
-                    {item.subtitle}
-                  </p>
-                </Link>
+                  </AnimeCoverTrigger>
+                ) : (
+                  <Link
+                    to={item.targetRoute}
+                    state={item.anime ? { anime: item.anime } : undefined}
+                    className="group block"
+                  >
+                    <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/10">
+                      {item.kind === 'list' ? (
+                        item.isFavoriteTile ? (
+                          <FavoriteStarTile size="md" />
+                        ) : item.coverUrl ? (
+                          <ArtworkDisplay
+                            imageUrl={item.coverUrl}
+                            alt={item.title}
+                            variant="poster"
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                        ) : (
+                          <PlaylistGradientTile
+                            title={item.coverText || item.title}
+                            gradient={item.gradient!}
+                            size="md"
+                          />
+                        )
+                      ) : (
+                        <ArtworkDisplay
+                          imageUrl={item.coverUrl}
+                          alt={item.title}
+                          anime={item.anime}
+                          artTheme={item.artTheme}
+                          variant="poster"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      )}
+                    </div>
+
+                    <div className="mt-2 flex items-center gap-1">
+                      <p className="truncate text-[15px] font-semibold tracking-tight text-white">
+                        {item.title}
+                      </p>
+                      {item.isFavoriteTile && (
+                        <Star
+                          className="h-3.5 w-3.5 shrink-0 fill-[#FFD60A] text-[#FFD60A]"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <p className="truncate text-[13px] text-gray-400">
+                      {item.subtitle}
+                    </p>
+                  </Link>
+                )}
               </motion.div>
             ))}
           </div>

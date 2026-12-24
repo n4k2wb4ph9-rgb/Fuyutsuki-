@@ -8,6 +8,7 @@ import {
 import { useAppState } from '../context/AppStateContext';
 import { fetchAnimeById } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
+import { resolveAnikuraIds } from '../services/anikuraCatalog';
 import type { AnimeEntry } from '../types/anime';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
 import { getSavedResumeTime } from '../utils/catalog';
@@ -34,6 +35,7 @@ export function WatchPage() {
     getAnimeById,
     registerEntries,
     settings,
+    updateSettings,
     updateSubtitles,
     watchHistory,
     recordWatchHistory,
@@ -44,6 +46,7 @@ export function WatchPage() {
     showToast,
     getWatchStatus,
     setWatchStatus,
+    recordCompletionIfFinal,
   } = useAppState();
 
   const rawSeasonNumber = searchParams.get('s');
@@ -100,8 +103,27 @@ export function WatchPage() {
       fetchAnimeById(numericId, controller.signal)
         .then((detailed) => {
           if (!mounted) return;
-          setAnime(detailed);
-          registerEntries([detailed]);
+          const merged = {
+            ...detailed,
+            kitsuId: kitsuId ?? base.kitsuId ?? detailed.kitsuId,
+          };
+          setAnime(merged);
+          registerEntries([merged]);
+          if (!merged.kitsuId) {
+            void resolveAnikuraIds(
+              { anilistId: numericId, malId: merged.malId, title: merged.title },
+              controller.signal
+            )
+              .then((resolved) => {
+                if (!mounted || !resolved.kitsuId) return;
+                setAnime((prev) => ({
+                  ...prev,
+                  kitsuId: resolved.kitsuId,
+                  malId: prev.malId ?? resolved.malId,
+                }));
+              })
+              .catch(() => {});
+          }
         })
         .catch(() => {
           // Keep base entry
@@ -125,10 +147,24 @@ export function WatchPage() {
     seasons.find((s) => s.seasonNumber === seasonNum) ??
     seasons.find((s) => s.seasonNumber === 1) ??
     seasons.find((s) => s.seasonNumber > 0);
-  const episodes = activeSeason?.episodes ?? [];
+  const rawEpisodes = activeSeason?.episodes ?? [];
+  const isMovie = anime.mediaFormat === 'MOVIE';
+  const episodes = useMemo(() => {
+    if (isMovie || settings.showFillerEpisodes) return rawEpisodes;
+    return rawEpisodes.filter((ep) => {
+      const flagged = ep as unknown as { isFiller?: boolean; filler?: boolean };
+      if (flagged.isFiller || flagged.filler) return false;
+      return !/\(filler\)|\[filler\]/i.test(ep.title || '');
+    });
+  }, [rawEpisodes, settings.showFillerEpisodes, isMovie]);
   const activeEpisode =
-    episodes.find((ep) => ep.number === episodeNum) ?? episodes[0];
-  const nextEpisode = episodes.find((ep) => ep.number === episodeNum + 1);
+    episodes.find((ep) => ep.number === episodeNum) ??
+    rawEpisodes.find((ep) => ep.number === episodeNum) ??
+    episodes[0] ??
+    rawEpisodes[0];
+  const nextEpisode = isMovie
+    ? undefined
+    : episodes.find((ep) => ep.number > episodeNum);
 
   const watchHistoryRef = useRef(watchHistory);
   watchHistoryRef.current = watchHistory;
@@ -187,19 +223,47 @@ export function WatchPage() {
     <>
     <AppleTVPlayer
       variant="fullscreen"
-      kitsuId={kitsuId}
+      kitsuId={kitsuId ?? anime.kitsuId}
       anilistId={id ?? anime.id}
       malId={anime.malId}
       title={displayTitle}
+      logoUrl={activeSeason?.logoUrl || anime.logoUrl}
       releaseYear={anime.releaseYear}
       badges={anime.badges}
+      seasonNumber={seasonNum}
       episodeNumber={episodeNum}
+      episodeTitle={activeEpisode?.title}
+      episodeDescription={activeEpisode?.description}
       episodeLabel={
         anime.mediaFormat === 'MOVIE'
           ? anime.subtitle || 'Feature Film'
           : `S${seasonNum} E${episodeNum} · ${activeEpisode?.title || `Episode ${episodeNum}`}`
       }
       posterUrl={playerArtwork}
+      contentAdvisories={anime.contentAdvisories}
+      isMovie={isMovie}
+      ageRating={anime.rating}
+      playbackSpeed={settings.playbackSpeed ?? 1}
+      onPlaybackSpeedChange={(speed) => updateSettings({ playbackSpeed: speed })}
+      getEpisodeProgress={(sNum, eNum) => {
+        const match = watchHistory.find(
+          (item) =>
+            item.animeId === anime.id &&
+            item.season === sNum &&
+            (item.episodeNumber ?? item.episode) === eNum
+        );
+        return match?.progress ?? 0;
+      }}
+      isEpisodeWatched={(sNum, eNum) => isEpisodeWatched(anime.id, sNum, eNum)}
+      nextEpisodeInfo={
+        nextEpisode
+          ? {
+              episodeNumber: nextEpisode.number,
+              title: nextEpisode.title || `Episode ${nextEpisode.number}`,
+              imageUrl: nextEpisode.imageUrl,
+            }
+          : undefined
+      }
       audioMode={audioMode}
       onAudioModeChange={(mode) => {
         setAudioMode(mode);
@@ -219,6 +283,10 @@ export function WatchPage() {
       subtitleAppearance={settings.subtitles.playerAppearance}
       onSubtitleAppearanceChange={(nextAppearance) =>
         updateSubtitles({ playerAppearance: nextAppearance })
+      }
+      videoTuning={settings.videoTuning}
+      onVideoTuningChange={(nextTuning) =>
+        updateSettings({ videoTuning: nextTuning })
       }
       volumeBoost={settings.volumeBoost}
       seekStepSeconds={settings.seekStepSeconds || 10}
@@ -241,8 +309,18 @@ export function WatchPage() {
           }
         });
       }}
+      seasons={seasons}
       episodes={episodes}
       onSelectEpisode={handleSwitchEpisode}
+      onSelectSeasonEpisode={(nextSeason, nextEp) => {
+        setSearchParams((prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('s', String(nextSeason));
+          next.set('e', String(nextEp));
+          next.delete('t');
+          return next;
+        });
+      }}
       onOpenAnimeDetails={() =>
         navigate(id ? `/anime/${id}` : '/', { state: { anime } })
       }
@@ -262,6 +340,19 @@ export function WatchPage() {
             title: anime.title,
             heroUrl: anime.heroUrl || anime.bannerImage || anime.posterUrl,
             posterUrl: anime.posterUrl,
+            logoUrl: activeSeason?.logoUrl || anime.logoUrl,
+            isMovie,
+            totalEpisodes: totalEps,
+          });
+          recordCompletionIfFinal({
+            animeId: anime.id,
+            totalEpisodes: totalEps,
+            animeStatus: anime.status,
+            isMovie,
+            currentEpisode: episodeNum,
+            currentTime: curTime,
+            duration: dur,
+            ended: progressPercent >= 100,
           });
         }
       }}

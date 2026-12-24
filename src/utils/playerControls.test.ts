@@ -194,4 +194,95 @@ test('shouldRotatePortraitStage & computeRotatedScrubPercent handle portrait pho
   );
 });
 
+test('PAUSE_IDLE_OVERLAY_DELAY_MS is 10s and shouldShowPauseIdleOverlay enforces eligibility', async () => {
+  const { PAUSE_IDLE_OVERLAY_DELAY_MS, shouldShowPauseIdleOverlay } = await import(
+    './playerControls'
+  );
+  assert.equal(PAUSE_IDLE_OVERLAY_DELAY_MS, 10000);
+  assert.equal(
+    shouldShowPauseIdleOverlay({
+      isPlaying: false,
+      hasStartedPlayback: true,
+      isBufferingOverlayVisible: false,
+      hasResolutionError: false,
+      activeSidePanelOpen: false,
+      isLocked: false,
+      isScrubbing: false,
+      openMenu: null,
+    }),
+    true
+  );
+  assert.equal(
+    shouldShowPauseIdleOverlay({
+      isPlaying: true,
+      hasStartedPlayback: true,
+      isBufferingOverlayVisible: false,
+      hasResolutionError: false,
+      activeSidePanelOpen: false,
+      isLocked: false,
+      isScrubbing: false,
+      openMenu: null,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowPauseIdleOverlay({
+      isPlaying: false,
+      hasStartedPlayback: false,
+      isBufferingOverlayVisible: false,
+      hasResolutionError: false,
+      activeSidePanelOpen: false,
+      isLocked: false,
+      isScrubbing: false,
+      openMenu: null,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowPauseIdleOverlay({
+      isPlaying: false,
+      hasStartedPlayback: true,
+      isBufferingOverlayVisible: false,
+      hasResolutionError: false,
+      activeSidePanelOpen: false,
+      isLocked: false,
+      isScrubbing: true,
+      openMenu: null,
+    }),
+    false
+  );
+});
+
+test('HOLD_2X_THRESHOLD_MS, shouldEngageHold2x, and didPointerExceedHoldSlop enforce hold rules', async () => {
+  const {
+    HOLD_2X_THRESHOLD_MS,
+    HOLD_2X_CANCEL_DISTANCE_PX,
+    shouldEngageHold2x,
+    didPointerExceedHoldSlop,
+  } = await import('./playerControls');
+
+  assert.equal(HOLD_2X_THRESHOLD_MS, 500);
+  assert.equal(HOLD_2X_CANCEL_DISTANCE_PX, 10);
+
+  const valid = {
+    isPlaying: true,
+    isLocked: false,
+    activeSidePanelOpen: false,
+    subtitlesDrawerOpen: false,
+    openMenu: null,
+    isScrubbing: false,
+    isBufferingOverlayVisible: false,
+    hasResolutionError: false,
+    currentPlaybackRate: 1.5,
+  };
+  assert.equal(shouldEngageHold2x(valid), true);
+  assert.equal(shouldEngageHold2x({ ...valid, currentPlaybackRate: 2 }), false);
+  assert.equal(shouldEngageHold2x({ ...valid, isPlaying: false }), false);
+  assert.equal(shouldEngageHold2x({ ...valid, isScrubbing: true }), false);
+  assert.equal(shouldEngageHold2x({ ...valid, isLocked: true }), false);
+  assert.equal(shouldEngageHold2x({ ...valid, openMenu: 'episodes' }), false);
+
+  assert.equal(didPointerExceedHoldSlop(100, 100, 106, 106), false);
+  assert.equal(didPointerExceedHoldSlop(100, 100, 112, 100), true);
+});
 

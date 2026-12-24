@@ -38,27 +38,26 @@ export function DetailStickyHeader({
             y: { type: 'spring', stiffness: 260, damping: 28, mass: 0.85 },
             opacity: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
           }}
-          className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-black/50 backdrop-blur-md will-change-transform"
+          className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-black/90 backdrop-blur-md will-change-transform"
         >
           <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-8">
             <motion.button
               type="button"
-              initial={{ opacity: 0, scale: 0.85 }}
+              initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.92 }}
+              transition={{ duration: 0.2 }}
+              whileTap={{ scale: 0.94 }}
               onClick={onBack}
               aria-label="Go back"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-md transition-colors hover:border-white/35 hover:bg-white/10"
             >
-              <ChevronLeft className="h-5 w-5 -translate-x-[1px] stroke-[2.3]" aria-hidden="true" />
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </motion.button>
 
             <motion.div
-              initial={{ opacity: 0, y: -6, scale: 0.94 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: 0.36, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.25 }}
               className="flex min-w-0 flex-1 items-center justify-center px-2"
             >
               <AnimatePresence mode="wait" initial={false}>
@@ -67,7 +66,7 @@ export function DetailStickyHeader({
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  transition={{ duration: 0.2 }}
                   className="flex min-w-0 w-full items-center justify-center"
                 >
                   {logoUrl && !logoFailed ? (
@@ -89,45 +88,24 @@ export function DetailStickyHeader({
 
             <motion.button
               type="button"
-              initial={{ opacity: 0, scale: 0.85 }}
+              initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.92 }}
+              transition={{ duration: 0.2 }}
+              whileTap={{ scale: 0.94 }}
               onClick={onToggleList}
-              aria-label={inList ? `Remove ${title} from List` : `Add ${title} to List`}
+              aria-label={inList ? `Manage ${title} in List` : `Add ${title} to List`}
               aria-pressed={inList}
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-[#0A84FF] ${
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-colors ${
                 inList
-                  ? 'bg-[#0A84FF]/25 text-[#0A84FF] ring-1 ring-[#0A84FF]/60 hover:bg-[#0A84FF]/35'
-                  : 'bg-white/10 hover:bg-white/20'
+                  ? 'border-white bg-white text-black'
+                  : 'border-white/15 bg-black/55 text-white backdrop-blur-md hover:border-white/35 hover:bg-white/10'
               }`}
             >
-              <AnimatePresence mode="wait" initial={false}>
-                {inList ? (
-                  <motion.span
-                    key="checked"
-                    initial={{ opacity: 0, scale: 0.6, rotate: -25 }}
-                    animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                    exit={{ opacity: 0, scale: 0.6, rotate: 25 }}
-                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                    className="flex items-center justify-center"
-                  >
-                    <Check className="h-5 w-5 stroke-[2.4]" aria-hidden="true" />
-                  </motion.span>
-                ) : (
-                  <motion.span
-                    key="plus"
-                    initial={{ opacity: 0, scale: 0.6, rotate: 25 }}
-                    animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                    exit={{ opacity: 0, scale: 0.6, rotate: -25 }}
-                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                    className="flex items-center justify-center"
-                  >
-                    <Plus className="h-5 w-5 stroke-[2.2]" aria-hidden="true" />
-                  </motion.span>
-                )}
-              </AnimatePresence>
+              {inList ? (
+                <Check className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />
+              ) : (
+                <Plus className="h-4 w-4 stroke-[2.2]" aria-hidden="true" />
+              )}
             </motion.button>
           </div>
         </motion.header>

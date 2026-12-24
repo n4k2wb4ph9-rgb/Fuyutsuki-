@@ -1,0 +1,29 @@
+name: Ensure Content Advisories JSON
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/data/contentAdvisories.json'
+      - 'scripts/ensure-content-advisories-json.py'
+      - '.github/workflows/ensure-content-advisories-json.yml'
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/ensure-content-advisories-json.py
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile || bun install
+      - run: bun run build
+      - run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo No changes && exit 0
+          git commit -m "fix(build): ensure contentAdvisories.json exists"
+          git push

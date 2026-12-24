@@ -49,3 +49,20 @@ The server trusts one reverse proxy hop for client IP detection. If deploying be
 ## GitHub automation
 
 Manual maintenance workflows validate generated changes and open reviewable pull requests rather than pushing directly to their base branch. Repository settings must allow GitHub Actions to create pull requests for these workflows to complete. Automated CI runs tests, typechecking, and the production build on pushes and pull requests.
+
+## Content advisory overrides
+
+Per-title severity levels are stored in `src/data/contentAdvisories.override.json` keyed by the anime's canonical Kitsu ID (`"kitsu:<id>"`):
+
+```json
+{
+  "kitsu:11614": {
+    "violence": "mild",
+    "profanity": "moderate",
+    "alcohol": "mild",
+    "frightening": "mild"
+  }
+}
+```
+
+Supported descriptor keys (`violence`, `profanity`, `alcohol`, `frightening`, `nudity`, `gore`) accept explicit severity strings (`"mild"`, `"moderate"`, `"severe"`). When no override entry exists, the player falls back to whitelisted AniList content tags (displayed without invented severity levels), then the age rating, and finally `"Not yet rated"`.

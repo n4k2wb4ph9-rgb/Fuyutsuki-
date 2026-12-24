@@ -1,0 +1,30 @@
+name: Restore Pre Liquid Glass Rating Badges
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/restore-pre-liquid-rating-badges.py'
+      - '.github/workflows/restore-pre-liquid-rating-badges.yml'
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: python3 scripts/restore-pre-liquid-rating-badges.py
+      - run: bun install --frozen-lockfile || bun install
+      - run: bun run build
+      - run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo No changes && exit 0
+          git commit -m "revert: rating badges to pre-Liquid-Glass (before 35f6bb7)"
+          git push

@@ -11,7 +11,6 @@ import {
 import type { AnimeEntry, EpisodeItem, SeasonData } from '../types/anime';
 import type { TitleLanguagePreference } from '../utils/settingsData';
 import { getAnimeDisplayTitle } from '../utils/animePresentation';
-import { resolveCardThumbnailUrl } from '../services/artworkResolver';
 
 export interface EpisodeCarouselProps {
   anime: AnimeEntry;
@@ -235,10 +234,10 @@ export function EpisodeCarousel({
         <div data-detail-menu className="relative inline-block">
           <motion.button
             type="button"
-            whileTap={{ scale: 0.96 }}
+            whileTap={{ scale: 0.97 }}
             onClick={onToggleSeasonMenu}
             aria-expanded={seasonMenuOpen}
-            className="mb-3.5 flex items-center gap-1.5 text-xl font-bold tracking-tight text-white transition-colors hover:text-white/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
+            className="mb-3.5 inline-flex items-center gap-1.5 rounded-lg border border-transparent py-1 pr-1 text-xl font-bold tracking-tight text-white transition-colors hover:text-white/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             <span>{currentSeason?.label || 'Season 1'}</span>
             <ChevronsUpDown className="h-4 w-4 text-gray-400" aria-hidden="true" />
@@ -247,13 +246,13 @@ export function EpisodeCarousel({
         <AnimatePresence>
           {seasonMenuOpen && (
             <motion.div
-              initial={{ opacity: 0, y: 6, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 6, scale: 0.97 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.14 }}
               role="menu"
               aria-label="Select season"
-              className="liquid-glass-surface absolute top-10 left-0 z-30 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl shadow-2xl"
+              className="absolute top-10 left-0 z-30 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-white/15 bg-[#0A0A0A] shadow-2xl"
             >
               {/* Soft top fade when scrolled down */}
               <div
@@ -279,24 +278,20 @@ export function EpisodeCarousel({
                       (entry) => entry.id === (season.animeId || season.id)
                     ) || anime;
                   const seasonDisplayTitle = getSeasonDisplayTitle(season);
-                  const showSubtitle = Boolean(
-                    season.title &&
-                      seasonDisplayTitle !==
-                        getAnimeDisplayTitle(seasonAnime, titleLanguage)
-                  );
-                  const isSeasonOwnEntry =
-                    season.seasonNumber === 1 ||
-                    Boolean(seasonAnime.id && seasonAnime.id !== anime.id);
-                  const thumbUrl = isSeasonOwnEntry
-                    ? resolveCardThumbnailUrl({
-                        preferredPosterUrl: season.posterUrl,
-                        anilistPoster: seasonAnime.anilistPoster,
-                        posterUrl: season.posterUrl || seasonAnime.posterUrl,
-                        anikuraPoster: seasonAnime.anikuraPoster,
-                      })
-                    : resolveCardThumbnailUrl({
-                        posterUrl: season.posterUrl,
-                      });
+                  const epCount =
+                    season.episodeCount ??
+                    (season.episodes?.length || 0);
+                  const subParts: string[] = [];
+                  const seriesSubtitle =
+                    seasonDisplayTitle ||
+                    getAnimeDisplayTitle(seasonAnime, titleLanguage) ||
+                    season.title ||
+                    '';
+                  if (seriesSubtitle) subParts.push(seriesSubtitle);
+                  if (epCount > 0) {
+                    subParts.push(`${epCount} ${epCount === 1 ? 'Episode' : 'Episodes'}`);
+                  }
+                  const subtitleLine = subParts.join(' · ');
 
                   return (
                     <button
@@ -308,31 +303,28 @@ export function EpisodeCarousel({
                         setOpenMenuEpisode(null);
                         onSelectSeason(season);
                       }}
-                      className={`flex w-full items-center gap-3 px-3.5 py-2 text-left transition-colors hover:bg-white/10 ${
-                        isSelected ? 'bg-white/10 text-[#0A84FF]' : 'text-white'
+                      className={`flex w-full items-center justify-between gap-3 border-b border-white/10 px-4 py-3 text-left last:border-b-0 transition-colors ${
+                        isSelected
+                          ? 'bg-white/10 text-white'
+                          : 'bg-[#0A0A0A] text-white hover:bg-white/[0.06]'
                       }`}
                     >
-                      {thumbUrl && (
-                        <div className="aspect-[2/3] w-8 shrink-0 overflow-hidden rounded-md bg-white/10">
-                          <img
-                            src={thumbUrl}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover"
-                          />
-                        </div>
-                      )}
                       <div className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold">
-                          {season.label}
+                        <span className="block truncate text-sm font-bold text-white">
+                          {season.label || `Season ${season.seasonNumber}`}
                         </span>
-                        {showSubtitle && (
-                          <span className="block truncate text-[11px] font-medium text-white/60">
-                            {seasonDisplayTitle}
+                        {subtitleLine && (
+                          <span className="mt-0.5 block truncate text-xs text-gray-400 tabular-nums">
+                            {subtitleLine}
                           </span>
                         )}
                       </div>
-                      {isSelected && <Check className="h-4 w-4 shrink-0" />}
+                      {isSelected && (
+                        <Check
+                          className="h-4 w-4 shrink-0 text-white stroke-[2.5]"
+                          aria-hidden="true"
+                        />
+                      )}
                     </button>
                   );
                 })}
@@ -422,7 +414,7 @@ export function EpisodeCarousel({
               }}
               className="relative w-[80vw] max-w-[320px] shrink-0 snap-start sm:w-[300px]"
             >
-              <div className="group relative aspect-video w-full overflow-hidden rounded-2xl bg-white/5">
+              <div className="group relative aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-[#0A0A0A]">
                 <EpisodeThumbnail
                   primarySrc={cardImage}
                   fallbackPosterUrl={fallbackPosterUrl}
@@ -435,10 +427,10 @@ export function EpisodeCarousel({
                 {/* Crisp inset card border painted above image & scrim so it never clips */}
                 <span
                   aria-hidden="true"
-                  className={`pointer-events-none absolute inset-0 z-20 rounded-2xl transition-shadow ${
+                  className={`pointer-events-none absolute inset-0 z-20 rounded-xl transition-shadow ${
                     !isMovie && isCurrent
-                      ? 'ring-2 ring-inset ring-white/85'
-                      : 'ring-1 ring-inset ring-white/15'
+                      ? 'ring-2 ring-inset ring-white/90'
+                      : 'ring-1 ring-inset ring-white/12'
                   }`}
                 />
 

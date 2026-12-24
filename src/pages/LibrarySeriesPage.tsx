@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Layers } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
 import { ArtworkDisplay } from '../components/ArtworkDisplay';
+import { AnimeCoverTrigger } from '../components/AnimeCoverTrigger';
 import {
   AnimeTitleText,
   useAnimeTitleResolver,
@@ -21,6 +22,7 @@ import {
 } from '../utils/libraryData';
 
 export function LibrarySeriesPage() {
+  const navigate = useNavigate();
   const getAnimeTitle = useAnimeTitleResolver();
   const [searchParams, setSearchParams] = useSearchParams();
   const downloadedOnly = searchParams.get('downloaded') === '1';
@@ -255,9 +257,10 @@ export function LibrarySeriesPage() {
           <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
             {seriesList.map((anime) => (
               <motion.div key={anime.id} whileTap={{ scale: 0.97 }}>
-                <Link
-                  to={`/anime/${anime.id}`}
-                  state={{ anime }}
+                <AnimeCoverTrigger
+                  anime={anime}
+                  onActivate={() => navigate(`/anime/${anime.id}`, { state: { anime } })}
+                  ariaLabel={getAnimeTitle(anime)}
                   className="group block"
                 >
                   <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[#1C1C1E] ring-1 ring-white/10">
@@ -281,7 +284,7 @@ export function LibrarySeriesPage() {
                   <p className="truncate text-[13px] text-gray-400">
                     {anime.studio}
                   </p>
-                </Link>
+                </AnimeCoverTrigger>
               </motion.div>
             ))}
           </div>

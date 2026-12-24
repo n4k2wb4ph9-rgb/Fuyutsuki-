@@ -121,8 +121,6 @@ export function buildHeroCrossfadeKey(
 }
 
 export function resolveCardThumbnailUrl(source?: {
-  /** Explicit season-scoped poster supplied by the active carousel item. */
-  preferredPosterUrl?: string;
   anilistPoster?: string;
   posterUrl?: string;
   anikuraPoster?: string;
@@ -134,18 +132,12 @@ export function resolveCardThumbnailUrl(source?: {
     const trimmed = typeof value === 'string' ? value.trim() : '';
     return trimmed || undefined;
   };
-  const preferredPoster = clean(source.preferredPosterUrl);
-  if (preferredPoster) return preferredPoster;
-
   const isTmdbUrl = (value?: string) => Boolean(value && /image\.tmdb\.org\/t\/p\//i.test(value));
-  const tmdbPoster = [source.posterUrl, source.anikuraPoster, source.anilistPoster]
-    .map(clean)
-    .find(isTmdbUrl);
-  if (tmdbPoster) return tmdbPoster;
-
   const anilistPoster = clean(source.anilistPoster);
   if (anilistPoster) return anilistPoster;
-  return clean(source.posterUrl) || clean(source.anikuraPoster);
+  const primaryPoster = clean(source.posterUrl);
+  if (primaryPoster && !isTmdbUrl(primaryPoster)) return primaryPoster;
+  return clean(source.anikuraPoster) || primaryPoster;
 }
 
 export function resolveSeasonFallbackArtwork(params: {

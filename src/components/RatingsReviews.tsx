@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ChevronRight, Pencil, Star } from 'lucide-react';
 import {
-  STAR_ROWS,
   applyUserRating,
   computeRatingSummary,
   formatRelativeTime,
@@ -14,20 +14,29 @@ import {
   type AnimeReviewsData,
   type StarRating,
 } from '../utils/reviewsStorage';
+import { StarRatingRow } from './StarRatingRow';
 import { WriteReviewModal } from './WriteReviewModal';
 
 export interface RatingsReviewsProps {
   animeId: string;
+  routeAnimeId?: string;
   animeTitle: string;
   username?: string;
   isAuthenticated: boolean;
   onNotify?: (message: string) => void;
 }
 
-const RATING_STARS: readonly StarRating[] = [1, 2, 3, 4, 5];
+const BUCKET_ROWS: ReadonlyArray<{ label: string; scores: readonly StarRating[] }> = [
+  { label: '9–10', scores: [9, 10] },
+  { label: '7–8', scores: [7, 8] },
+  { label: '5–6', scores: [5, 6] },
+  { label: '3–4', scores: [3, 4] },
+  { label: '1–2', scores: [1, 2] },
+];
 
 export function RatingsReviews({
   animeId,
+  routeAnimeId,
   animeTitle,
   username,
   isAuthenticated,
@@ -40,18 +49,23 @@ export function RatingsReviews({
   const [userRating, setUserRating] = useState<StarRating | null>(() =>
     loadUserAnimeRating(animeId)
   );
-  const [hoveredStar, setHoveredStar] = useState<number | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
-  // Reload persisted data whenever the active anime/season ID changes.
   useEffect(() => {
     setReviewsData(loadAnimeReviewsData(animeId));
     setUserRating(loadUserAnimeRating(animeId));
-    setHoveredStar(null);
     setModalOpen(false);
   }, [animeId]);
 
-  // When the user logs out, keep reviews intact but clear their own rating highlight.
+  useEffect(() => {
+    const syncRating = () => {
+      setReviewsData(loadAnimeReviewsData(animeId));
+      setUserRating(loadUserAnimeRating(animeId));
+    };
+    window.addEventListener('fuyutsuki:rating-updated', syncRating);
+    return () => window.removeEventListener('fuyutsuki:rating-updated', syncRating);
+  }, [animeId]);
+
   useEffect(() => {
     if (!isAuthenticated) {
       setUserRating(loadUserAnimeRating(animeId));
@@ -59,23 +73,24 @@ export function RatingsReviews({
   }, [isAuthenticated, animeId]);
 
   const summary = useMemo(() => computeRatingSummary(reviewsData), [reviewsData]);
-  const displayScore =
-    summary.totalCount > 0 ? summary.average.toFixed(1) : '0.0';
+  const hasRatings = summary.totalCount > 0 || reviewsData.reviews.length > 0;
+  const displayScore = summary.totalCount > 0 ? summary.average.toFixed(1) : '0.0';
   const ratingsCountLabel = `${summary.totalCount} ${
     summary.totalCount === 1 ? 'Rating' : 'Ratings'
   }`;
 
-  const handleRate = (star: StarRating) => {
-    const nextData = applyUserRating(reviewsData, star, userRating);
+  const handleRate = (score: StarRating) => {
+    const nextData = applyUserRating(reviewsData, score, userRating);
     setReviewsData(nextData);
-    setUserRating(star);
+    setUserRating(score);
     saveAnimeReviewsData(animeId, nextData);
-    saveUserAnimeRating(animeId, star);
-    onNotify?.(`Rated ${star} ${star === 1 ? 'star' : 'stars'}`);
+    saveUserAnimeRating(animeId, score);
+    window.dispatchEvent(new CustomEvent('fuyutsuki:rating-updated', { detail: { animeId, rating: score } }));
+    onNotify?.(`Rated ${score}/10`);
   };
 
   const handleSubmitReview = (payload: { rating: StarRating; text: string }) => {
-    const authorName = username?.trim() || 'You';
+    const authorName = username?.trim() || 'Your review';
     const { nextData } = prependReview(
       reviewsData,
       {
@@ -89,181 +104,180 @@ export function RatingsReviews({
     setUserRating(payload.rating);
     saveAnimeReviewsData(animeId, nextData);
     saveUserAnimeRating(animeId, payload.rating);
+    window.dispatchEvent(new CustomEvent('fuyutsuki:rating-updated', { detail: { animeId, rating: payload.rating } }));
     onNotify?.('Review posted');
   };
 
-  const activeRateValue = hoveredStar ?? userRating ?? 0;
+  const targetRouteId = routeAnimeId || animeId;
+
+  const renderStarPicker = () => (
+    <StarRatingRow
+      value={userRating}
+      onRate={handleRate}
+      ariaLabel={`Rate ${animeTitle}`}
+    />
+  );
 
   return (
     <>
       <section aria-labelledby="heading-ratings-reviews" className="mt-8 text-left">
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <h2
-            id="heading-ratings-reviews"
-            className="flex items-center gap-1 text-xl font-bold tracking-tight text-white"
+        {/* Header Row + Divider */}
+        <div className="border-b border-white/10 pb-3">
+          <Link
+            to={`/anime/${targetRouteId}/reviews`}
+            state={{ reviewKey: animeId, title: animeTitle }}
+            className="group inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-white"
           >
-            <span>Ratings &amp; reviews</span>
-            <ChevronRight className="h-5 w-5 text-gray-400" aria-hidden="true" />
-          </h2>
-        </div>
-
-        {/* 2-Column Summary Block */}
-        <div className="grid grid-cols-[auto_1fr] items-center gap-6 sm:gap-10">
-          <div className="min-w-[84px] text-center">
-            <div className="text-5xl leading-none font-black tracking-tight text-white tabular-nums">
-              {displayScore}
-            </div>
-            <p className="mt-1.5 text-sm font-medium text-gray-400">out of 5</p>
-          </div>
-
-          <div className="min-w-0">
-            <div className="space-y-1.5">
-              {STAR_ROWS.map((rowStars) => {
-                const percent = summary.percentages[rowStars];
-                return (
-                  <div
-                    key={rowStars}
-                    className="grid grid-cols-[54px_1fr] items-center gap-2.5"
-                  >
-                    <div
-                      className="flex items-center justify-end gap-[2px]"
-                      aria-hidden="true"
-                    >
-                      {Array.from({ length: rowStars }).map((_, idx) => (
-                        <Star
-                          key={idx}
-                          className="h-2 w-2 fill-gray-400 text-gray-400"
-                        />
-                      ))}
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                      <motion.div
-                        initial={false}
-                        animate={{ width: `${percent}%` }}
-                        transition={{
-                          duration: shouldReduceMotion ? 0.01 : 0.35,
-                          ease: [0.22, 1, 0.36, 1],
-                        }}
-                        className="h-full rounded-full bg-white"
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <p className="mt-2.5 text-right text-xs font-medium text-gray-400 tabular-nums">
-              {ratingsCountLabel}
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-5 border-t border-white/10 pt-4">
-          {/* Tap to Rate Row */}
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-[15px] font-medium text-gray-300">
-              Tap to Rate
-            </span>
-            <div
-              className="flex items-center gap-1.5 sm:gap-2"
-              onMouseLeave={() => setHoveredStar(null)}
+            <h2
+              id="heading-ratings-reviews"
+              className="text-xl font-bold tracking-tight text-white group-hover:underline"
             >
-              {RATING_STARS.map((star) => {
-                const filled = star <= activeRateValue;
-                return (
-                  <motion.button
-                    key={star}
-                    type="button"
-                    whileTap={{ scale: 0.85 }}
-                    onMouseEnter={() => setHoveredStar(star)}
-                    onClick={() => handleRate(star)}
-                    aria-label={`Rate ${star} out of 5 stars`}
-                    aria-pressed={userRating === star}
-                    className="rounded-lg p-1 transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-white/70"
-                  >
-                    <Star
-                      className={`h-6 w-6 transition-colors ${
-                        filled
-                          ? 'fill-white text-white'
-                          : 'fill-transparent text-white/45'
-                      }`}
-                      strokeWidth={1.65}
-                      aria-hidden="true"
-                    />
-                  </motion.button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Write a review button */}
-          <button
-            type="button"
-            onClick={() => setModalOpen(true)}
-            className="mt-4 inline-flex items-center gap-2 rounded-lg py-1 text-sm font-semibold text-white transition-colors hover:text-white/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
-          >
-            <Pencil className="h-4 w-4 text-white" aria-hidden="true" />
-            <span>Write a review</span>
-          </button>
+              Ratings &amp; reviews
+            </h2>
+            <ChevronRight
+              className="h-5 w-5 text-gray-400 transition-transform group-hover:translate-x-0.5 group-hover:text-white"
+              aria-hidden="true"
+            />
+          </Link>
         </div>
 
-        {/* Review Cards Row or Empty State */}
-        <div className="scrollbar-hidden -mx-4 mt-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:scroll-px-8 sm:px-8">
-          {reviewsData.reviews.length === 0 ? (
-            <div className="w-full min-w-[280px] rounded-2xl bg-white/[0.06] px-5 py-7 text-center sm:max-w-md">
-              <p className="text-sm font-medium text-gray-400">
-                No reviews yet. Be the first to review.
-              </p>
-            </div>
-          ) : (
-            reviewsData.reviews.map((review, index) => (
-              <motion.article
-                key={review.id}
-                initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  duration: 0.28,
-                  delay: shouldReduceMotion ? 0 : Math.min(index * 0.04, 0.24),
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-                className="flex min-w-[300px] max-w-[320px] shrink-0 snap-start flex-col rounded-2xl bg-white/[0.06] p-4"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="truncate text-sm font-bold text-white">
-                    {review.username}
-                  </h3>
-                  <time
-                    dateTime={new Date(review.createdAt).toISOString()}
-                    className="shrink-0 text-xs text-gray-400 tabular-nums"
-                  >
-                    {formatRelativeTime(review.createdAt)}
-                  </time>
-                </div>
-
-                <div
-                  className="mt-1.5 flex items-center gap-0.5"
-                  aria-label={`${review.rating} out of 5 stars`}
-                >
-                  {RATING_STARS.map((star) => (
-                    <Star
-                      key={star}
-                      className={`h-3.5 w-3.5 ${
-                        star <= review.rating
-                          ? 'fill-white text-white'
-                          : 'fill-transparent text-white/25'
-                      }`}
-                      strokeWidth={1.6}
-                      aria-hidden="true"
-                    />
-                  ))}
-                </div>
-
-                <p className="mt-2.5 line-clamp-3 text-sm leading-relaxed text-gray-400">
-                  {review.text}
+        {!hasRatings ? (
+          <div className="py-4">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-[15px] font-semibold text-white">
+                  Be the first to rate
                 </p>
-              </motion.article>
-            ))
-          )}
-        </div>
+                <p className="mt-0.5 truncate text-[13px] text-gray-400">
+                  {animeTitle}
+                </p>
+              </div>
+              {renderStarPicker()}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setModalOpen(true)}
+              className="mt-4 inline-flex items-center gap-2 rounded-lg border border-white/12 bg-[#111111] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white hover:text-black"
+            >
+              <Pencil className="h-4 w-4" aria-hidden="true" />
+              <span>Write a review</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="mt-4 grid grid-cols-[auto_1fr] items-center gap-6 sm:gap-10">
+              <div className="min-w-[84px] text-center">
+                <div className="text-5xl leading-none font-black tracking-tight text-white tabular-nums">
+                  {displayScore}
+                </div>
+                <p className="mt-1.5 text-sm font-medium text-gray-400">
+                  out of 10
+                </p>
+              </div>
+
+              <div className="min-w-0">
+                <div className="space-y-1.5">
+                  {BUCKET_ROWS.map((row) => {
+                    const count = row.scores.reduce(
+                      (acc, s) => acc + summary.distribution[s],
+                      0
+                    );
+                    const percent =
+                      summary.totalCount > 0
+                        ? Math.round((count / summary.totalCount) * 100)
+                        : 0;
+                    return (
+                      <div
+                        key={row.label}
+                        className="grid grid-cols-[44px_1fr] items-center gap-2.5"
+                      >
+                        <span className="text-right text-[11px] font-medium text-gray-400 tabular-nums">
+                          {row.label}
+                        </span>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                          <motion.div
+                            initial={false}
+                            animate={{ width: `${percent}%` }}
+                            transition={{
+                              duration: shouldReduceMotion ? 0.01 : 0.35,
+                              ease: [0.22, 1, 0.36, 1],
+                            }}
+                            className="h-full rounded-full bg-white"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="mt-2.5 text-right text-xs font-medium text-gray-400 tabular-nums">
+                  {ratingsCountLabel}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 border-t border-white/10 pt-4">
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-[15px] font-medium text-gray-300">
+                  Tap to Rate
+                </span>
+                {renderStarPicker()}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setModalOpen(true)}
+                className="mt-4 inline-flex items-center gap-2 rounded-lg border border-white/12 bg-[#111111] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white hover:text-black"
+              >
+                <Pencil className="h-4 w-4" aria-hidden="true" />
+                <span>Write a review</span>
+              </button>
+            </div>
+
+            {reviewsData.reviews.length > 0 && (
+              <div className="scrollbar-hidden -mx-4 mt-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:scroll-px-8 sm:px-8">
+                {reviewsData.reviews.map((review, index) => (
+                  <motion.article
+                    key={review.id}
+                    initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: 0.28,
+                      delay: shouldReduceMotion ? 0 : Math.min(index * 0.04, 0.24),
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                    className="flex min-w-[290px] max-w-[320px] shrink-0 snap-start flex-col rounded-xl border border-white/10 bg-[#0A0A0A] p-4"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="truncate text-sm font-bold text-white">
+                        {review.username === 'You' ? 'Your review' : review.username}
+                      </h3>
+                      <time
+                        dateTime={new Date(review.createdAt).toISOString()}
+                        className="shrink-0 text-xs text-gray-400 tabular-nums"
+                      >
+                        {formatRelativeTime(review.createdAt).toLowerCase()}
+                      </time>
+                    </div>
+
+                    <div
+                      className="mt-1.5 inline-flex items-center gap-1 text-xs font-bold text-white tabular-nums"
+                      aria-label={`${review.rating} out of 10`}
+                    >
+                      <Star className="h-3.5 w-3.5 fill-white text-white" aria-hidden="true" />
+                      <span>{review.rating}</span>
+                      <span className="font-normal text-gray-400">/ 10</span>
+                    </div>
+
+                    <p className="mt-2.5 line-clamp-3 text-sm leading-relaxed text-white/80">
+                      {review.text}
+                    </p>
+                  </motion.article>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </section>
 
       <WriteReviewModal

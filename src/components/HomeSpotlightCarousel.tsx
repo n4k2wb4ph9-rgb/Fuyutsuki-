@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ChevronRight, Tv } from 'lucide-react';
 import type { AnimeEntry } from '../types/anime';
-import { TmdbPosterArtwork } from './TmdbPosterArtwork';
+import { ArtworkDisplay } from './ArtworkDisplay';
 import { HeroTitle } from './HeroTitle';
+import { AnimeCoverTrigger } from './AnimeCoverTrigger';
 import { useAppState } from '../context/AppStateContext';
 import { useAnimeTitleLogo } from '../hooks/useAnimeTitleLogo';
 import { getAnimeDisplayTitle } from '../utils/animePresentation';
@@ -17,6 +18,7 @@ interface SpotlightCardProps {
 }
 
 function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
+  const navigate = useNavigate();
   const { settings } = useAppState();
   const displayTitle = getAnimeDisplayTitle(anime, settings.titleLanguage);
   const logoUrl = useAnimeTitleLogo(anime);
@@ -26,32 +28,42 @@ function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
 
   return (
     <motion.div
-      whileHover={{ scale: 1.015 }}
+      whileHover={{ scale: 1.02, y: -2 }}
       whileTap={{ scale: 0.985 }}
-      className="w-[min(82vw,320px)] shrink-0 snap-start"
+      transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+      className="w-[300px] shrink-0 sm:w-[340px]"
     >
-      <Link
-        to={`/anime/${anime.id}`}
-        state={{ anime }}
-        aria-label={`${displayTitle} — ${callout.callout}`}
-        className="group relative block aspect-[2/3] w-full overflow-hidden rounded-[22px] border border-white/14 bg-[#141416] text-left shadow-[0_18px_42px_rgba(0,0,0,0.65)] focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+      <AnimeCoverTrigger
+        anime={anime}
+        onActivate={() => navigate(`/anime/${anime.id}`, { state: { anime } })}
+        ariaLabel={`${displayTitle} — ${callout.callout}`}
+        className="group relative block aspect-[2/3] w-full overflow-hidden rounded-[22px] border border-white/12 bg-[#0A0A0A] text-left shadow-[0_20px_48px_rgba(0,0,0,0.68)] ring-1 ring-white/10 ring-inset transition-shadow duration-300 hover:shadow-[0_26px_58px_rgba(0,0,0,0.82)]"
       >
-        <TmdbPosterArtwork
-          anime={anime}
-          fallbackImageUrl={anime.posterUrl || anime.heroUrl || anime.bannerImage}
+        <ArtworkDisplay
+          imageUrl={anime.posterUrl || anime.heroUrl || anime.bannerImage}
           alt={displayTitle}
-          className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
+          anime={anime}
+          artTheme={anime.artTheme}
+          variant="poster"
+          className="h-full w-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.035]"
         />
 
         {/* Deep cinematic bottom gradient scrim */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-black/78 via-45% to-transparent"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-black/75 via-44% to-transparent"
+        />
+
+        {/* Hairline Apple TV top inner specular highlight */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[21px]"
+          style={{ boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.2)' }}
         />
 
         {/* Editorial Bottom-Left Content Lockup */}
         <div className="absolute right-5 bottom-5 left-5 flex flex-col items-start text-left sm:right-6 sm:bottom-6 sm:left-6">
-          <span className="mb-2.5 inline-flex items-center rounded-full border border-white/16 bg-white/16 px-3 py-1 text-[12px] font-semibold tracking-tight text-white backdrop-blur-md">
+          <span className="mb-2 text-[11px] font-semibold tracking-[0.12em] text-white/75 uppercase">
             {callout.kicker}
           </span>
 
@@ -65,21 +77,18 @@ function SpotlightCard({ anime, index, categoryLabel }: SpotlightCardProps) {
             onLogoError={() => setLogoFailed(true)}
           />
 
-          <div className="mt-2 flex items-center gap-2 text-[13px] font-semibold tracking-tight text-white/95">
-            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/18 text-white">
+          <div className="mt-2.5 flex items-center gap-2 text-[13px] font-medium tracking-tight text-white/85">
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/14 text-white backdrop-blur-sm">
               <Tv className="h-3 w-3" aria-hidden="true" />
             </span>
-            <span className="min-w-0 flex-1 truncate">{callout.metaLine}</span>
+            <span className="truncate">{callout.metaLine}</span>
           </div>
 
-          <p className="mt-1.5 line-clamp-2 break-words text-[15px] font-bold tracking-tight text-white">
+          <p className="mt-1.5 text-[15px] font-semibold tracking-tight text-white">
             {callout.callout}
           </p>
         </div>
-      </Link>
-      <p className="mt-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-white">
-        {displayTitle}
-      </p>
+      </AnimeCoverTrigger>
     </motion.div>
   );
 }
@@ -103,7 +112,7 @@ export function HomeSpotlightCarousel({
 
   return (
     <section aria-labelledby={id}>
-      <div>
+      <div className="px-5 sm:px-8">
         {seeAllTo ? (
           <Link
             to={seeAllTo}
@@ -130,7 +139,7 @@ export function HomeSpotlightCarousel({
         )}
       </div>
 
-      <div className="scrollbar-hide flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-3 pr-1">
+      <div className="scrollbar-hide flex gap-3.5 overflow-x-auto px-5 pb-2 sm:gap-4 sm:px-8">
         {items.map((anime, index) => (
           <SpotlightCard
             key={`${id}-${anime.id}`}

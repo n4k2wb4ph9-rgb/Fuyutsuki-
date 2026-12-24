@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { fetchAnimeById } from '../api/anilist';
 import { useAppState } from '../context/AppStateContext';
 import { getSavedResumeTime } from '../utils/catalog';
 import {
@@ -20,7 +21,10 @@ export function LiquidGlassVideoPlayer() {
     closePlayer,
     openPlayer,
     getAnimeById,
+    registerEntries,
+    catalogMap,
     settings,
+    updateSettings,
     updateSubtitles,
     watchHistory,
     recordWatchHistory,
@@ -29,6 +33,7 @@ export function LiquidGlassVideoPlayer() {
     isEpisodeWatched,
     toggleEpisodeWatched,
     showToast,
+    recordCompletionIfFinal,
   } = useAppState();
 
   const [audioMode, setAudioMode] = useState<'SUB' | 'DUB'>(settings.defaultAudio);
@@ -38,15 +43,70 @@ export function LiquidGlassVideoPlayer() {
       : settings.preferredServerSub
   );
 
+  useEffect(() => {
+    setAudioMode(settings.defaultAudio);
+  }, [settings.defaultAudio]);
+
+  useEffect(() => {
+    const nextProvider =
+      settings.defaultAudio === 'DUB'
+        ? settings.preferredServerDub
+        : settings.preferredServerSub;
+    setProvider(nextProvider);
+  }, [settings.defaultAudio, settings.preferredServerDub, settings.preferredServerSub]);
+
+  // Ensure activePlayer always hydrates metadata if triggered before catalog loaded it
+  useEffect(() => {
+    if (!activePlayer?.animeId) return;
+    if (catalogMap[activePlayer.animeId]) return;
+    const numericId = Number(activePlayer.animeId);
+    if (!Number.isInteger(numericId) || numericId <= 0) return;
+
+    const controller = new AbortController();
+    fetchAnimeById(numericId, controller.signal)
+      .then((entry) => {
+        if (!controller.signal.aborted && entry) {
+          registerEntries([entry]);
+        }
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [activePlayer?.animeId, catalogMap, registerEntries]);
+
   const anime = activePlayer ? getAnimeById(activePlayer.animeId) : undefined;
   const displayTitle = anime ? getAnimeDisplayTitle(anime, settings.titleLanguage) : '';
   const seasonData =
     (anime?.seasons ?? []).find((s) => s.seasonNumber === activePlayer?.season) ??
     (anime?.seasons ?? [])[0];
-  const episodes = seasonData?.episodes ?? [];
-  const episode =
-    episodes.find((ep) => ep.number === activePlayer?.episodeNumber) ??
-    episodes[0];
+  const rawEpisodes = seasonData?.episodes ?? [];
+  const episodes = useMemo(() => {
+    if (settings.showFillerEpisodes) return rawEpisodes;
+    return rawEpisodes.filter((ep) => {
+      const flagged = (ep as unknown as { isFiller?: boolean; filler?: boolean });
+      if (flagged.isFiller || flagged.filler) return false;
+      return !/\(filler\)|\[filler\]/i.test(ep.title || '');
+    });
+  }, [rawEpisodes, settings.showFillerEpisodes]);
+  const episode = useMemo(() => {
+    if (!activePlayer || !anime) return undefined;
+    const matched =
+      episodes.find((ep) => ep.number === activePlayer.episodeNumber) ??
+      rawEpisodes.find((ep) => ep.number === activePlayer.episodeNumber) ??
+      episodes[0] ??
+      rawEpisodes[0];
+    if (matched) return matched;
+    return {
+      number: activePlayer.episodeNumber,
+      title:
+        anime.mediaFormat === 'MOVIE'
+          ? anime.subtitle || 'Feature Film'
+          : `Episode ${activePlayer.episodeNumber}`,
+      duration: `${anime.episodeDurationMinutes ?? 24}m`,
+      description: anime.synopsis || '',
+      artTheme: anime.artTheme,
+    };
+  }, [activePlayer, anime, episodes, rawEpisodes]);
   const playerArtwork = anime
     ? getAnimeArtworkUrl(
         anime,
@@ -75,9 +135,15 @@ export function LiquidGlassVideoPlayer() {
     );
   }, [activePlayer, anime]);
 
-  const nextEpisode = episode
-    ? episodes.find((ep) => ep.number === episode.number + 1)
-    : undefined;
+  const isMovie = anime?.mediaFormat === 'MOVIE';
+  const totalEps =
+    seasonData?.episodeCount ??
+    (seasonData?.episodes.length ? seasonData.episodes.length : undefined) ??
+    anime?.totalEpisodes;
+  const nextEpisode = useMemo(() => {
+    if (!episode || isMovie) return undefined;
+    return episodes.find((ep) => ep.number > episode.number);
+  }, [episodes, episode, isMovie]);
 
   return (
     <AnimatePresence>
@@ -99,15 +165,43 @@ export function LiquidGlassVideoPlayer() {
             malId={anime.malId}
             kitsuId={anime.kitsuId}
             title={displayTitle}
+            logoUrl={seasonData?.logoUrl || anime.logoUrl}
             releaseYear={anime.releaseYear}
             badges={anime.badges}
+            seasonNumber={activePlayer.season}
             episodeNumber={episode.number}
+            episodeTitle={episode.title}
+            episodeDescription={episode.description}
             episodeLabel={
               anime.mediaFormat === 'MOVIE'
                 ? anime.subtitle || 'Feature Film'
                 : `S${activePlayer.season} E${episode.number} · ${episode.title}`
             }
             posterUrl={playerArtwork}
+            contentAdvisories={anime.contentAdvisories}
+            isMovie={isMovie}
+            ageRating={anime.rating}
+            playbackSpeed={settings.playbackSpeed ?? 1}
+            onPlaybackSpeedChange={(speed) => updateSettings({ playbackSpeed: speed })}
+            getEpisodeProgress={(sNum, eNum) => {
+              const match = watchHistory.find(
+                (item) =>
+                  item.animeId === anime.id &&
+                  item.season === sNum &&
+                  (item.episodeNumber ?? item.episode) === eNum
+              );
+              return match?.progress ?? 0;
+            }}
+            isEpisodeWatched={(sNum, eNum) => isEpisodeWatched(anime.id, sNum, eNum)}
+            nextEpisodeInfo={
+              nextEpisode
+                ? {
+                    episodeNumber: nextEpisode.number,
+                    title: nextEpisode.title || `Episode ${nextEpisode.number}`,
+                    imageUrl: nextEpisode.imageUrl,
+                  }
+                : undefined
+            }
             audioMode={audioMode}
             onAudioModeChange={(mode) => {
               setAudioMode(mode);
@@ -128,6 +222,10 @@ export function LiquidGlassVideoPlayer() {
             onSubtitleAppearanceChange={(nextAppearance) =>
               updateSubtitles({ playerAppearance: nextAppearance })
             }
+            videoTuning={settings.videoTuning}
+            onVideoTuningChange={(nextTuning) =>
+              updateSettings({ videoTuning: nextTuning })
+            }
             volumeBoost={settings.volumeBoost}
             seekStepSeconds={settings.seekStepSeconds || 10}
             nextEpisodeLabel={
@@ -146,9 +244,13 @@ export function LiquidGlassVideoPlayer() {
             onToggleWatched={() =>
               toggleEpisodeWatched(anime.id, activePlayer.season, episode.number)
             }
+            seasons={anime.seasons ?? []}
             episodes={episodes}
             onSelectEpisode={(epNum) =>
               openPlayer(anime.id, activePlayer.season, epNum)
+            }
+            onSelectSeasonEpisode={(nextSeason, nextEp) =>
+              openPlayer(anime.id, nextSeason, nextEp)
             }
             onOpenAnimeDetails={() => {
               closePlayer();
@@ -168,6 +270,19 @@ export function LiquidGlassVideoPlayer() {
                 title: anime.title,
                 heroUrl: anime.heroUrl || anime.bannerImage || anime.posterUrl,
                 posterUrl: anime.posterUrl,
+                logoUrl: seasonData?.logoUrl || anime.logoUrl,
+                isMovie,
+                totalEpisodes: totalEps,
+              });
+              recordCompletionIfFinal({
+                animeId: anime.id,
+                totalEpisodes: totalEps,
+                animeStatus: anime.status,
+                isMovie,
+                currentEpisode: episode.number,
+                currentTime: curTime,
+                duration: dur,
+                ended: progressPercent >= 100,
               });
             }}
             onNotify={showToast}

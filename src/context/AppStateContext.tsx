@@ -9,12 +9,18 @@ import {
 } from '../utils/settingsData';
 export type { AppSettingsState, SettingsTab, SubtitleStyleSettings } from '../utils/settingsData';
 import { clearAllUserRatingHighlights } from '../utils/reviewsStorage';
+import {
+  canAutoCompleteOnWatch,
+  formatCardDate,
+  shouldPreserveCompletedAt,
+} from '../utils/collectibleCard';
 import React, {
   createContext,
   useContext,
   useState,
   useEffect,
   useCallback,
+  useMemo,
   useRef,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -34,6 +40,7 @@ import {
   CONTINUE_WATCHING_STORAGE_KEY,
   filterHeroBannerItems,
   normalizeWatchHistoryList,
+  removeAnimeFromWatchHistory,
   removeWatchHistoryEntry,
   setAnimeWatchStatus,
   toggleLibraryId,
@@ -42,6 +49,7 @@ import {
   type WatchStatus,
   WATCH_STATUS_LABELS,
 } from '../utils/catalog';
+import { advanceOrCompleteWatchHistory } from '../utils/continueWatchingData';
 import {
   signupWithEmail as apiSignup,
   loginWithEmail as apiLogin,
@@ -137,17 +145,24 @@ interface AppStateContextValue {
   watchHistory: WatchHistoryRecord[];
   recordWatchHistory: (entry: Omit<WatchHistoryRecord, 'watchedAt'>) => void;
   removeHistoryItem: (animeId: string, season: number, episodeNumber: number) => void;
+  removeAnimeHistory: (animeId: string) => void;
+  markContinueEpisodeWatched: (params: {
+    animeId: string;
+    season: number;
+    episodeNumber: number;
+    totalEpisodes?: number;
+    isMovie?: boolean;
+    durationSeconds?: number;
+    title?: string;
+    heroUrl?: string;
+    posterUrl?: string;
+    logoUrl?: string;
+    hasNextSeason?: boolean;
+  }) => void;
   clearWatchHistory: () => void;
   watchedEpisodes: Record<string, boolean>;
   toggleEpisodeWatched: (animeId: string, season: number, episodeNumber: number) => void;
   isEpisodeWatched: (animeId: string, season: number, episodeNumber: number) => boolean;
-  toggleSeasonWatched: (
-    animeId: string,
-    season: number,
-    episodeNumbers: number[],
-    title?: string
-  ) => void;
-  isSeasonWatched: (animeId: string, season: number, episodeNumbers: number[]) => boolean;
   userProfile: UserProfileState;
   aniListLists: AniListUserList[];
   aniListFavorites: AnimeEntry[];
@@ -203,6 +218,30 @@ interface AppStateContextValue {
   showToast: (message: string) => void;
   playUiFeedbackSound: () => void;
   updateUserProfile: (partial: Partial<UserProfileState>) => void;
+  scheduledShowIds: string[];
+  toggleScheduleShow: (animeId: string, title?: string) => void;
+  isScheduledShow: (animeId: string) => boolean;
+  notifications: Array<{ id: string; title: string; body: string; timestamp: number; read: boolean; animeId?: string }>;
+  markNotificationRead: (id: string) => void;
+  clearAllNotifications: () => void;
+  hasUnreadNotifications: boolean;
+  completedAtMap: Record<string, number>;
+  getCompletedAt: (animeId: string) => number | null;
+  markAnimeCompleted: (animeId: string, title?: string) => { alreadyCompleted: boolean; completedAt: number };
+  recordCompletionIfFinal: (params: {
+    animeId: string;
+    totalEpisodes?: number | null;
+    animeStatus?: string | null;
+    isMovie?: boolean;
+    currentEpisode?: number | null;
+    currentTime?: number | null;
+    duration?: number | null;
+    ended?: boolean;
+  }) => void;
+  activeCard: { anime: AnimeEntry; sourceRect?: { left: number; top: number; width: number; height: number } | null } | null;
+  openCollectibleCard: (anime: AnimeEntry, sourceEl?: HTMLElement | null) => void;
+  closeCollectibleCard: () => void;
+  anyModalOpen: boolean;
 }
 
 const STORAGE_KEYS = {
@@ -214,6 +253,7 @@ const STORAGE_KEYS = {
   history: CONTINUE_WATCHING_STORAGE_KEY,
   settings: 'anikura_settings_v1',
   profile: 'anikura_profile_v1',
+  completedAt: 'fuyutsuki_completed_at_v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -654,17 +694,43 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       root.classList.add('dark');
     }
 
-    // Accent + palette CSS variables for Liquid Glass surfaces
-    root.style.setProperty('--anikura-accent', settings.accentColor || '#FFFFFF');
+    // Accent + palette CSS variables for global surfaces
+    const accentHex = settings.accentColor || '#FFFFFF';
+    const accentRgb = hexToRgbCss(accentHex);
+    root.style.setProperty('--anikura-accent', accentHex);
+    root.style.setProperty('--accent', accentHex);
     root.style.setProperty('--anikura-ambient-intensity', String((settings.ambientColorIntensity ?? 55) / 100));
-    root.style.setProperty('--anikura-accent-rgb', hexToRgbCss(settings.accentColor || '#FFFFFF'));
+    root.style.setProperty('--anikura-accent-rgb', accentRgb);
+    root.style.setProperty('--accent-rgb', accentRgb);
     const selectedPalette = PALETTE_PRESETS.find((palette) => palette.id === settings.palette);
-    root.style.setProperty('--anikura-palette-color', selectedPalette?.dotColor || settings.accentColor || '#F472B6');
+    root.style.setProperty('--anikura-palette-color', selectedPalette?.dotColor || accentHex);
     root.style.setProperty('--anikura-palette-tint', selectedPalette?.surfaceTint || 'rgba(255, 255, 255, 0.08)');
     root.dataset.dynamicAmbient = String(settings.dynamicAmbientColors !== false);
     root.dataset.palette = settings.palette || 'anikura';
     root.dataset.titleLanguage = settings.titleLanguage || 'english';
     root.dataset.artworkStyle = settings.artworkStyle || 'international';
+
+    // Hydrate persisted custom subtitle fonts on device
+    if (typeof FontFace !== 'undefined' && document.fonts) {
+      const fontsToLoad = [
+        ...(settings.subtitles.customFonts ?? []),
+        ...(settings.subtitles.customFontName && settings.subtitles.customFontDataUrl
+          ? [{ name: settings.subtitles.customFontName, dataUrl: settings.subtitles.customFontDataUrl }]
+          : []),
+      ];
+      for (const cf of fontsToLoad) {
+        if (!cf?.name || !cf?.dataUrl) continue;
+        const alreadyLoaded = Array.from(document.fonts).some(
+          (f) => f.family.replace(/['"]/g, '') === cf.name && f.status === 'loaded'
+        );
+        if (!alreadyLoaded) {
+          const face = new FontFace(cf.name, `url(${cf.dataUrl})`);
+          void face.load().then((loaded) => document.fonts.add(loaded)).catch(() => {
+            // ignore corrupt/unsupported font data
+          });
+        }
+      }
+    }
   }, [settings, effectiveTheme]);
   useEffect(() => () => {
     if (colorTransitionTimerRef.current !== null) {
@@ -1000,12 +1066,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     if (id && catalogRef.current[id]) {
       return catalogRef.current[id];
     }
-    if (id && /:s\d+$/.test(id)) {
-      const baseId = id.replace(/:s\d+$/, '');
-      if (catalogRef.current[baseId]) {
-        return catalogRef.current[baseId];
-      }
-    }
     return createFallbackAnimeEntry(id);
   }, []);
 
@@ -1041,6 +1101,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       setWatchStatusMap((prev) => setAnimeWatchStatus(prev, animeId, status));
+      if (status === 'completed') {
+        setCompletedAtMap((prev) => {
+          const { value, preserved } = shouldPreserveCompletedAt(prev[animeId], Date.now());
+          if (preserved) return prev;
+          const next = { ...prev, [animeId]: value };
+          writeStorage(STORAGE_KEYS.completedAt, next);
+          return next;
+        });
+      }
       if (status) {
         setLibraryIds((prev) => (prev.includes(animeId) ? prev : [animeId, ...prev]));
         showToast(
@@ -1133,7 +1202,68 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         }
         return next;
       });
-      showToast('Removed from Watch History');
+      showToast('Removed from Continue watching');
+    },
+    [showToast]
+  );
+
+  const removeAnimeHistory = useCallback(
+    (animeId: string) => {
+      setWatchHistory((prev) => {
+        const next = removeAnimeFromWatchHistory(prev, animeId);
+        if (isAuthenticatedRef.current) {
+          writeStorage(STORAGE_KEYS.history, next);
+        }
+        return next;
+      });
+      showToast('Removed from Continue watching');
+    },
+    [showToast]
+  );
+
+  const markContinueEpisodeWatched = useCallback(
+    (params: {
+      animeId: string;
+      season: number;
+      episodeNumber: number;
+      totalEpisodes?: number;
+      isMovie?: boolean;
+      durationSeconds?: number;
+      title?: string;
+      heroUrl?: string;
+      posterUrl?: string;
+      logoUrl?: string;
+      hasNextSeason?: boolean;
+    }) => {
+      const key = `${params.animeId}:s${params.season}:e${params.episodeNumber}`;
+      setWatchedEpisodes((prev) => ({ ...prev, [key]: true }));
+      let completedResult = false;
+      setWatchHistory((prev) => {
+        const result = advanceOrCompleteWatchHistory({
+          history: prev,
+          animeId: params.animeId,
+          season: params.season,
+          episodeNumber: params.episodeNumber,
+          totalEpisodes: params.totalEpisodes,
+          isMovie: params.isMovie,
+          durationSeconds: params.durationSeconds,
+          title: params.title,
+          heroUrl: params.heroUrl,
+          posterUrl: params.posterUrl,
+          logoUrl: params.logoUrl,
+          hasNextSeason: params.hasNextSeason,
+        });
+        completedResult = result.completed;
+        if (isAuthenticatedRef.current) {
+          writeStorage(STORAGE_KEYS.history, result.nextHistory);
+        }
+        return result.nextHistory;
+      });
+      showToast(
+        params.isMovie || completedResult
+          ? 'Marked as watched'
+          : `Marked S${params.season}, E${params.episodeNumber} as watched`
+      );
     },
     [showToast]
   );
@@ -1143,7 +1273,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       writeStorage(STORAGE_KEYS.history, []);
     }
     setWatchHistory([]);
-    showToast('Cleared Watch History');
+    showToast('Cleared Continue watching');
   }, [showToast]);
 
   const toggleEpisodeWatched = useCallback(
@@ -1171,46 +1301,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     (animeId: string, season: number, episodeNumber: number) =>
       Boolean(watchedEpisodes[`${animeId}:s${season}:e${episodeNumber}`]),
     [watchedEpisodes]
-  );
-
-  const isSeasonWatched = useCallback(
-    (animeId: string, season: number, episodeNumbers: number[]) => {
-      if (episodeNumbers.length > 0) {
-        return episodeNumbers.every((ep) =>
-          Boolean(watchedEpisodes[`${animeId}:s${season}:e${ep}`])
-        );
-      }
-      return Boolean(watchedEpisodes[`${animeId}:s${season}:season`]);
-    },
-    [watchedEpisodes]
-  );
-
-  const toggleSeasonWatched = useCallback(
-    (animeId: string, season: number, episodeNumbers: number[], title?: string) => {
-      if (!isAuthenticatedRef.current) {
-        showToast('Sign in to track watched seasons');
-        requestAuth();
-        return;
-      }
-      const targetEps = episodeNumbers.length > 0 ? episodeNumbers : [1];
-      setWatchedEpisodes((prev) => {
-        const currentlyAllWatched = targetEps.every((ep) =>
-          Boolean(prev[`${animeId}:s${season}:e${ep}`])
-        );
-        const nextVal = !currentlyAllWatched;
-        const next = {
-          ...prev,
-          [`${animeId}:s${season}:season`]: nextVal,
-        };
-        for (const ep of targetEps) {
-          next[`${animeId}:s${season}:e${ep}`] = nextVal;
-        }
-        const label = title || `Season ${season}`;
-        showToast(nextVal ? `Marked ${label} as Watched` : `Unmarked ${label}`);
-        return next;
-      });
-    },
-    [requestAuth, showToast]
   );
 
   const updateDisplayName = useCallback(
@@ -1516,6 +1606,179 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setActivePlayer(null);
   }, []);
 
+  const [scheduledShowIds, setScheduledShowIds] = useState<string[]>(() =>
+    readStringArray('fuyutsuki_scheduled_shows_v1')
+  );
+  useEffect(() => {
+    try {
+      localStorage.setItem('fuyutsuki_scheduled_shows_v1', JSON.stringify(scheduledShowIds));
+    } catch {}
+  }, [scheduledShowIds]);
+
+  const [notifications, setNotifications] = useState<
+    Array<{ id: string; title: string; body: string; timestamp: number; read: boolean; animeId?: string }>
+  >(() => {
+    return readStorage('fuyutsuki_notifications_v1', []);
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('fuyutsuki_notifications_v1', JSON.stringify(notifications));
+    } catch {}
+  }, [notifications]);
+
+  const toggleScheduleShow = useCallback(
+    (animeId: string, title?: string) => {
+      setScheduledShowIds((prev) => {
+        const exists = prev.includes(animeId);
+        const next = exists ? prev.filter((id) => id !== animeId) : [...prev, animeId];
+        if (exists) {
+          showToast(title ? `Removed "${title}" from schedule` : 'Removed from schedule');
+        } else {
+          showToast('Added to your schedule');
+          showToast("You'll see it in your Notifications when it airs.");
+          setNotifications((nPrev) => [
+            {
+              id: `notif-${Date.now()}`,
+              title: title ? `Added to Schedule: ${title}` : 'Added to Schedule',
+              body: "You'll see it in your Notifications when it airs.",
+              timestamp: Date.now(),
+              read: false,
+              animeId,
+            },
+            ...nPrev,
+          ]);
+        }
+        return next;
+      });
+    },
+    [showToast]
+  );
+
+  const isScheduledShow = useCallback(
+    (animeId: string) => scheduledShowIds.includes(animeId),
+    [scheduledShowIds]
+  );
+
+  const markNotificationRead = useCallback((id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  }, []);
+
+  const clearAllNotifications = useCallback(() => {
+    setNotifications([]);
+  }, []);
+
+  const hasUnreadNotifications = useMemo(() => {
+    return notifications.some((n) => !n.read) || scheduledShowIds.length > 0;
+  }, [notifications, scheduledShowIds]);
+
+  const [completedAtMap, setCompletedAtMap] = useState<Record<string, number>>(() => {
+    const raw = readRecord<unknown>(STORAGE_KEYS.completedAt);
+    const cleaned: Record<string, number> = {};
+    for (const [key, value] of Object.entries(raw)) {
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+        cleaned[key] = value;
+      }
+    }
+    return cleaned;
+  });
+  const completedAtRef = useRef<Record<string, number>>(completedAtMap);
+  useEffect(() => {
+    completedAtRef.current = completedAtMap;
+  }, [completedAtMap]);
+
+  const getCompletedAt = useCallback(
+    (animeId: string): number | null => {
+      const value = completedAtMap[animeId];
+      return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+    },
+    [completedAtMap]
+  );
+
+  const markAnimeCompleted = useCallback(
+    (animeId: string, title?: string): { alreadyCompleted: boolean; completedAt: number } => {
+      const existing = completedAtRef.current[animeId];
+      const { value, preserved } = shouldPreserveCompletedAt(existing, Date.now());
+      if (preserved) {
+        const formatted = formatCardDate(value);
+        showToast(formatted ? `Already marked completed · ${formatted}` : 'Already marked completed');
+        return { alreadyCompleted: true, completedAt: value };
+      }
+      const next = { ...completedAtRef.current, [animeId]: value };
+      completedAtRef.current = next;
+      setCompletedAtMap(next);
+      writeStorage(STORAGE_KEYS.completedAt, next);
+      if (isAuthenticatedRef.current) {
+        setWatchStatusMap((prev) => setAnimeWatchStatus(prev, animeId, 'completed'));
+      }
+      showToast(title ? `Marked ${title} completed` : 'Marked as completed');
+      return { alreadyCompleted: false, completedAt: value };
+    },
+    [showToast]
+  );
+
+  const recordCompletionIfFinal = useCallback(
+    (params: {
+      animeId: string;
+      totalEpisodes?: number | null;
+      animeStatus?: string | null;
+      isMovie?: boolean;
+      currentEpisode?: number | null;
+      currentTime?: number | null;
+      duration?: number | null;
+      ended?: boolean;
+    }) => {
+      if (!params.animeId) return;
+      if (!canAutoCompleteOnWatch(params)) return;
+      const existing = completedAtRef.current[params.animeId];
+      const { value, preserved } = shouldPreserveCompletedAt(existing, Date.now());
+      if (preserved) return;
+      const next = { ...completedAtRef.current, [params.animeId]: value };
+      completedAtRef.current = next;
+      setCompletedAtMap(next);
+      writeStorage(STORAGE_KEYS.completedAt, next);
+      if (isAuthenticatedRef.current) {
+        setWatchStatusMap((prev) => setAnimeWatchStatus(prev, params.animeId, 'completed'));
+      }
+    },
+    []
+  );
+
+  const [activeCard, setActiveCard] = useState<{
+    anime: AnimeEntry;
+    sourceRect?: { left: number; top: number; width: number; height: number } | null;
+  } | null>(null);
+
+  const anyModalOpen = Boolean(
+    activePlayer || isSettingsOpen || isProfileOpen || isAuthOpen || isQuickSearchOpen || activeCard
+  );
+
+  const openCollectibleCard = useCallback(
+    (anime: AnimeEntry, sourceEl?: HTMLElement | null) => {
+      if (!anime?.id) return;
+      if (activePlayer || isSettingsOpen || isProfileOpen || isAuthOpen || isQuickSearchOpen || activeCard) {
+        return;
+      }
+      let sourceRect: { left: number; top: number; width: number; height: number } | null = null;
+      if (sourceEl && typeof sourceEl.getBoundingClientRect === 'function') {
+        const rect = sourceEl.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          sourceRect = {
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height,
+          };
+        }
+      }
+      setActiveCard({ anime, sourceRect });
+    },
+    [activePlayer, isSettingsOpen, isProfileOpen, isAuthOpen, isQuickSearchOpen, activeCard]
+  );
+
+  const closeCollectibleCard = useCallback(() => {
+    setActiveCard(null);
+  }, []);
+
   const bannerCandidates = filterHeroBannerItems(trendingAnime, 15);
   const heroAnime =
     bannerCandidates.length > 0
@@ -1550,12 +1813,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         watchHistory,
         recordWatchHistory,
         removeHistoryItem,
+        removeAnimeHistory,
+        markContinueEpisodeWatched,
         clearWatchHistory,
         watchedEpisodes,
         toggleEpisodeWatched,
         isEpisodeWatched,
-        toggleSeasonWatched,
-        isSeasonWatched,
         userProfile,
         aniListLists,
         aniListFavorites,
@@ -1599,12 +1862,28 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         showToast,
         playUiFeedbackSound,
         updateUserProfile,
+        scheduledShowIds,
+        toggleScheduleShow,
+        isScheduledShow,
+        notifications,
+        markNotificationRead,
+        clearAllNotifications,
+        hasUnreadNotifications,
+        completedAtMap,
+        getCompletedAt,
+        markAnimeCompleted,
+        recordCompletionIfFinal,
+        activeCard,
+        openCollectibleCard,
+        closeCollectibleCard,
+        anyModalOpen,
       }}
     >
       {children}
     </AppStateContext.Provider>
   );
 }
+
 
 export function useAppState(): AppStateContextValue {
   const ctx = useContext(AppStateContext);

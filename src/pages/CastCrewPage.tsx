@@ -89,52 +89,54 @@ export function CastCrewPage() {
 
   return (
     <div className="min-h-screen bg-black pb-20 text-white">
-      {/* Sticky Apple TV Header */}
-      <header className="sticky top-0 z-30 flex items-center justify-between bg-black/80 px-4 py-3.5 backdrop-blur-2xl sm:px-8 sm:py-4">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-white/10 bg-black/95 px-4 backdrop-blur-md sm:px-8">
         <button
           type="button"
           onClick={handleBack}
           aria-label="Go back"
-          className="liquid-glass-ios26-button flex h-11 w-11 items-center justify-center rounded-full text-white transition-transform hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-md transition-colors hover:border-white/35 hover:bg-white/10"
         >
-          <ChevronLeft className="h-5 w-5 -translate-x-[1px] stroke-[2.4]" aria-hidden="true" />
+          <ChevronLeft className="h-5 w-5" aria-hidden="true" />
         </button>
 
-        <h1 className="truncate px-3 text-center text-[17px] font-bold tracking-tight text-white sm:text-xl">
-          Cast &amp; Crew
+        <h1 className="truncate px-3 text-center text-base font-bold tracking-tight text-white">
+          Cast &amp; crew
         </h1>
 
-        <div className="w-11 shrink-0" aria-hidden="true" />
+        <div className="h-10 w-10 shrink-0" aria-hidden="true" />
       </header>
 
-      <main className="mx-auto max-w-3xl px-5 pt-2 sm:px-8 sm:pt-4">
+      <main className="mx-auto max-w-3xl px-4 pt-2 sm:px-8">
         {loading ? (
-          <div className="space-y-4 py-2" aria-label="Loading cast and crew">
+          <div className="divide-y divide-white/10" aria-label="Loading cast and crew">
             {Array.from({ length: 6 }, (_, idx) => (
-              <div key={idx} className="flex items-center gap-4 py-2">
-                <div className="h-16 w-16 shrink-0 animate-pulse rounded-full bg-white/10 sm:h-[72px] sm:w-[72px]" />
-                <div className="flex-1 space-y-2 border-b border-white/10 pb-4">
-                  <div className="h-4 w-44 animate-pulse rounded bg-white/15" />
-                  <div className="h-3.5 w-28 animate-pulse rounded bg-white/10" />
+              <div key={idx} className="flex items-center gap-3.5 py-3">
+                <div
+                  data-avatar-circle="true"
+                  className="avatar-circle h-12 w-12 shrink-0 animate-pulse rounded-full border border-white/10 bg-[#0A0A0A]"
+                />
+                <div className="flex-1 space-y-2">
+                  <div className="h-4 w-44 animate-pulse rounded bg-[#0A0A0A]" />
+                  <div className="h-3 w-28 animate-pulse rounded bg-[#0A0A0A]" />
                 </div>
               </div>
             ))}
           </div>
         ) : cast.length === 0 ? (
-          <div className="py-16 text-center">
-            <p className="text-base font-semibold text-white/80">
+          <div className="my-12 rounded-xl border border-white/10 bg-[#0A0A0A] px-6 py-12 text-center">
+            <p className="text-sm font-semibold text-white">
               No cast or crew credits listed yet.
             </p>
             <button
               type="button"
               onClick={handleBack}
-              className="mt-4 rounded-full bg-white/10 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/20"
+              className="mt-4 rounded-lg border border-white/15 bg-[#111111] px-5 py-2 text-xs font-bold tracking-wider text-white uppercase transition-colors hover:bg-white hover:text-black"
             >
               Back to Title
             </button>
           </div>
         ) : (
-          <ul className="space-y-0" aria-label="Full cast and crew list">
+          <ul className="divide-y divide-white/10" aria-label="Full cast and crew list">
             {cast.map((member) => {
               const personPath = buildPersonProfilePath(member);
               return (
@@ -146,17 +148,15 @@ export function CastCrewPage() {
                       fromAnimeId: routeState?.animeId || id,
                       fromTitle: seriesTitle,
                     }}
-                    className="group flex items-center gap-4 pt-3 transition-colors hover:bg-white/[0.03] sm:gap-5 focus-visible:outline-2 focus-visible:outline-[#0A84FF]"
+                    className="group flex items-center gap-3.5 py-3 transition-colors hover:bg-white/[0.03]"
                   >
-                    <div className="pb-3">
-                      <PersonAvatar member={member} size="list" />
-                    </div>
-                    <div className="min-w-0 flex-1 border-b border-white/15 pb-4">
-                      <p className="truncate text-[16px] font-bold tracking-tight text-white transition-colors group-hover:text-[#0A84FF] sm:text-[17px]">
+                    <PersonAvatar member={member} size="list" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[15px] font-bold tracking-tight text-white group-hover:underline">
                         {member.name}
                       </p>
-                      <p className="mt-0.5 truncate text-sm font-medium text-[#8E8E93] sm:text-[15px]">
-                        {member.character}
+                      <p className="mt-0.5 truncate text-xs text-gray-400">
+                        {member.character || 'Character'}
                       </p>
                     </div>
                   </Link>

@@ -19,12 +19,12 @@ export function PersonAvatar({ member, size = 'carousel' }: PersonAvatarProps) {
 
   const sizeClass =
     size === 'list'
-      ? 'h-16 w-16 sm:h-[72px] sm:w-[72px]'
+      ? 'h-12 w-12'
       : 'h-24 w-24 sm:h-[104px] sm:w-[104px]';
 
   const textSizeClass =
     size === 'list'
-      ? 'text-xl sm:text-2xl'
+      ? 'text-sm'
       : 'text-2xl sm:text-[28px]';
 
   const validImage =
@@ -39,7 +39,8 @@ export function PersonAvatar({ member, size = 'carousel' }: PersonAvatarProps) {
         alt={member.name}
         onError={() => setImgError(true)}
         referrerPolicy="no-referrer"
-        className={`aspect-square ${sizeClass} shrink-0 rounded-full bg-[#1C1C1E] object-cover object-top`}
+        data-avatar-circle="true"
+        className={`avatar-circle aspect-square ${sizeClass} shrink-0 rounded-full border border-white/10 bg-[#0B0B0B] object-cover object-top`}
       />
     );
   }
@@ -49,7 +50,8 @@ export function PersonAvatar({ member, size = 'carousel' }: PersonAvatarProps) {
   return (
     <div
       aria-hidden="true"
-      className={`flex aspect-square ${sizeClass} shrink-0 items-center justify-center rounded-full bg-[#39334B] font-bold tracking-tight text-white ${textSizeClass}`}
+      data-avatar-circle="true"
+      className={`avatar-circle flex aspect-square ${sizeClass} shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#0B0B0B] font-bold tracking-tight text-white ${textSizeClass}`}
     >
       {initials}
     </div>

@@ -1,6 +1,7 @@
 import type { AnimeEntry, ArtTheme, CastMember, EpisodeItem } from '../types/anime';
 import { filterHeroBannerItems, stripHtmlTags } from '../utils/catalog';
 import { parseSeasonDescriptor } from '../utils/seasonNumber';
+import { extractWhitelistedAdvisoryTags } from '../utils/playerMetadata';
 import {
   computePersonInitials,
   deriveWorkSubtitle,
@@ -31,6 +32,12 @@ export interface AniListMedia {
   bannerImage: string | null;
   description: string | null;
   genres: string[] | null;
+  tags?: Array<{
+    name?: string | null;
+    rank?: number | null;
+    category?: string | null;
+    isMediaSpoiler?: boolean | null;
+  }> | null;
   episodes: number | null;
   duration: number | null;
   season?: string | null;
@@ -120,6 +127,7 @@ const DETAIL_QUERY = `
       bannerImage
       description
       genres
+      tags { name rank category isMediaSpoiler }
       episodes
       duration
       season
@@ -248,8 +256,8 @@ export function mapAniListMediaToAnimeEntry(
   const cleanDescription = stripHtmlTags(media.description) || `${title}`;
   const theme = THEME_PALETTES[index % THEME_PALETTES.length];
   const isMovie = media.format === 'MOVIE';
-  const totalEpisodes = media.episodes || (isMovie ? 1 : 12);
-  const episodeCount = isMovie ? 1 : Math.min(Math.max(totalEpisodes, 1), 12);
+  const totalEpisodes = media.episodes != null ? media.episodes : (isMovie ? 1 : undefined);
+  const episodeCount = isMovie ? 1 : Math.min(Math.max(totalEpisodes || 12, 1), 12);
   const durationMinutes = media.duration || (isMovie ? 108 : 24);
   const durationLabel = `${durationMinutes}m`;
   const backdropUrl = media.bannerImage || media.coverImage?.extraLarge || undefined;
@@ -397,8 +405,9 @@ export function mapAniListMediaToAnimeEntry(
     season: media.season || undefined,
     source: media.source || undefined,
     status: media.status || undefined,
-    totalEpisodes,
+    totalEpisodes: media.episodes != null ? media.episodes : undefined,
     episodeDurationMinutes: durationMinutes,
+    contentAdvisories: extractWhitelistedAdvisoryTags(media.tags),
     rating: isMovie
       ? 'PG-13'
       : media.genres?.includes('Psychological') || media.genres?.includes('Horror')
@@ -1257,4 +1266,41 @@ export async function fetchGenreCategoryShowcase(
     trending: (data.trending?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i)),
     recent: (data.recent?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i)),
   };
+}
+
+const UNRELEASED_QUERY = `
+  query ($page: Int, $perPage: Int) {
+    Page(page: $page, perPage: $perPage) {
+      media(type: ANIME, status: NOT_YET_RELEASED, isAdult: false, sort: POPULARITY_DESC) {
+        id
+        idMal
+        format
+        averageScore
+        title { romaji english native }
+        coverImage { extraLarge large color }
+        bannerImage
+        description
+        genres
+        episodes
+        duration
+        seasonYear
+        status
+        studios(isMain: true) { nodes { name } }
+      }
+    }
+  }
+`;
+
+export async function fetchUnreleasedAnime(
+  perPage: number = 20,
+  signal?: AbortSignal
+): Promise<AnimeEntry[]> {
+  try {
+    const data = await runAniListQuery<{
+      Page?: { media?: AniListMedia[] };
+    }>(UNRELEASED_QUERY, { page: 1, perPage }, signal);
+    return (data.Page?.media ?? []).map((m, i) => mapAniListMediaToAnimeEntry(m, i));
+  } catch {
+    return [];
+  }
 }
