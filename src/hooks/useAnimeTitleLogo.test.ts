@@ -20,7 +20,7 @@ function anime(overrides: Partial<AnimeEntry>): AnimeEntry {
   };
 }
 
-test('uses the TMDB series logo before a local fallback', () => {
+test('prefers the language-filtered resolved logo over a local logo with unknown language', () => {
   assert.equal(
     resolveAnimeTitleLogo(
       anime({ logoUrl: 'https://assets.example/apothecary-diaries-original-logo.png' }),

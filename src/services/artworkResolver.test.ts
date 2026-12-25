@@ -26,18 +26,18 @@ afterEach(() => {
   clearArtworkResolverCache();
 });
 
-test('builds AniList-ID keyed v6 cache keys with seasonNumber and artworkType', () => {
+test('builds AniList-ID keyed v6 v7 cache keys with seasonNumber and artworkType', () => {
   assert.equal(
     buildArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, anilistId: 21459, seasonNumber: 6, artworkType: 'hero' }),
-    'v6_tv_al-21459_s6_hero'
+    'artwork_v7_tv_al-21459_s6_hero'
   );
   assert.equal(
     buildArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, anilistId: 21459, seasonNumber: 0, artworkType: 'logo' }),
-    'v6_tv_al-21459_s0_logo'
+    'artwork_v7_tv_al-21459_s0_logo'
   );
   assert.equal(
     buildArtworkCacheKey({ mediaType: 'movie', tmdbId: 378064, anilistId: 378064, seasonNumber: null, artworkType: 'poster' }),
-    'v6_movie_al-378064_show_poster'
+    'artwork_v7_movie_al-378064_show_poster'
   );
   assert.equal(isCurrentArtworkCacheKey(`${ARTWORK_CACHE_VERSION}tv_1_s1_hero`), true);
   assert.equal(isCurrentArtworkCacheKey('legacy_tv_1_s1_hero'), false);
@@ -146,12 +146,13 @@ test('resolveCardThumbnailUrl keeps AniList cover art ahead of TMDB posters', ()
   );
 });
 
-test('purgeLegacyArtworkCache removes legacy artwork entries while preserving v6 keys', () => {
+test('purgeLegacyArtworkCache removes legacy artwork entries while preserving v7 keys', () => {
   const store = new Map<string, string>([
     ['fuyu_artwork:v2_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
     ['fuyu_artwork:v3_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
     ['fuyu_artwork:v5_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
     ['fuyu_artwork:v6_tv_al-1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
+    ['fuyu_artwork:artwork_v7_tv_al-1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
     ['artwork_cache_v2', '{}'],
     ['artwork_cache_stale', '{}'],
     ['tmdb_hero_cache_v1', '{}'],
@@ -183,8 +184,9 @@ test('purgeLegacyArtworkCache removes legacy artwork entries while preserving v6
   } as Storage;
 
   const removed = purgeLegacyArtworkCache(fakeStorage);
-  assert.equal(removed, 10);
-  assert.equal(store.has('fuyu_artwork:v6_tv_al-1_s1_hero'), true);
+  assert.equal(removed, 11);
+  assert.equal(store.has('fuyu_artwork:v6_tv_al-1_s1_hero'), false);
+  assert.equal(store.has('fuyu_artwork:artwork_v7_tv_al-1_s1_hero'), true);
   assert.equal(store.has('fuyu_artwork:v2_tv_1_s1_hero'), false);
   assert.equal(store.has('fuyu_artwork:v3_tv_1_s1_hero'), false);
   assert.equal(store.has('user_preference'), true);

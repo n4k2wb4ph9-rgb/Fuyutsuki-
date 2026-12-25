@@ -27,14 +27,19 @@ export interface TmdbArtworkResponseSuccess {
   mediaType: TmdbMediaType;
   seasonNumber: number | null;
   posterUrl: string | null;
+  heroUrl?: string | null;
+  seasonBackdropUrl?: string | null;
   logoUrl?: string | null;
+  franchiseLogoUrl?: string | null;
   seasonName: string | null;
   episodes: TmdbArtworkEpisode[];
   videos: TmdbArtworkVideo[];
   overview?: string;
   nativeTitle?: string | null;
   airDate?: string | null;
+  showAirDate?: string | null;
   voteAverage?: number | null;
+  showRuntime?: number | null;
   runtime?: number | null;
   episodeCount?: number;
 
@@ -56,6 +61,11 @@ export interface TmdbTargetInput {
   anilistId?: number;
   anikuraId?: number;
   tmdbId?: number;
+  parentAnilistId?: number;
+  parentMalId?: number;
+  parentKitsuId?: number;
+  parentTitle?: string;
+  episodeCount?: number;
   title?: string;
   nativeTitle?: string;
   seasonTitle?: string;
@@ -71,6 +81,7 @@ export interface ResolvedTmdbTarget {
   mediaType: TmdbMediaType;
   seasonNumber: number | null;
   title?: string;
+  source: 'parent_reuse' | 'search' | 'external_link';
 }
 
 export interface TmdbPosterCandidate {
@@ -162,6 +173,12 @@ function cleanFilePath(value: unknown): string | undefined {
   return typeof value === 'string' && value.startsWith('/') ? value : undefined;
 }
 
+function yearOf(value: unknown): number | undefined {
+  if (typeof value !== 'string') return undefined;
+  const match = value.match(/\b(\d{4})\b/);
+  return match ? Number(match[1]) : undefined;
+}
+
 function normalizeText(value?: string | null): string {
   return (value || '')
     .normalize('NFKC')
@@ -205,14 +222,14 @@ export function buildSeasonCacheKey(
   seasonNumber: number,
   identity: { anilistId?: number; malId?: number } = {},
 ): string {
-  return `tmdb_metadata_v6_tv_${identity.anilistId ? `al-${identity.anilistId}` : `tmdb-${tmdbId}`}_s${seasonNumber}`;
+  return `tmdb_metadata_v7_tv_${identity.anilistId ? `al-${identity.anilistId}` : `tmdb-${tmdbId}`}_s${seasonNumber}`;
 }
 
 export function buildMovieCacheKey(
   tmdbId: number,
   identity: { anilistId?: number; malId?: number } = {},
 ): string {
-  return `tmdb_metadata_v6_movie_${identity.anilistId ? `al-${identity.anilistId}` : `tmdb-${tmdbId}`}`;
+  return `tmdb_metadata_v7_movie_${identity.anilistId ? `al-${identity.anilistId}` : `tmdb-${tmdbId}`}`;
 }
 
 function buildRequestUrl(path: string, params: Record<string, string> = {}): URL {
@@ -232,6 +249,11 @@ async function tmdbFetchJson(
 ): Promise<{ status: number; json?: unknown }> {
   const { token } = getCredentials();
   const url = buildRequestUrl(path, params);
+  if (url.pathname.endsWith('/images')) {
+    const safe = new URL(url);
+    if (safe.searchParams.has('api_key')) safe.searchParams.set('api_key', '[REDACTED]');
+    console.info('[LogoLookup] request URL', safe.pathname + safe.search);
+  }
   const controller = new AbortController();
   const onAbort = () => controller.abort(signal?.reason);
   if (signal?.aborted) onAbort();
@@ -357,6 +379,38 @@ export function selectBestNoLangPoster(params: {
   return { poster: null, noLangCount: 0, posterUrl: null };
 }
 
+function logTmdbLogoCandidates(scope: string, tmdbId: number, seasonNumber: number | null, logos: unknown): void {
+  const list = Array.isArray(logos) ? logos : [];
+  console.info('[LogoLookup] response', {
+    scope,
+    tmdbId,
+    seasonNumber,
+    logos: list.map((value) => {
+      const logo = asRecord(value);
+      return {
+        file_path: logo?.file_path ?? null,
+        iso_639_1: logo?.iso_639_1 ?? null,
+        width: logo?.width ?? null,
+        height: logo?.height ?? null,
+        vote_average: logo?.vote_average ?? null,
+        vote_count: logo?.vote_count ?? null,
+      };
+    }),
+  });
+}
+
+function selectWideBackdrop(rawBackdrops: unknown): string | null {
+  const candidates = (Array.isArray(rawBackdrops) ? rawBackdrops : [])
+    .map(asRecord)
+    .filter((item): item is Record<string, unknown> => Boolean(item && cleanFilePath(item.file_path)))
+    .filter((item) => typeof item.aspect_ratio !== 'number' || item.aspect_ratio >= 1.2);
+  const pool = ['en', 'ja', null].map((language) =>
+    candidates.find((item) => (item.iso_639_1 ?? null) === language)
+  ).find(Boolean) ?? candidates[0];
+  const path = cleanFilePath(pool?.file_path);
+  return path ? `${ORIGINAL_IMAGE_BASE}${path}` : null;
+}
+
 /** Selects the English-first TMDB title logo preserving TMDB order within the chosen language pool. */
 export function selectSeasonTitleLogo(rawLogos: unknown): string | null {
   const candidates = (Array.isArray(rawLogos) ? rawLogos : [])
@@ -368,7 +422,13 @@ export function selectSeasonTitleLogo(rawLogos: unknown): string | null {
   const noLang = candidates.filter((item) => item.iso_639_1 === null);
   const pool = english.length > 0 ? english : japanese.length > 0 ? japanese : noLang;
   const winnerPath = cleanFilePath(pool[0]?.file_path);
-  return winnerPath ? `${ORIGINAL_IMAGE_BASE}${winnerPath}` : null;
+  const url = winnerPath ? `${ORIGINAL_IMAGE_BASE}${winnerPath}` : null;
+  console.info('[Logo]', {
+    source: english.length ? 'season_tmdb' : japanese.length || noLang.length ? 'season_tmdb_fallback' : 'text_fallback',
+    language: english.length ? 'en' : japanese.length ? 'ja' : noLang.length ? 'null' : null,
+    url,
+  });
+  return url;
 }
 
 /** Deduplicates, filters to YouTube, and sorts all TMDB videos (official -> type priority -> published_at desc). */
@@ -495,13 +555,15 @@ export async function resolveTmdbTarget(
 
   let tmdbId = positiveInt(input.tmdbId);
   let mediaType = mediaTypeFromFormat(input.format);
-  let resolvedTitle = input.title?.trim();
+  let resolvedTitle = input.parentTitle?.trim() || input.title?.trim();
+  let source: ResolvedTmdbTarget['source'] = tmdbId ? 'parent_reuse' : 'search';
 
-  if (!tmdbId && (input.malId || input.anilistId || input.anikuraId)) {
+  const lookupAnikura = async (ids: { malId?: number; anilistId?: number; kitsuId?: number }) => {
     const params = new URLSearchParams();
-    if (input.malId) params.set('mal', String(input.malId));
-    else if (input.anilistId) params.set('anilist', String(input.anilistId));
-    else if (input.anikuraId) params.set('id', String(input.anikuraId));
+    if (ids.malId) params.set('mal', String(ids.malId));
+    else if (ids.anilistId) params.set('anilist', String(ids.anilistId));
+    else if (ids.kitsuId) params.set('kitsu', String(ids.kitsuId));
+    if (!params.size) return undefined;
     try {
       const res = await fetch(`https://anikura.club/api/v1/catalog?${params}`, {
         headers: { accept: 'application/json' },
@@ -509,20 +571,44 @@ export async function resolveTmdbTarget(
           ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
           : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      if (res.ok) {
-        const json = asRecord(await res.json());
-        const data = asRecord(json?.data);
-        const ids = asRecord(data?.ids);
-        tmdbId = positiveInt(ids?.tmdb ?? data?.tmdbId ?? data?.tmdb_id);
-        const fmt = String(data?.format ?? data?.mediaFormat ?? '');
-        mediaType = mediaType || mediaTypeFromFormat(fmt);
-      }
+      if (!res.ok) return undefined;
+      const json = asRecord(await res.json());
+      const data = asRecord(json?.data);
+      const idsRecord = asRecord(data?.ids);
+      const mapped = positiveInt(idsRecord?.tmdb ?? data?.tmdbId ?? data?.tmdb_id);
+      const fmt = String(data?.format ?? data?.mediaFormat ?? '');
+      return mapped ? { id: mapped, mediaType: mediaTypeFromFormat(fmt) } : undefined;
     } catch {
-      // Ignore lookup failure and fall back to Kitsu / TMDB search
+      return undefined;
+    }
+  };
+
+  // A sequel may only inherit the root show's mapping. Never trust a sequel-specific
+  // external mapping when a parent identity was supplied.
+  if (!tmdbId && (input.parentAnilistId || input.parentMalId || input.parentKitsuId)) {
+    const parentMatch = await lookupAnikura({
+      malId: input.parentMalId,
+      anilistId: input.parentAnilistId,
+      kitsuId: input.parentKitsuId,
+    });
+    if (parentMatch) {
+      tmdbId = parentMatch.id;
+      mediaType = mediaType || parentMatch.mediaType;
+      source = 'parent_reuse';
     }
   }
 
-  if (!tmdbId && input.kitsuId) {
+  // Keep old single-entry mapping behavior when there is no separate franchise root.
+  if (!tmdbId && !input.parentTitle && (input.malId || input.anilistId || input.anikuraId)) {
+    const childMatch = await lookupAnikura({ malId: input.malId, anilistId: input.anilistId });
+    if (childMatch) {
+      tmdbId = childMatch.id;
+      mediaType = mediaType || childMatch.mediaType;
+      source = 'external_link';
+    }
+  }
+
+  if (!tmdbId && !input.parentTitle && input.kitsuId) {
     try {
       const res = await fetch(`https://kitsu.io/api/edge/anime/${input.kitsuId}/mappings`, {
         headers: { accept: 'application/vnd.api+json' },
@@ -533,35 +619,37 @@ export async function resolveTmdbTarget(
       if (res.ok) {
         const json = asRecord(await res.json());
         const rows = Array.isArray(json?.data) ? json.data : [];
-        for (const item of rows) {
-          const attrs = asRecord(asRecord(item)?.attributes);
+        for (const row of rows) {
+          const attrs = asRecord(asRecord(row)?.attributes);
           const site = String(attrs?.externalSite || '').toLowerCase();
           if (!site.includes('themoviedb') && !site.includes('tmdb')) continue;
           const mapped = positiveInt(attrs?.externalId);
           if (!mapped) continue;
           tmdbId = mapped;
           mediaType = site.includes('/movie') ? 'movie' : site.includes('/tv') ? 'tv' : mediaType;
+          source = 'external_link';
           break;
         }
       }
     } catch {
-      // Ignore lookup failure and fall back to TMDB search
+      // Continue to the date-constrained search fallback.
     }
   }
 
-  if (!tmdbId && resolvedTitle) {
-    const baseTitle = stripSeasonSuffix(resolvedTitle);
-    const searchTitles = [
-      ...(baseTitle && normalizeText(baseTitle) !== normalizeText(resolvedTitle) ? [baseTitle] : []),
-      resolvedTitle,
-      input.nativeTitle?.trim(),
-    ].filter((title, index, all): title is string => Boolean(title?.trim()) &&
-      all.findIndex((candidate) => normalizeText(candidate) === normalizeText(title)) === index);
+  if (!tmdbId) {
+    const parentTitle = input.parentTitle?.trim();
+    const title = parentTitle || input.title?.trim() || '';
+    const searchTitles = parentTitle
+      ? [parentTitle]
+      : [stripSeasonSuffix(title), title, input.nativeTitle?.trim()]
+          .filter((value, index, all): value is string => Boolean(value?.trim()) &&
+            all.findIndex((candidate) => normalizeText(candidate) === normalizeText(value)) === index);
     const types: TmdbMediaType[] = mediaType === 'movie'
-      ? ['movie', 'tv']
+      ? ['movie']
       : mediaType === 'tv'
-        ? ['tv', 'movie']
+        ? ['tv']
         : ['tv', 'movie'];
+
     search: for (const searchTitle of searchTitles) {
       for (const candidateType of types) {
         const searchRes = await tmdbFetchJson(
@@ -571,32 +659,39 @@ export async function resolveTmdbTarget(
         );
         if (searchRes.status < 200 || searchRes.status >= 300) continue;
         const rows = Array.isArray(asRecord(searchRes.json)?.results)
-          ? (asRecord(searchRes.json)!.results as unknown[])
+          ? asRecord(searchRes.json)!.results as unknown[]
           : [];
-        const eligible = rows
-          .map((row) => asRecord(row))
-          .filter((row): row is Record<string, unknown> => {
-            if (!row || !positiveInt(row.id)) return false;
-            const titleText = `${String(row.title || row.name || '')} ${String(row.original_title || row.original_name || '')}`;
-            if (/\b(?:live[\s-]?action|the\s+final\s+act)\b/i.test(titleText)) return false;
-            const genres = Array.isArray(row.genre_ids) ? row.genre_ids : [];
-            if (genres.length > 0 && !genres.includes(16)) return false;
-            return true;
-          })
-          .sort((a, b) => {
-            const aAnim = Array.isArray(a.genre_ids) && a.genre_ids.includes(16) ? 1 : 0;
-            const bAnim = Array.isArray(b.genre_ids) && b.genre_ids.includes(16) ? 1 : 0;
-            if (bAnim !== aAnim) return bAnim - aAnim;
-            const aJa = a.original_language === 'ja' ? 1 : 0;
-            const bJa = b.original_language === 'ja' ? 1 : 0;
-            return bJa - aJa;
+        const candidates = rows.map(asRecord).filter((row): row is Record<string, unknown> => {
+          if (!row || !positiveInt(row.id) || row.original_language !== 'ja') return false;
+          const year = yearOf(row.first_air_date ?? row.release_date);
+          return input.year === undefined || (year !== undefined && Math.abs(year - input.year) <= 2);
+        }).slice(0, 8);
+
+        const verified: Array<{ row: Record<string, unknown>; detail?: Record<string, unknown>; yearDelta: number; episodeMatch: number }> = [];
+        for (const row of candidates) {
+          const id = positiveInt(row.id)!;
+          const detailRes = await tmdbFetchJson(`/${candidateType}/${id}`, { language: 'en-US' }, signal);
+          const detail = detailRes.status >= 200 && detailRes.status < 300
+            ? asRecord(detailRes.json)
+            : undefined;
+          const year = yearOf(row.first_air_date ?? row.release_date ?? detail?.first_air_date ?? detail?.release_date);
+          if (input.year !== undefined && (year === undefined || Math.abs(year - input.year) > 2)) continue;
+          const episodes = positiveInt(detail?.number_of_episodes ?? row.number_of_episodes);
+          verified.push({
+            row,
+            detail,
+            yearDelta: input.year !== undefined && year !== undefined ? Math.abs(year - input.year) : 99,
+            episodeMatch: input.episodeCount && episodes === input.episodeCount ? 1 : 0,
           });
-        const first = eligible[0];
-        const id = positiveInt(first?.id);
+        }
+        verified.sort((a, b) => b.episodeMatch - a.episodeMatch || a.yearDelta - b.yearDelta);
+        const winner = verified[0];
+        const id = positiveInt(winner?.row.id);
         if (id) {
           tmdbId = id;
           mediaType = candidateType;
-          resolvedTitle = String(first?.title || first?.name || resolvedTitle);
+          resolvedTitle = String(winner?.row.name || winner?.row.title || resolvedTitle);
+          source = 'search';
           break search;
         }
       }
@@ -607,7 +702,17 @@ export async function resolveTmdbTarget(
 
   const finalType: TmdbMediaType = mediaType === 'movie' ? 'movie' : 'tv';
   if (finalType === 'movie') {
-    return { tmdbId, mediaType: 'movie', seasonNumber: null, title: resolvedTitle };
+    const resolved = { tmdbId, mediaType: 'movie' as const, seasonNumber: null, title: resolvedTitle, source };
+    console.info('[SeasonResolve]', {
+      entryAnilistId: input.anilistId ?? null,
+      malId: input.malId ?? null,
+      parentAnilistId: input.parentAnilistId ?? null,
+      parentTmdbId: input.tmdbId ?? null,
+      tmdbId,
+      tmdbSeasonNumber: null,
+      source,
+    });
+    return resolved;
   }
 
   let finalSeasonNumber =
@@ -620,8 +725,8 @@ export async function resolveTmdbTarget(
     if (showRes.status >= 200 && showRes.status < 300) {
       const rawSeasons = asRecord(showRes.json)?.seasons;
       const seasons = (Array.isArray(rawSeasons) ? rawSeasons : [])
-        .map((s) => asRecord(s) as TmdbSeasonSummary | undefined)
-        .filter((s): s is TmdbSeasonSummary => Boolean(s));
+        .map((season) => asRecord(season) as TmdbSeasonSummary | undefined)
+        .filter((season): season is TmdbSeasonSummary => Boolean(season));
       const matched = matchTmdbSeasonNumber({
         seasons,
         requestedSeasonNumber: finalSeasonNumber,
@@ -632,7 +737,17 @@ export async function resolveTmdbTarget(
     }
   }
 
-  return { tmdbId, mediaType: 'tv', seasonNumber: finalSeasonNumber, title: resolvedTitle };
+  const resolved = { tmdbId, mediaType: 'tv' as const, seasonNumber: finalSeasonNumber, title: resolvedTitle, source };
+  console.info('[SeasonResolve]', {
+    entryAnilistId: input.anilistId ?? null,
+    malId: input.malId ?? null,
+    parentAnilistId: input.parentAnilistId ?? null,
+    parentTmdbId: input.tmdbId ?? null,
+    tmdbId,
+    tmdbSeasonNumber: finalSeasonNumber,
+    source,
+  });
+  return resolved;
 }
 
 export async function fetchSeasonArtwork(
@@ -665,18 +780,17 @@ export async function fetchSeasonArtwork(
   console.info(`[TMDB] season request: /tv/${tmdbId}/season/${seasonNumber}`);
 
   try {
-    const [seasonDetailsRes, seasonNativeDetailsRes, seasonImagesRes, seriesImagesRes, seasonVideosRes, seriesVideosRes] =
+    const [showDetailsRes, seasonDetailsRes, seasonNativeDetailsRes, seasonImagesRes, seriesImagesRes, seasonVideosRes, seriesVideosRes] =
       await Promise.all([
+        tmdbFetchJson(`/tv/${tmdbId}`, { language: 'en-US' }, signal),
         tmdbFetchJson(`/tv/${tmdbId}/season/${seasonNumber}`, { language: 'en-US' }, signal),
         tmdbFetchJson(`/tv/${tmdbId}/season/${seasonNumber}`, { language: 'ja-JP' }, signal),
         tmdbFetchJson(
           `/tv/${tmdbId}/season/${seasonNumber}/images`,
-          { include_image_language: 'ja,en,null' },
+          { include_image_language: 'en,ja,null' },
           signal,
         ),
-        seasonNumber === 0
-          ? Promise.resolve({ status: 200, json: { posters: [] } })
-          : tmdbFetchJson(`/tv/${tmdbId}/images`, { include_image_language: 'ja,en,null' }, signal),
+        tmdbFetchJson(`/tv/${tmdbId}/images`, { include_image_language: 'en,ja,null' }, signal),
         tmdbFetchJson(`/tv/${tmdbId}/season/${seasonNumber}/videos`, { include_video_language: 'en,ja,null' }, signal),
         tmdbFetchJson(`/tv/${tmdbId}/videos`, { include_video_language: 'en,ja,null' }, signal),
       ]);
@@ -687,11 +801,45 @@ export async function fetchSeasonArtwork(
       return failure;
     }
 
+    const showDetails = asRecord(showDetailsRes.json);
     const details = asRecord(seasonDetailsRes.json);
     const nativeDetails = asRecord(seasonNativeDetailsRes.json);
-    const seasonPostersRaw = asRecord(seasonImagesRes.json)?.posters;
-    const seriesPostersRaw = asRecord(seriesImagesRes.json)?.posters;
-    const seasonLogosRaw = asRecord(seasonImagesRes.json)?.logos;
+    const seasonImages = asRecord(seasonImagesRes.json);
+    const seriesImages = asRecord(seriesImagesRes.json);
+    const seasonPostersRaw = seasonImages?.posters;
+    const seriesPostersRaw = seriesImages?.posters;
+    const seasonLogosRaw = seasonImages?.logos;
+    const seriesLogosRaw = seriesImages?.logos;
+    const seasonBackdropsRaw = seasonImages?.backdrops;
+    const seriesBackdropsRaw = seriesImages?.backdrops;
+    console.info('[LogoLookup] request', {
+      tmdbId,
+      mediaType: 'tv',
+      seasonNumber,
+      seasonImages: `/tv/${tmdbId}/season/${seasonNumber}/images?include_image_language=en,ja,null`,
+      seriesImages: `/tv/${tmdbId}/images?include_image_language=en,ja,null`,
+    });
+    const logLogoCandidates = (scope: string, logos: unknown) => {
+      const list = Array.isArray(logos) ? logos : [];
+      console.info('[LogoLookup] response', {
+        scope,
+        tmdbId,
+        seasonNumber,
+        logos: list.map((value) => {
+          const logo = asRecord(value);
+          return {
+            file_path: logo?.file_path ?? null,
+            iso_639_1: logo?.iso_639_1 ?? null,
+            width: logo?.width ?? null,
+            height: logo?.height ?? null,
+            vote_average: logo?.vote_average ?? null,
+            vote_count: logo?.vote_count ?? null,
+          };
+        }),
+      });
+    };
+    logLogoCandidates('season', seasonLogosRaw);
+    logLogoCandidates('series', seriesLogosRaw);
 
     const seasonPosters = (Array.isArray(seasonPostersRaw) ? seasonPostersRaw : [])
       .map((item) => asRecord(item) as TmdbPosterCandidate | undefined)
@@ -715,8 +863,20 @@ export async function fetchSeasonArtwork(
       iso_639_1: posterSelection.poster?.iso_639_1 ?? null,
     });
 
-    // Strictly use ONLY this season's logo array — never inherit Season 1's logo.
-    const logoUrl = selectSeasonTitleLogo(seasonLogosRaw);
+    const seasonLogoUrl = selectSeasonTitleLogo(seasonLogosRaw);
+    const seriesLogoUrl = selectSeasonTitleLogo(seriesLogosRaw);
+    const logoUrl = seasonLogoUrl;
+    const showBackdropUrl = selectWideBackdrop(seriesBackdropsRaw) ||
+      (cleanFilePath(showDetails?.backdrop_path)
+        ? `${ORIGINAL_IMAGE_BASE}${cleanFilePath(showDetails?.backdrop_path)}`
+        : null);
+    const seasonBackdropUrl = selectWideBackdrop(seasonBackdropsRaw);
+    console.info('[LogoLookup] chosen', {
+      tmdbId,
+      seasonNumber,
+      source: seasonLogoUrl ? 'season_tmdb' : seriesLogoUrl ? 'franchise_root' : 'none',
+      url: logoUrl,
+    });
 
     const rawEpisodes = Array.isArray(details?.episodes) ? details!.episodes : [];
     const episodes: TmdbArtworkEpisode[] = [];
@@ -764,7 +924,10 @@ export async function fetchSeasonArtwork(
       mediaType: 'tv',
       seasonNumber,
       posterUrl: posterSelection.posterUrl,
+      heroUrl: showBackdropUrl,
+      seasonBackdropUrl,
       logoUrl,
+      franchiseLogoUrl: seriesLogoUrl,
       seasonName: typeof details?.name === 'string' && details.name.trim() ? details.name.trim() : null,
       episodes,
       videos,
@@ -773,6 +936,10 @@ export async function fetchSeasonArtwork(
         ? nativeDetails.name.trim()
         : null,
       airDate: typeof details?.air_date === 'string' && details.air_date.trim() ? details.air_date.trim() : null,
+      showAirDate: typeof showDetails?.first_air_date === 'string' && showDetails.first_air_date.trim() ? showDetails.first_air_date.trim() : null,
+      showRuntime: Array.isArray(showDetails?.episode_run_time) && typeof showDetails.episode_run_time[0] === 'number' && showDetails.episode_run_time[0] > 0
+        ? Math.round(showDetails.episode_run_time[0])
+        : null,
       voteAverage: typeof details?.vote_average === 'number' && Number.isFinite(details.vote_average)
         ? details.vote_average
         : null,
@@ -830,7 +997,7 @@ export async function fetchMovieArtwork(
     const [movieRes, movieNativeRes, imagesRes, videosRes] = await Promise.all([
       tmdbFetchJson(`/movie/${tmdbId}`, { language: 'en-US' }, signal),
       tmdbFetchJson(`/movie/${tmdbId}`, { language: 'ja-JP' }, signal),
-      tmdbFetchJson(`/movie/${tmdbId}/images`, { include_image_language: 'ja,en,null' }, signal),
+      tmdbFetchJson(`/movie/${tmdbId}/images`, { include_image_language: 'en,ja,null' }, signal),
       tmdbFetchJson(`/movie/${tmdbId}/videos`, { include_video_language: 'en,ja,null' }, signal),
     ]);
 
@@ -843,6 +1010,7 @@ export async function fetchMovieArtwork(
     const details = asRecord(movieRes.json);
     const nativeDetails = asRecord(movieNativeRes.json);
     const images = asRecord(imagesRes.json);
+    logTmdbLogoCandidates('movie', tmdbId, null, images?.logos);
     const posters = (Array.isArray(images?.posters) ? images!.posters : [])
       .map((item) => asRecord(item) as TmdbPosterCandidate | undefined)
       .filter((item): item is TmdbPosterCandidate => Boolean(item));

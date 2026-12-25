@@ -25,14 +25,19 @@ export interface TmdbArtworkSuccess {
   mediaType: 'tv' | 'movie';
   seasonNumber: number | null;
   posterUrl: string | null;
+  heroUrl?: string | null;
+  seasonBackdropUrl?: string | null;
   logoUrl?: string | null;
+  franchiseLogoUrl?: string | null;
   seasonName: string | null;
   episodes: TmdbArtworkEpisode[];
   videos: TmdbArtworkVideo[];
   overview?: string;
   nativeTitle?: string | null;
   airDate?: string | null;
+  showAirDate?: string | null;
   voteAverage?: number | null;
+  showRuntime?: number | null;
   runtime?: number | null;
   episodeCount?: number;
   cached: boolean;
@@ -57,8 +62,8 @@ export function buildClientSeasonCacheKey(
   identity: { anilistId?: number; malId?: number } = {},
 ): string {
   return mediaType === 'movie'
-    ? `tmdb_metadata_v6_movie_${identity.anilistId ? `al-${identity.anilistId}` : idKey}`
-    : `tmdb_metadata_v6_tv_${identity.anilistId ? `al-${identity.anilistId}` : idKey}_s${seasonNumber ?? 1}`;
+    ? `tmdb_metadata_v7_movie_${identity.anilistId ? `al-${identity.anilistId}` : idKey}`
+    : `tmdb_metadata_v7_tv_${identity.anilistId ? `al-${identity.anilistId}` : idKey}_s${seasonNumber ?? 1}`;
 }
 
 export interface TmdbArtworkRequestParams {
@@ -68,6 +73,11 @@ export interface TmdbArtworkRequestParams {
   malId?: number;
   anilistId?: number;
   anikuraId?: number | string;
+  parentAnilistId?: number;
+  parentMalId?: number;
+  parentKitsuId?: number;
+  parentTitle?: string;
+  episodeCount?: number;
   title?: string;
   nativeTitle?: string;
   seasonTitle?: string;
@@ -98,7 +108,7 @@ export async function fetchTmdbDetailArtwork(
   }
 
   const query = new URLSearchParams();
-  for (const key of ['tmdbId', 'kitsuId', 'malId', 'anilistId', 'episodeRangeStart'] as const) {
+  for (const key of ['tmdbId', 'kitsuId', 'malId', 'anilistId', 'parentAnilistId', 'parentMalId', 'parentKitsuId', 'episodeRangeStart', 'episodeCount'] as const) {
     const val = params[key];
     if (typeof val === 'number' && Number.isSafeInteger(val) && val > 0) {
       query.set(key, String(val));
@@ -108,6 +118,7 @@ export async function fetchTmdbDetailArtwork(
   if (/^\d{1,10}$/.test(anikuraId) && Number(anikuraId) > 0) {
     query.set('anikuraId', anikuraId);
   }
+  if (params.parentTitle?.trim()) query.set('parentTitle', params.parentTitle.trim().slice(0, 200));
   if (params.title?.trim()) query.set('title', params.title.trim().slice(0, 200));
   if (params.nativeTitle?.trim()) query.set('nativeTitle', params.nativeTitle.trim().slice(0, 200));
   if (params.seasonTitle?.trim()) query.set('seasonTitle', params.seasonTitle.trim().slice(0, 200));

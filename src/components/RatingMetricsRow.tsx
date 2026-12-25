@@ -69,61 +69,62 @@ function PopcornmeterIcon() {
 
 export function formatPercentRatingMetric(value?: string): string {
   const normalized = value?.trim();
-  if (!normalized || normalized === '—' || normalized === '-') return '—';
+  if (!normalized || normalized === '—' || normalized === '-') return '';
   const numeric = normalized.replace(/%$/, '').trim();
-  return numeric ? `${numeric}%` : '—';
+  return numeric ? `${numeric}%` : '';
 }
 
 export function RatingMetricsRow({ metrics, className = '' }: RatingMetricsRowProps) {
+  const rt = formatPercentRatingMetric(metrics.rottenTomatoes);
+  const popcorn = formatPercentRatingMetric(metrics.popcornmeter);
+  if (![metrics.imdb, metrics.tmdb, metrics.mal, rt, popcorn].some((value) => Boolean(value?.trim()))) {
+    return null;
+  }
+
   return (
     <div
       aria-label="External rating scores"
       data-testid="rating-metrics-row"
       className={`scrollbar-hide flex items-center gap-3 overflow-x-auto py-1 whitespace-nowrap sm:gap-4 ${className}`}
     >
-      {/* IMDb (Yellow) */}
-      <div className="flex shrink-0 items-center gap-1.5">
+      {metrics.imdb && <div className="flex shrink-0 items-center gap-1.5">
         <span className="inline-flex items-center rounded-[4px] bg-[#F5C518] px-1.5 py-[2px] text-[10.5px] leading-none font-black tracking-tight text-black">
           IMDb
         </span>
         <span className="text-[14.5px] font-extrabold tracking-tight text-[#F5C518] tabular-nums sm:text-[15px]">
           {metrics.imdb}
         </span>
-      </div>
+      </div>}
 
-      {/* TMDB (Blue) */}
-      <div className="flex shrink-0 items-center gap-1.5">
+      {metrics.tmdb && <div className="flex shrink-0 items-center gap-1.5">
         <TmdbBadgeIcon />
         <span className="text-[14.5px] font-extrabold tracking-tight text-[#01B4E4] tabular-nums sm:text-[15px]">
           {metrics.tmdb}
         </span>
-      </div>
+      </div>}
 
-      {/* MyAnimeList (Blue) */}
-      <div className="flex shrink-0 items-center gap-1.5">
+      {metrics.mal && <div className="flex shrink-0 items-center gap-1.5">
         <span className="inline-flex items-center rounded-[5px] bg-[#2E51A2] px-1.5 py-[3px] text-[10px] leading-none font-black tracking-tight text-white">
           MAL
         </span>
         <span className="text-[14.5px] font-extrabold tracking-tight text-[#3B82F6] tabular-nums sm:text-[15px]">
           {metrics.mal}
         </span>
-      </div>
+      </div>}
 
-      {/* Rotten Tomatoes (Red Tomato) */}
-      <div className="flex shrink-0 items-center gap-1">
+      {rt && <div className="flex shrink-0 items-center gap-1">
         <RottenTomatoesIcon />
         <span className="text-[14.5px] font-extrabold tracking-tight text-[#FA320A] tabular-nums sm:text-[15px]">
-          {formatPercentRatingMetric(metrics.rottenTomatoes)}
+          {rt}
         </span>
-      </div>
+      </div>}
 
-      {/* Popcornmeter (Popcorn Bucket) */}
-      <div className="flex shrink-0 items-center gap-1 pr-2 sm:pr-0">
+      {popcorn && <div className="flex shrink-0 items-center gap-1 pr-2 sm:pr-0">
         <PopcornmeterIcon />
         <span className="text-[14.5px] font-extrabold tracking-tight text-[#FA320A] tabular-nums sm:text-[15px]">
-          {formatPercentRatingMetric(metrics.popcornmeter)}
+          {popcorn}
         </span>
-      </div>
+      </div>}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import { AnimeCoverTrigger } from '../components/AnimeCoverTrigger';
 import { fetchAnimeById } from '../api/anilist';
 import { fetchAioMeta, type AioMetaData } from '../api/aioMeta';
 import {
+  getCachedFranchiseRootLogo,
   normalizeMediaType,
   useResolvedArtwork,
   type ArtworkResolveRequest,
@@ -71,6 +72,20 @@ import {
 } from '../components/AboutSheetModal';
 import { InformationSheetModal } from '../components/InformationSheetModal';
 import { TrackingEntryModal } from '../components/TrackingEntryModal';
+
+function getTmdbIdFromExternalLinks(links?: AnimeEntry['externalLinks']): number | undefined {
+  for (const link of links ?? []) {
+    try {
+      const url = new URL(link.url);
+      if (!/(^|\.)themoviedb\.org$/i.test(url.hostname)) continue;
+      const match = url.pathname.match(/^\/(?:tv|movie)\/(\d+)/);
+      if (match) return Number(match[1]);
+    } catch {
+      // Ignore malformed optional links.
+    }
+  }
+  return undefined;
+}
 
 function logSeasonSwitch(
   season: SeasonData | undefined,
@@ -689,8 +704,9 @@ export function DetailPage() {
     };
   }, [currentSeason?.animeId, currentSeason?.title, anime.id, anime.title, seasonAioMetaMap]);
 
+  const cachedRootLogo = getCachedFranchiseRootLogo(anime.anilistId || Number(anime.id));
   const activeSeasonMedia = resolveActiveSeasonMedia({
-    baseAnime: anime,
+    baseAnime: cachedRootLogo && !anime.logoUrl ? { ...anime, logoUrl: cachedRootLogo } : anime,
     baseAioMeta: aioMeta,
     currentSeason,
     sequelChain,
@@ -722,8 +738,15 @@ export function DetailPage() {
     return {
       selectedAnimeId,
       selectedSeasonNumber: selectedMediaType === 'movie' ? 1 : selectedSeasonNumber,
+      tmdbSeasonNumber: selectedMediaType === 'movie' ? undefined : (currentSeason?.tmdbSeasonNumber ?? selectedSeasonNumber),
       selectedMediaType,
-      tmdbId: activeSeasonAnime.tmdbId || anime.tmdbId,
+      tmdbId: anime.tmdbId || getTmdbIdFromExternalLinks(anime.externalLinks),
+      franchiseRootAnilistId: anime.anilistId || Number(anime.id) || undefined,
+      parentAnilistId: anime.anilistId || Number(anime.id) || undefined,
+      parentMalId: anime.malId,
+      parentKitsuId: anime.kitsuId,
+      parentTitle: anime.englishTitle || anime.title,
+      episodeCount: activeSeasonAnime.totalEpisodes,
       kitsuId: activeSeasonAnime.kitsuId || (activeIsBase ? anime.kitsuId : undefined),
       malId: activeSeasonAnime.malId || (activeIsBase ? anime.malId : undefined),
       anilistId:
@@ -741,33 +764,35 @@ export function DetailPage() {
     };
   }, [
     anime?.id, anime?.tmdbId, anime?.kitsuId, anime?.malId, anime?.anilistId, anime?.anikuraId,
-    anime?.mediaFormat, anime?.rawFormat, anime?.title, anime?.nativeTitle, anime?.releaseYear,
-    selectedAnimeId, selectedSeasonNumber, selectedMediaType, activeIsBase,
+    anime?.externalLinks, anime?.englishTitle, anime?.mediaFormat, anime?.rawFormat, anime?.title, anime?.nativeTitle, anime?.releaseYear, anime?.totalEpisodes,
+    selectedAnimeId, selectedSeasonNumber, selectedMediaType, currentSeason?.tmdbSeasonNumber, activeIsBase,
     activeSeasonAnime.tmdbId, activeSeasonAnime.kitsuId, activeSeasonAnime.malId,
     activeSeasonAnime.anilistId, activeSeasonAnime.anikuraId, activeSeasonAnime.mediaFormat,
     activeSeasonAnime.rawFormat, activeSeasonAnime.title, activeSeasonAnime.nativeTitle,
-    activeSeasonAnime.releaseYear, currentSeason?.title, currentSeason?.label, isUpcomingSeason,
+    activeSeasonAnime.releaseYear, activeSeasonAnime.totalEpisodes, currentSeason?.title, currentSeason?.label, isUpcomingSeason,
   ]);
   const resolvedDetailArtwork = useResolvedArtwork(detailArtworkRequest);
   const activeTmdbArtwork = !isUpcomingSeason ? resolvedDetailArtwork.detail ?? null : null;
   const isSeasonSwitchingLoading =
     !isUpcomingSeason && resolvedDetailArtwork.isLoading && isNonBaseSeason;
-  const activeSeasonTitle = currentSeason?.title || activeTmdbArtwork?.seasonName || activeSeasonMedia.title;
+  const activeSeasonTitle = currentSeason?.title || activeSeasonAnime.title || activeSeasonMedia.title;
   const activeNativeTitle = activeTmdbArtwork?.nativeTitle || currentSeason?.nativeTitle ||
     (activeSeasonAnime.id !== anime.id || activeSeasonNumber === 1 ? activeSeasonAnime.nativeTitle : undefined);
   const activeDescription = stripHtmlTags(
-    isUpcomingSeason
-      ? currentSeason?.synopsis || activeSeasonAnime.synopsis || activeSeasonMedia.description || ''
-      : activeTmdbArtwork?.overview || activeSeasonMedia.description
+    currentSeason?.synopsis || activeSeasonAnime.synopsis || activeSeasonMedia.description || ''
   );
-  const activeReleaseYear = isUpcomingSeason
-    ? activeSeasonAnime.upcoming?.releaseDateLabel ||
-      currentSeason?.releaseYear ||
-      activeSeasonAnime.releaseYear ||
-      'Release date TBA'
-    : activeTmdbArtwork?.airDate?.slice(0, 4) || activeSeasonMedia.releaseYear;
-  const activeEpisodeDuration = activeTmdbArtwork?.runtime || currentSeason?.runtimeMinutes ||
-    activeSeasonMedia.episodeDurationMinutes;
+  const activeReleaseYear =
+    currentSeason?.releaseYear ||
+    activeSeasonAnime.releaseYear ||
+    (isUpcomingSeason
+      ? activeSeasonAnime.upcoming?.releaseDateLabel || 'Release date TBA'
+      : activeTmdbArtwork?.showAirDate?.slice(0, 4) || activeTmdbArtwork?.airDate?.slice(0, 4) || 'Unknown');
+  const activeEpisodeDuration =
+    currentSeason?.runtimeMinutes ||
+    activeSeasonAnime.episodeDurationMinutes ||
+    activeSeasonMedia.episodeDurationMinutes ||
+    activeTmdbArtwork?.showRuntime ||
+    activeTmdbArtwork?.runtime || 0;
   const rawDuration = isUpcomingSeason
     ? (activeEpisodeDuration > 0 ? activeEpisodeDuration : '')
     : (activeEpisodeDuration || currentSeason?.episodes[0]?.duration || '');
@@ -920,19 +945,19 @@ export function DetailPage() {
     });
   })();
 
-  const activeEpisodeCount = isUpcomingSeason
-    ? (
-        (activeSeasonAnime.upcoming?.episodes && activeSeasonAnime.upcoming.episodes > 0
-          ? activeSeasonAnime.upcoming.episodes
-          : undefined) ??
-        (currentSeason?.episodeCount && currentSeason.episodeCount > 0
-          ? currentSeason.episodeCount
-          : undefined) ??
-        (activeSeasonAnime.totalEpisodes && activeSeasonAnime.totalEpisodes > 0
-          ? activeSeasonAnime.totalEpisodes
-          : undefined)
-      )
-    : activeTmdbArtwork?.episodeCount ?? activeSeasonMedia.totalEpisodes ?? finalDisplayedEpisodes.length;
+  const activeEpisodeCount =
+    (activeSeasonAnime.upcoming?.episodes && activeSeasonAnime.upcoming.episodes > 0
+      ? activeSeasonAnime.upcoming.episodes
+      : undefined) ??
+    (activeSeasonAnime.totalEpisodes && activeSeasonAnime.totalEpisodes > 0
+      ? activeSeasonAnime.totalEpisodes
+      : undefined) ??
+    (currentSeason?.episodeCount && currentSeason.episodeCount > 0
+      ? currentSeason.episodeCount
+      : undefined) ??
+    (currentSeason?.episodes.length ? currentSeason.episodes.length : undefined) ??
+    activeTmdbArtwork?.episodeCount ??
+    activeSeasonMedia.totalEpisodes;
   const showEpisodesSection =
     (!isUpcomingSeason && (isSeasonSwitchingLoading || finalDisplayedEpisodes.length > 0)) ||
     availableSeasons.length > 1;
@@ -1216,12 +1241,20 @@ export function DetailPage() {
     ? unreleasedHeroFallback
     : (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? undefined
-      : activeTmdbPosterUrl || resolvedDetailArtwork.heroUrl || seasonFallbackHero;
+      : activeTmdbArtwork?.heroUrl ||
+        activeSeasonAnime.bannerImage ||
+        activeTmdbArtwork?.seasonBackdropUrl ||
+        activeTmdbPosterUrl ||
+        activeSeasonAnime.anilistPoster ||
+        activeSeasonAnime.posterUrl ||
+        seasonFallbackHero;
+  const seasonAioLogoUrl = activeSeasonMedia.usingParentLogoFallback ? undefined : activeSeasonMedia.logoUrl;
+  const rootAioLogoUrl = activeSeasonMedia.usingParentLogoFallback ? activeSeasonMedia.logoUrl : undefined;
   const detailTitleLogoUrl = isUpcomingSeason
-    ? activeSeasonMedia.logoUrl
+    ? activeSeasonMedia.logoUrl || cachedRootLogo
     : (resolvedDetailArtwork.isLoading || isSeasonSwitchingLoading) && isNonBaseSeason
       ? ''
-      : activeTmdbLogoUrl || resolvedDetailArtwork.logoUrl || activeSeasonMedia.logoUrl;
+      : activeTmdbLogoUrl || seasonAioLogoUrl || activeTmdbArtwork?.franchiseLogoUrl || rootAioLogoUrl || cachedRootLogo;
   const inLibrary = isInLibrary(anime.id);
   const playerTargetAnimeId = activeSeasonMedia.effectiveAnimeId;
   const playerTargetSeasonNum =
@@ -1284,6 +1317,7 @@ export function DetailPage() {
           resolvedReleaseYear={activeReleaseYear}
           resolvedGenres={activeSeasonMedia.genres}
           resolvedStatus={isUpcomingEntry ? 'Coming soon' : activeSeasonMedia.status ?? ''}
+          resolvedFormat={activeSeasonMedia.rawFormat || activeSeasonAnime.rawFormat || activeSeasonAnime.mediaFormat}
           resolvedRating={isUpcomingEntry ? activeSeasonAnime.upcoming?.rating || activeSeasonMedia.rating || 'Unknown' : activeSeasonMedia.rating ?? ''}
           isUnreleased={isUpcomingEntry}
           resolvedAverageScore={activeSeasonMedia.averageScore}

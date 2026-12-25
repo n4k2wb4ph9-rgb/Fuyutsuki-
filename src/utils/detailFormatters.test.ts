@@ -117,9 +117,9 @@ test('deriveExternalRatingMetrics preserves actual source scores and uses neutra
     ratings: { imdb: '8.1', mal: '8.5', rottenTomatoes: '92%', popcornmeter: '88%' },
     tmdbVoteAverage: 8.3,
   });
-  assert.deepEqual(metrics, { imdb: '8.1', tmdb: '8.3/10', mal: '8.5', rottenTomatoes: '92%', popcornmeter: '88%' });
+  assert.deepEqual(metrics, { imdb: '8.1', tmdb: '8.3/10', mal: '8.5', rottenTomatoes: '92%', popcornmeter: '88%', anilist: undefined });
   assert.deepEqual(deriveExternalRatingMetrics({}), {
-    imdb: '—', tmdb: '—', mal: '—', rottenTomatoes: '—', popcornmeter: '—',
+    imdb: undefined, tmdb: undefined, mal: undefined, rottenTomatoes: undefined, popcornmeter: undefined, anilist: undefined,
   });
 });
 

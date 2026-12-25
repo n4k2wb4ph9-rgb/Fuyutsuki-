@@ -4,7 +4,7 @@ import { fetchTmdbDetailArtwork, type TmdbArtworkSuccess } from '../api/tmdbArtw
 export type ArtworkMediaType = 'tv' | 'movie';
 export type ArtworkType = 'logo' | 'hero' | 'poster';
 
-export const ARTWORK_CACHE_VERSION = 'v6_';
+export const ARTWORK_CACHE_VERSION = 'artwork_v7_';
 export const ARTWORK_SUCCESS_TTL_MS = 24 * 60 * 60 * 1000;
 export const ARTWORK_FAILURE_TTL_MS = 5 * 60 * 1000;
 export const TV_LOGO_TARGET_ASPECT = 716 / 301;
@@ -12,10 +12,20 @@ export const MOVIE_LOGO_TARGET_ASPECT = 1270 / 269;
 export const POSTER_TARGET_ASPECT = 2000 / 3000;
 
 const STORAGE_PREFIX = 'fuyu_artwork:';
+const FRANCHISE_ROOT_PREFIX = 'franchise_root_v7_';
 const LEGACY_CACHE_PREFIXES = [
+  'entry_v6_',
+  'artwork_v6_',
+  'ratings_v6_',
+  'franchise_root_v6_',
+  'tmdb_metadata_v6_',
+  'tmdb_thumbs_v6_',
+
   'anikura_cache:',
   'tmdb_hero_',
   'tmdb_logo_',
+  'tmdb_season_',
+  'tmdb_bg_',
   'artwork_cache_',
   'fuyu_artwork_v1:',
   'homeTmdbHeroCache',
@@ -25,12 +35,19 @@ const MAX_MEMORY_ENTRIES = 500;
 export interface ArtworkResolveRequest {
   selectedAnimeId: string;
   selectedSeasonNumber: number;
+  tmdbSeasonNumber?: number;
   selectedMediaType: ArtworkMediaType;
   tmdbId?: number;
   anilistId?: number;
   malId?: number;
   kitsuId?: number;
   anikuraId?: number | string;
+  franchiseRootAnilistId?: number;
+  parentAnilistId?: number;
+  parentMalId?: number;
+  parentKitsuId?: number;
+  parentTitle?: string;
+  episodeCount?: number;
   title?: string;
   nativeTitle?: string;
   seasonTitle?: string;
@@ -209,6 +226,36 @@ function getStorage(): Storage | null {
   }
 }
 
+function readFranchiseRootCache(anilistId?: number): { tmdbId?: number; seriesLogo?: string } | null {
+  if (!anilistId || !Number.isSafeInteger(anilistId) || anilistId <= 0) return null;
+  const storage = getStorage();
+  try {
+    const value = storage?.getItem(`${FRANCHISE_ROOT_PREFIX}${anilistId}`);
+    return value ? JSON.parse(value) as { tmdbId?: number; seriesLogo?: string } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getCachedFranchiseRootLogo(anilistId?: number): string | undefined {
+  return readFranchiseRootCache(anilistId)?.seriesLogo;
+}
+
+function writeFranchiseRootCache(anilistId: number | undefined, value: { tmdbId?: number; seriesLogo?: string }): void {
+  if (!anilistId || !Number.isSafeInteger(anilistId) || anilistId <= 0) return;
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(`${FRANCHISE_ROOT_PREFIX}${anilistId}`, JSON.stringify({
+      rootAnilistId: anilistId,
+      tmdbId: value.tmdbId,
+      seriesLogo: value.seriesLogo,
+    }));
+  } catch {
+    // Persistent root mapping is an optimization; continue without local storage.
+  }
+}
+
 export function purgeLegacyArtworkCache(storageOverride?: Storage | null): number {
   const storage = storageOverride === undefined ? getStorage() : storageOverride;
   if (!storage) return 0;
@@ -369,7 +416,7 @@ function mapTmdbResult(
     seasonNumber: request.selectedSeasonNumber,
     resolvedSeasonNumber: result.seasonNumber ?? undefined,
     tmdbId: result.tmdbId ?? request.tmdbId,
-    heroUrl: result.posterUrl || null,
+    heroUrl: result.heroUrl || result.posterUrl || null,
     posterUrl: result.posterUrl || null,
     logoUrl: result.logoUrl || null,
     logoWidth: null,
@@ -421,25 +468,37 @@ export async function resolveArtwork(
 
   const promise = (async (): Promise<ResolvedArtwork> => {
     const numericId = Number(request.selectedAnimeId);
+    const rootCache = readFranchiseRootCache(request.franchiseRootAnilistId);
     const result = await fetchTmdbDetailArtwork({
       mediaType: request.selectedMediaType,
-      tmdbId: request.tmdbId,
+      tmdbId: request.tmdbId || rootCache?.tmdbId,
       kitsuId: request.kitsuId,
       malId: request.malId,
       anilistId:
         request.anilistId ||
         (Number.isSafeInteger(numericId) && numericId > 0 ? numericId : undefined),
       anikuraId: request.anikuraId,
+      parentAnilistId: request.parentAnilistId,
+      parentMalId: request.parentMalId,
+      parentKitsuId: request.parentKitsuId,
+      parentTitle: request.parentTitle,
+      episodeCount: request.episodeCount,
       format: request.format || (request.selectedMediaType === 'movie' ? 'MOVIE' : 'TV'),
       title: request.title,
       nativeTitle: request.nativeTitle,
       seasonTitle: request.seasonTitle,
       year: request.year,
-      seasonNumber: request.selectedMediaType === 'movie' ? undefined : request.selectedSeasonNumber,
+      seasonNumber: request.selectedMediaType === 'movie' ? undefined : (request.tmdbSeasonNumber ?? request.selectedSeasonNumber),
       signal: options?.signal,
     });
 
     const mapped = mapTmdbResult(request, result?.ok ? result : null);
+    if (result?.ok && request.franchiseRootAnilistId) {
+      writeFranchiseRootCache(request.franchiseRootAnilistId, {
+        tmdbId: result.tmdbId,
+        seriesLogo: result.franchiseLogoUrl || (request.selectedSeasonNumber === 1 ? result.logoUrl || undefined : rootCache?.seriesLogo),
+      });
+    }
     if (!options?.signal?.aborted && (!result || !('reason' in result) || result.reason !== 'request_failed')) {
       const ttl = mapped.ok && (mapped.heroUrl || mapped.logoUrl)
         ? ARTWORK_SUCCESS_TTL_MS
@@ -509,12 +568,19 @@ export function useResolvedArtwork(
     return JSON.stringify([
       request.selectedAnimeId,
       request.selectedSeasonNumber,
+      request.tmdbSeasonNumber ?? request.selectedSeasonNumber,
       request.selectedMediaType,
       request.tmdbId ?? null,
       request.anilistId ?? null,
       request.malId ?? null,
       request.kitsuId ?? null,
       request.anikuraId ?? null,
+      request.franchiseRootAnilistId ?? null,
+      request.parentAnilistId ?? null,
+      request.parentMalId ?? null,
+      request.parentKitsuId ?? null,
+      request.parentTitle ?? '',
+      request.episodeCount ?? null,
       request.title ?? '',
       request.nativeTitle ?? '',
       request.seasonTitle ?? '',
@@ -525,12 +591,19 @@ export function useResolvedArtwork(
   }, [
     request?.selectedAnimeId,
     request?.selectedSeasonNumber,
+    request?.tmdbSeasonNumber,
     request?.selectedMediaType,
     request?.tmdbId,
     request?.anilistId,
     request?.malId,
     request?.kitsuId,
     request?.anikuraId,
+    request?.franchiseRootAnilistId,
+    request?.parentAnilistId,
+    request?.parentMalId,
+    request?.parentKitsuId,
+    request?.parentTitle,
+    request?.episodeCount,
     request?.title,
     request?.nativeTitle,
     request?.seasonTitle,
