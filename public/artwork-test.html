@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Anikura Artwork Smoke Test</title>
+  <style>
+    :root { color-scheme: dark; font: 15px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0a0d13; color: #eef2f8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px clamp(14px, 3vw, 40px) 48px; }
+    h1 { margin: 0 0 8px; font-size: clamp(1.45rem, 3vw, 2rem); }
+    p { color: #b5c0cf; max-width: 900px; }
+    .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 18px 0; }
+    button { border: 0; border-radius: 8px; padding: 10px 16px; color: white; background: #635bff; font: inherit; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: wait; }
+    #progress { color: #c9d2df; }
+    .table-wrap { overflow-x: auto; border: 1px solid #26303d; border-radius: 10px; }
+    table { width: 100%; min-width: 1050px; border-collapse: collapse; background: #10151e; }
+    th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid #26303d; }
+    th { position: sticky; top: 0; background: #171e29; color: #d9e2ef; z-index: 1; }
+    tr:last-child td { border-bottom: 0; }
+    .requested { font-weight: 700; min-width: 205px; }
+    .ids { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .lookup { min-width: 210px; max-width: 300px; color: #b5c0cf; overflow-wrap: anywhere; }
+    .lookup.ok { color: #8ce0aa; }
+    .lookup.error { color: #ff9b9b; }
+    .matched { min-width: 200px; }
+    .preview { width: 180px; }
+    .image-box { width: 180px; height: 108px; display: grid; place-items: center; overflow: hidden; border: 1px solid #313c4b; border-radius: 6px; background: linear-gradient(145deg, #202a39, #0b0e14); }
+    .image-box.logo { height: 88px; }
+    .image-box img { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .image-box.background img { object-fit: cover; }
+    .image-note { display: block; min-height: 21px; padding-top: 4px; font-size: 12px; font-weight: 700; }
+    .pending { color: #c9d2df; }
+    .pass { color: #8ce0aa; }
+    .fail { color: #ff8585; }
+    .na { color: #9aa6b5; }
+    .url { display: block; margin-top: 3px; max-width: 180px; overflow-wrap: anywhere; color: #93a4ba; font-size: 10px; font-weight: 400; }
+    .small { font-size: 12px; }
+    code { color: #c8c0ff; }
+  </style>
+</head>
+<body>
+  <h1>Anikura title-artwork smoke test</h1>
+  <p>This temporary page looks up each exact title/season on AniList, then requests Anikura's catalogue with that result's MAL ID. It checks the real clear-logo and strict textless background images in sequence, one title at a time. PASS means the browser loaded and decoded that image; lookup and network errors are shown per row.</p>
+  <div class="toolbar">
+    <button id="run" type="button">Run checks</button>
+    <span id="progress" role="status" aria-live="polite">Ready. The checks run only in this browser.</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Requested title / season</th>
+          <th>Matched AniList title</th>
+          <th>MAL ID</th>
+          <th>Anikura ID</th>
+          <th>Logo image</th>
+          <th>Background image</th>
+          <th>Lookup / errors</th>
+        </tr>
+      </thead>
+      <tbody id="results"></tbody>
+    </table>
+  </div>
+  <p class="small">AniList GraphQL and <code>anikura.club/api/v1/catalog</code> are called directly from your browser. The image cells display the exact endpoint images being checked.</p>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const GRAPHQL_URL = 'https://graphql.anilist.co';
+      const CATALOG_URL = 'https://anikura.club/api/v1/catalog';
+      const REQUEST_DELAY_MS = 700;
+      const GRAPHQL = `query ArtworkSmokeTest($search: String!) {
+        Page(page: 1, perPage: 30) {
+          media(search: $search, type: ANIME, sort: [SEARCH_MATCH]) {
+            id idMal format
+            title { english romaji native userPreferred }
+          }
+        }
+      }`;
+
+      const checks = [
+        { label: 'Erased', search: 'Erased', aliases: ['Erased', 'Boku dake ga Inai Machi'] },
+        { label: 'PSYREN', search: 'PSYREN', aliases: ['PSYREN'] },
+        { label: 'Oshi no Ko S1', search: 'Oshi no Ko', aliases: ['Oshi no Ko', '[Oshi no Ko]', '【推しの子】', 'My Star'] },
+        { label: 'Oshi no Ko S2', search: 'Oshi no Ko 2nd Season', aliases: ['Oshi no Ko 2nd Season', '[Oshi no Ko] 2nd Season', 'Oshi no Ko Season 2', 'Oshi no Ko 2', '推しの子 第2期', '【推しの子】第2期'] },
+        { label: 'Oshi no Ko S3', search: 'Oshi no Ko 3rd Season', aliases: ['Oshi no Ko 3rd Season', '[Oshi no Ko] 3rd Season', 'Oshi no Ko Season 3', 'Oshi no Ko 3', '推しの子 第3期', '【推しの子】第3期'] },
+        { label: 'Oshi no Ko Final Season', search: 'Oshi no Ko Final Season', aliases: ['Oshi no Ko Final Season', '[Oshi no Ko] Final Season', '推しの子 FINAL SEASON', '【推しの子】FINAL SEASON'] },
+        { label: 'My Hero Academia S1', search: 'Boku no Hero Academia', aliases: ['Boku no Hero Academia', 'My Hero Academia', '僕のヒーローアカデミア'] },
+        { label: 'My Hero Academia S2', search: 'Boku no Hero Academia 2nd Season', aliases: ['Boku no Hero Academia 2nd Season', 'My Hero Academia 2nd Season', '僕のヒーローアカデミア 2nd Season'] },
+        { label: 'My Hero Academia S3', search: 'Boku no Hero Academia 3rd Season', aliases: ['Boku no Hero Academia 3rd Season', 'My Hero Academia 3rd Season', '僕のヒーローアカデミア 3rd Season'] },
+        { label: 'My Hero Academia S4', search: 'Boku no Hero Academia 4th Season', aliases: ['Boku no Hero Academia 4th Season', 'My Hero Academia 4th Season', '僕のヒーローアカデミア 4th Season'] },
+        { label: 'My Hero Academia S5', search: 'Boku no Hero Academia 5th Season', aliases: ['Boku no Hero Academia 5th Season', 'My Hero Academia 5th Season', '僕のヒーローアカデミア 5th Season'] },
+        { label: 'My Hero Academia S6', search: 'Boku no Hero Academia 6th Season', aliases: ['Boku no Hero Academia 6th Season', 'My Hero Academia 6th Season', '僕のヒーローアカデミア 6th Season'] },
+        { label: 'My Hero Academia S7', search: 'Boku no Hero Academia 7th Season', aliases: ['Boku no Hero Academia 7th Season', 'My Hero Academia 7th Season', '僕のヒーローアカデミア 7th Season'] },
+        { label: 'My Hero Academia S8 (Final Season)', search: 'Boku no Hero Academia Final Season', aliases: ['Boku no Hero Academia Final Season', 'Boku no Hero Academia FINAL SEASON', 'My Hero Academia Final Season', 'My Hero Academia FINAL SEASON', '僕のヒーローアカデミア FINAL SEASON'] },
+        { label: 'A Silent Voice', search: 'Koe no Katachi', aliases: ['A Silent Voice', 'Koe no Katachi', '聲の形', '聲之形'], format: 'MOVIE' },
+      ];
+
+      const tableBody = document.getElementById('results');
+      const runButton = document.getElementById('run');
+      const progress = document.getElementById('progress');
+      const normalized = (value) => String(value || '').normalize('NFKC').toLocaleLowerCase('en').replace(/[\[\]【】「」『』:：.!！?？'’_-]/g, ' ').replace(/\s+/g, ' ').trim();
+      const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+      function titleValues(media) {
+        const title = media && media.title || {};
+        return [title.english, title.romaji, title.native, title.userPreferred].filter((value) => typeof value === 'string' && value.trim());
+      }
+
+      function exactMatch(media, check) {
+        if (check.format && media.format !== check.format) return false;
+        const accepted = new Set(check.aliases.map(normalized));
+        return titleValues(media).some((value) => accepted.has(normalized(value)));
+      }
+
+      async function fetchJson(url, init, label) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 20000);
+        try {
+          const response = await fetch(url, { ...init, signal: controller.signal, headers: { Accept: 'application/json', ...(init && init.headers || {}) } });
+          let payload;
+          try { payload = await response.json(); }
+          catch { throw new Error(`${label}: HTTP ${response.status}; response was not JSON`); }
+          if (!response.ok) {
+            const detail = payload && (payload.message || payload.error) || `HTTP ${response.status}`;
+            throw new Error(`${label}: ${detail}`);
+          }
+          if (payload && Array.isArray(payload.errors) && payload.errors.length) {
+            throw new Error(`${label}: ${payload.errors.map((error) => error.message || 'GraphQL error').join('; ')}`);
+          }
+          return payload;
+        } catch (error) {
+          if (error && error.name === 'AbortError') throw new Error(`${label}: timed out after 20 seconds`);
+          throw error;
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+
+      function makeCell(className, text) {
+        const cell = document.createElement('td');
+        if (className) cell.className = className;
+        if (text !== undefined) cell.textContent = text;
+        return cell;
+      }
+
+      function addImageCheck(cell, kind, url) {
+        const box = document.createElement('div');
+        box.className = `image-box ${kind}`;
+        const note = document.createElement('span');
+        note.className = 'image-note pending';
+        note.textContent = url ? 'Loading…' : 'NOT TESTED — no Anikura ID';
+        cell.append(box, note);
+        if (!url) return;
+
+        const image = document.createElement('img');
+        image.alt = `${kind === 'logo' ? 'Anikura clear logo' : 'Anikura textless background'} test image`;
+        image.referrerPolicy = 'no-referrer';
+        image.decoding = 'async';
+        image.onload = async () => {
+          try {
+            if (typeof image.decode === 'function') await image.decode();
+            note.className = 'image-note pass';
+            note.textContent = 'PASS — loaded and decoded';
+          } catch {
+            note.className = 'image-note fail';
+            note.textContent = 'FAIL — image decode failed';
+          }
+        };
+        image.onerror = () => {
+          note.className = 'image-note fail';
+          note.textContent = 'FAIL — image request/load failed';
+        };
+        image.src = url;
+        box.appendChild(image);
+        const link = document.createElement('a');
+        link.className = 'url';
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = url;
+        cell.appendChild(link);
+      }
+
+      function createRows() {
+        tableBody.replaceChildren();
+        return checks.map((check) => {
+          const row = document.createElement('tr');
+          const titleCell = makeCell('requested', check.label);
+          const matchedCell = makeCell('matched pending', 'Waiting…');
+          const malCell = makeCell('ids', '—');
+          const anikuraCell = makeCell('ids', '—');
+          const logoCell = makeCell('preview');
+          const backgroundCell = makeCell('preview');
+          const lookupCell = makeCell('lookup pending', 'Queued');
+          row.append(titleCell, matchedCell, malCell, anikuraCell, logoCell, backgroundCell, lookupCell);
+          tableBody.appendChild(row);
+          return { check, matchedCell, malCell, anikuraCell, logoCell, backgroundCell, lookupCell };
+        });
+      }
+
+      function unwrapCatalog(payload) {
+        if (payload && payload.ok === false) throw new Error(payload.error || payload.message || 'Anikura returned ok:false');
+        return payload && payload.ok === true && Object.prototype.hasOwnProperty.call(payload, 'data') ? payload.data : payload;
+      }
+
+      function recordCandidates(value) {
+        if (Array.isArray(value)) return value.filter((item) => item && typeof item === 'object');
+        if (!value || typeof value !== 'object') return [];
+        for (const key of ['results', 'items', 'entries', 'anime', 'catalog']) {
+          if (Array.isArray(value[key])) return value[key].filter((item) => item && typeof item === 'object');
+        }
+        return [value];
+      }
+
+      function normalizedCatalogItem(record) {
+        const nested = record.anime || record.media || record.catalogItem || record.item || record.entry || record.result;
+        return nested && typeof nested === 'object' ? { ...record, ...nested } : record;
+      }
+
+      function readPositiveId(value) {
+        if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return String(value);
+        if (typeof value === 'string' && /^\d{1,16}$/.test(value.trim()) && Number(value) > 0) return value.trim();
+        return null;
+      }
+
+      function idsObject(item) {
+        return item.ids && typeof item.ids === 'object' ? item.ids
+          : item.externalIds && typeof item.externalIds === 'object' ? item.externalIds
+          : item.external_ids && typeof item.external_ids === 'object' ? item.external_ids
+          : {};
+      }
+
+      function readAnikuraId(item) {
+        const ids = idsObject(item);
+        for (const key of ['anikura', 'anikuraId', 'anikura_id', 'catalog', 'catalogId', 'catalog_id', 'id']) {
+          const found = readPositiveId(ids[key]);
+          if (found) return found;
+        }
+        for (const key of ['anikuraId', 'anikura_id', 'catalogId', 'catalog_id', 'id']) {
+          const found = readPositiveId(item[key]);
+          if (found) return found;
+        }
+        return null;
+      }
+
+      function readMalId(item) {
+        const ids = idsObject(item);
+        for (const value of [item.malId, item.mal_id, item.mal, ids.mal, ids.malId, ids.mal_id, ids.myanimelist]) {
+          const found = readPositiveId(value);
+          if (found) return found;
+        }
+        return null;
+      }
+
+      async function lookupAniList(check) {
+        const payload = await fetchJson(GRAPHQL_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: GRAPHQL, variables: { search: check.search } }),
+        }, 'AniList lookup');
+        const results = payload && payload.data && payload.data.Page && payload.data.Page.media;
+        if (!Array.isArray(results)) throw new Error('AniList lookup: response is missing Page.media');
+        const matches = results.filter((media) => exactMatch(media, check));
+        if (!matches.length) {
+          const candidates = results.slice(0, 6).map((media) => titleValues(media)[0]).filter(Boolean).join(' / ');
+          throw new Error(`No exact AniList title match for this season. Search candidates: ${candidates || 'none'}`);
+        }
+        const match = matches.find((media) => Number.isSafeInteger(media.idMal) && media.idMal > 0) || matches[0];
+        const matchedTitle = titleValues(match).find((value) => new Set(check.aliases.map(normalized)).has(normalized(value))) || titleValues(match)[0] || '(untitled)';
+        if (!Number.isSafeInteger(match.idMal) || match.idMal <= 0) {
+          return { match, matchedTitle, malId: null };
+        }
+        return { match, matchedTitle, malId: match.idMal };
+      }
+
+      async function lookupAnikura(malId) {
+        const url = `${CATALOG_URL}?mal=${encodeURIComponent(malId)}`;
+        const payload = await fetchJson(url, { method: 'GET' }, 'Anikura catalog lookup');
+        const data = unwrapCatalog(payload);
+        const records = recordCandidates(data).map(normalizedCatalogItem);
+        if (!records.length) throw new Error('Anikura catalog lookup: no catalog record in response');
+        const matchingRecord = records.find((record) => readMalId(record) === String(malId));
+        const record = matchingRecord || (records.length === 1 ? records[0] : null);
+        if (!record) throw new Error(`Anikura catalog lookup: response had no record matching MAL ${malId}`);
+        const anikuraId = readAnikuraId(record);
+        if (!anikuraId) throw new Error('Anikura catalog lookup: record has no Anikura ID in ids or supported catalog ID fields');
+        return { anikuraId, record };
+      }
+
+      async function runOne(result) {
+        const { check, matchedCell, malCell, anikuraCell, logoCell, backgroundCell, lookupCell } = result;
+        matchedCell.textContent = 'Searching AniList…';
+        matchedCell.className = 'matched pending';
+        lookupCell.textContent = 'AniList request in progress';
+        lookupCell.className = 'lookup pending';
+        try {
+          const anilist = await lookupAniList(check);
+          matchedCell.textContent = anilist.matchedTitle;
+          matchedCell.className = 'matched';
+          if (!anilist.malId) throw new Error('Matched AniList title, but it has no MAL ID (idMal).');
+          malCell.textContent = String(anilist.malId);
+          lookupCell.textContent = 'AniList match found; querying Anikura…';
+
+          const catalog = await lookupAnikura(anilist.malId);
+          anikuraCell.textContent = catalog.anikuraId;
+          lookupCell.textContent = 'Catalogue lookup PASS; waiting for image checks…';
+          lookupCell.className = 'lookup ok';
+
+          const logoUrl = `https://anikura.club/api/anime-clear-logo/${encodeURIComponent(catalog.anikuraId)}?lang=en`;
+          const backgroundUrl = `https://anikura.club/api/anime-poster/${encodeURIComponent(catalog.anikuraId)}?lang=en&textless=1&strict=1`;
+          addImageCheck(logoCell, 'logo', logoUrl);
+          addImageCheck(backgroundCell, 'background', backgroundUrl);
+          lookupCell.textContent = 'Catalogue lookup PASS; image results shown in their cells.';
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          lookupCell.textContent = `LOOKUP ERROR — ${message}`;
+          lookupCell.className = 'lookup error';
+          addImageCheck(logoCell, 'logo', null);
+          addImageCheck(backgroundCell, 'background', null);
+        }
+      }
+
+      async function runChecks() {
+        runButton.disabled = true;
+        const rows = createRows();
+        try {
+          for (let index = 0; index < rows.length; index++) {
+            progress.textContent = `Checking ${index + 1} of ${rows.length}: ${rows[index].check.label}`;
+            await runOne(rows[index]);
+            if (index < rows.length - 1) await delay(REQUEST_DELAY_MS);
+          }
+          progress.textContent = `Finished ${rows.length} sequential title lookups. Image PASS/FAIL results update when each image loads.`;
+        } finally {
+          runButton.disabled = false;
+        }
+      }
+
+      runButton.addEventListener('click', runChecks);
+      runChecks();
+    })();
+  </script>
+</body>
+</html>
