@@ -628,18 +628,18 @@ test('selectTitleLogo keeps TMDB order within the strict English > Japanese > nu
   assert.equal(firstSmallEnglishStillWins?.file_path, '/small-en-first.png');
 });
 
-test('buildTmdbArtworkCacheKey includes v4 prefix, mediaType, tmdbId, seasonNumber, and artworkType', () => {
+test('buildTmdbArtworkCacheKey uses AniList identity first and keeps a TMDB-only fallback', () => {
   assert.equal(
-    buildTmdbArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 6, artworkType: 'hero' }),
-    'v4_tv_65930_s6_hero'
+    buildTmdbArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, anilistId: 21459, seasonNumber: 6, artworkType: 'hero' }),
+    'v6_tv_al-21459_s6_hero'
   );
   assert.equal(
     buildTmdbArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 0, artworkType: 'logo' }),
-    'v4_tv_65930_s0_logo'
+    'v6_tv_tmdb-65930_s0_logo'
   );
   assert.equal(
     buildTmdbArtworkCacheKey({ mediaType: 'movie', tmdbId: 378064, seasonNumber: null, artworkType: 'poster' }),
-    'v4_movie_378064_show_poster'
+    'v6_movie_tmdb-378064_show_poster'
   );
 });
 

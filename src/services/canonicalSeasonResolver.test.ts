@@ -190,6 +190,33 @@ test('standalone movie stays standalone and does not redirect to TV parent', () 
   assert.equal(res.seasons[0].label, 'Feature Film');
 });
 
+test('a sequel without its own TMDB mapping does not inherit the root show TMDB ID', () => {
+  const sequel = makeAnime({
+    id: '200',
+    anilistId: 200,
+    title: 'Example Season 2',
+    rawFormat: 'TV',
+    status: 'FINISHED',
+  });
+  const root = makeAnime({
+    id: '100',
+    anilistId: 100,
+    tmdbId: 900,
+    title: 'Example',
+    rawFormat: 'TV',
+    status: 'FINISHED',
+    relatedItems: [
+      { id: '200', anilistId: 200, title: 'Example Season 2', relationType: 'SEQUEL', format: 'TV' },
+    ],
+  });
+  const result = buildCanonicalFranchiseFromEntries({
+    targetEntry: root,
+    allEntriesById: new Map([[100, root], [200, sequel]]),
+  });
+  assert.equal(result.seasons[0].tmdbId, 900);
+  assert.equal(result.seasons[1].tmdbId, undefined);
+});
+
 test('TV series does not redirect backward along ONA prequel spin-off (One Piece -> MONSTERS)', () => {
   const monstersOna = makeAnime({
     id: '167404',

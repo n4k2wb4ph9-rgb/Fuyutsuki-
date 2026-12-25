@@ -87,9 +87,15 @@ test('mergeAnimeSearchResults prefers AniList entry over upcoming-only duplicate
 });
 
 
-test('shouldQueryTenraiForSearch always returns false after Tenrai removal', () => {
-  assert.equal(shouldQueryTenraiForSearch('One Piece', []), false);
-  assert.equal(shouldQueryTenraiForSearch('Frieren', [createFallbackAnimeEntry('1')]), false);
+test('shouldQueryTenraiForSearch is limited to upcoming-only search cases', () => {
+  assert.equal(shouldQueryTenraiForSearch('One Piece', []), true);
+  assert.equal(shouldQueryTenraiForSearch('Frieren', [
+    { ...createFallbackAnimeEntry('1'), status: 'FINISHED' },
+  ]), false);
+  assert.equal(shouldQueryTenraiForSearch('Dandadan', [
+    { ...createFallbackAnimeEntry('2'), isUpcoming: true, status: 'NOT_YET_RELEASED' },
+  ]), true);
+  assert.equal(shouldQueryTenraiForSearch('x', []), false);
 });
 
 

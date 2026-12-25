@@ -26,11 +26,9 @@ import {
   sanitizeCanonicalAnimeEntry,
 } from '../services/canonicalSeasonResolver';
 import { fetchTvdbSeriesEpisodes, loadAniListToTvdbMap } from '../api/tvdb';
-import {
-  fetchTmdbDetailArtwork,
-  type TmdbArtworkSuccess,
-} from '../api/tmdbArtwork';
+import type { TmdbArtworkSuccess } from '../api/tmdbArtwork';
 import { fetchMalAnimeTrailers } from '../api/animeTrailers';
+import { fetchTenraiAnimeByMalId } from '../api/tenrai';
 import { mergeUniqueTrailers } from '../utils/trailers';
 import { useAppState } from '../context/AppStateContext';
 import { buildSeasonsFromAioVideos } from '../utils/aioMetaMapper';
@@ -134,18 +132,12 @@ export function DetailPage() {
   const [aioLogoFailed, setAioLogoFailed] = useState(false);
   const [backgroundFailed, setBackgroundFailed] = useState(false);
   const [tvdbEpisodes, setTvdbEpisodes] = useState<EpisodeItem[] | null>(null);
-  const [tmdbArtworkState, setTmdbArtworkState] = useState<{
-    key: string;
-    loading: boolean;
-    data: TmdbArtworkSuccess | null;
-  }>({ key: '', loading: false, data: null });
   const [malTrailersState, setMalTrailersState] = useState<{
     key: string;
     trailers: NonNullable<AnimeEntry['trailers']>;
   }>({ key: '', trailers: [] });
   const [failedTmdbPosterUrl, setFailedTmdbPosterUrl] = useState<string | null>(null);
   const [failedTmdbLogoUrl, setFailedTmdbLogoUrl] = useState<string | null>(null);
-  const tmdbRequestIdRef = useRef(0);
   const [stickyHeaderVisible, setStickyHeaderVisible] = useState(false);
   const heroContainerRef = useRef<HTMLDivElement>(null);
   const seasonFetchAbortRef = useRef<AbortController | null>(null);
@@ -207,6 +199,8 @@ export function DetailPage() {
   useEffect(() => {
     setAioLogoFailed(false);
     setBackgroundFailed(false);
+    setFailedTmdbPosterUrl(null);
+    setFailedTmdbLogoUrl(null);
   }, [selectedSeasonNum]);
 
   useEffect(() => {
@@ -361,11 +355,24 @@ export function DetailPage() {
         baseAnime: base,
         seasonNumber: Number.isInteger(urlSeason) && urlSeason >= 0 ? urlSeason : undefined,
         signal: controller.signal,
-        enrichUnreleasedWithTenrai: true,
       })
-        .then((resolution) => {
+        .then(async (resolution) => {
           if (!mounted || !resolution) return;
-          registerEntries(resolution.chain);
+          let resolvedChain = resolution.chain;
+          const targetUpcoming = resolution.targetSeason?.isUnreleased
+            ? resolvedChain.find((entry) => entry.anilistId === resolution.targetSeason?.anilistId)
+            : undefined;
+          if (targetUpcoming?.malId && (targetUpcoming.isUpcoming || isUnreleasedStatus(targetUpcoming.status))) {
+            try {
+              const upcoming = await fetchTenraiAnimeByMalId(targetUpcoming.malId, controller.signal, targetUpcoming);
+              if (upcoming && !controller.signal.aborted) {
+                resolvedChain = resolvedChain.map((entry) => entry.id === targetUpcoming.id ? sanitizeCanonicalAnimeEntry(upcoming) : entry);
+              }
+            } catch {
+              // Tenrai is optional metadata for unreleased entries only.
+            }
+          }
+          registerEntries(resolvedChain);
           if (resolution.shouldRedirectToRoot && resolution.rootId !== id) {
             navigate(`/anime/${resolution.rootId}?season=${resolution.targetSeasonNumber}`, {
               replace: true,
@@ -373,10 +380,11 @@ export function DetailPage() {
             });
             return;
           }
-          const cleanRoot = sanitizeCanonicalAnimeEntry(resolution.rootAnime);
+          const rootEntry = resolvedChain.find((entry) => entry.id === resolution.rootAnime.id) || resolution.rootAnime;
+          const cleanRoot = sanitizeCanonicalAnimeEntry(rootEntry);
           animeRef.current = cleanRoot;
           setAnime(cleanRoot);
-          setSequelChain(resolution.chain);
+          setSequelChain(resolvedChain);
           setSelectedSeasonNum(resolution.targetSeasonNumber);
         })
         .catch(() => {
@@ -475,13 +483,21 @@ export function DetailPage() {
               ? detailed.relatedIds
               : fallbackRelatedIds,
         });
-        const enriched = isDetailedUnreleased
+        let enriched = isDetailedUnreleased
           ? enrichedBase
           : mergeAnikuraMetadataIntoAnimeEntry(
               enrichedBase,
               anikuraMetaRef.current,
               aioMetaRef.current
             );
+        if (isDetailedUnreleased && enriched.malId) {
+          try {
+            const upcoming = await fetchTenraiAnimeByMalId(enriched.malId, controller.signal, enriched);
+            if (upcoming && !controller.signal.aborted) enriched = sanitizeCanonicalAnimeEntry(upcoming);
+          } catch {
+            // Tenrai is an optional upcoming-only enrichment source.
+          }
+        }
         animeRef.current = enriched;
         setAnime(enriched);
         registerEntries([enriched]);
@@ -493,8 +509,7 @@ export function DetailPage() {
           baseAnime: enriched,
           seasonNumber: Number.isInteger(urlSeason) && urlSeason >= 0 ? urlSeason : undefined,
           signal: controller.signal,
-          enrichUnreleasedWithTenrai: true,
-        }).catch(() => null);
+          }).catch(() => null);
 
         if (!mounted || controller.signal.aborted) return;
 
@@ -621,8 +636,18 @@ export function DetailPage() {
 
   const currentSeason =
     availableSeasons.find((s) => s.seasonNumber === selectedSeasonNum) ??
-    availableSeasons.find((s) => s.seasonNumber === 1) ??
-    availableSeasons.find((s) => s.seasonNumber > 0);
+    availableSeasons.find((s) => s.seasonNumber === getDefaultSeasonNumber(availableSeasons)) ??
+    availableSeasons[0];
+
+  useEffect(() => {
+    if (availableSeasons.length === 0 || availableSeasons.some((season) => season.seasonNumber === selectedSeasonNum)) return;
+    const nextSeason = getDefaultSeasonNumber(availableSeasons);
+    setSelectedSeasonNum(nextSeason);
+    const params = new URLSearchParams(searchParams);
+    if (nextSeason === 1) params.delete('season');
+    else params.set('season', String(nextSeason));
+    setSearchParams(params, { replace: true });
+  }, [availableSeasons, selectedSeasonNum, searchParams, setSearchParams]);
 
   useEffect(() => {
     const targetId = currentSeason?.animeId;
@@ -685,14 +710,48 @@ export function DetailPage() {
   const isUpcomingEntry = isUpcomingSeason;
   const isMovie = anime.mediaFormat === 'MOVIE';
   const isNonBaseSeason = activeSeasonNumber !== 1 || Boolean(currentSeason?.isSpecials);
-  const activeThumbsKey = `${activeSeasonAnime.id}:${isMovie ? 'movie' : activeSeasonNumber}`;
-  const isTmdbArtworkForCurrent = tmdbArtworkState.key === activeThumbsKey;
-  const activeTmdbArtwork =
-    !isUpcomingSeason && isTmdbArtworkForCurrent && tmdbArtworkState.data?.ok
-      ? tmdbArtworkState.data
-      : null;
+  const selectedAnimeId = activeSeasonAnime.id;
+  const selectedSeasonNumber = activeSeasonNumber;
+  const selectedMediaType = normalizeMediaType(
+    activeSeasonAnime.mediaFormat || activeSeasonAnime.rawFormat || anime.mediaFormat || anime.rawFormat
+  );
+  const activeIsBase = selectedAnimeId === anime.id;
+  const detailArtworkRequest = useMemo<ArtworkResolveRequest | null>(() => {
+    if (!anime?.id || anime.title === 'Unknown Anime' || isUpcomingSeason) return null;
+    const numericActiveId = Number(selectedAnimeId);
+    return {
+      selectedAnimeId,
+      selectedSeasonNumber: selectedMediaType === 'movie' ? 1 : selectedSeasonNumber,
+      selectedMediaType,
+      tmdbId: activeSeasonAnime.tmdbId || anime.tmdbId,
+      kitsuId: activeSeasonAnime.kitsuId || (activeIsBase ? anime.kitsuId : undefined),
+      malId: activeSeasonAnime.malId || (activeIsBase ? anime.malId : undefined),
+      anilistId:
+        activeSeasonAnime.anilistId ||
+        (activeIsBase ? anime.anilistId : undefined) ||
+        (Number.isSafeInteger(numericActiveId) && numericActiveId > 0 ? numericActiveId : undefined),
+      anikuraId: activeSeasonAnime.anikuraId || (activeIsBase ? anime.anikuraId : undefined),
+      format: activeSeasonAnime.mediaFormat || activeSeasonAnime.rawFormat ||
+        (activeIsBase ? anime.mediaFormat || anime.rawFormat : undefined),
+      title: activeSeasonAnime.title || (activeIsBase ? anime.title : currentSeason?.title),
+      nativeTitle: activeSeasonAnime.nativeTitle || (activeIsBase ? anime.nativeTitle : undefined),
+      seasonTitle: currentSeason?.title || currentSeason?.label,
+      year: activeSeasonAnime.releaseYear || (activeIsBase ? anime.releaseYear : undefined),
+      isUnreleased: isUpcomingSeason,
+    };
+  }, [
+    anime?.id, anime?.tmdbId, anime?.kitsuId, anime?.malId, anime?.anilistId, anime?.anikuraId,
+    anime?.mediaFormat, anime?.rawFormat, anime?.title, anime?.nativeTitle, anime?.releaseYear,
+    selectedAnimeId, selectedSeasonNumber, selectedMediaType, activeIsBase,
+    activeSeasonAnime.tmdbId, activeSeasonAnime.kitsuId, activeSeasonAnime.malId,
+    activeSeasonAnime.anilistId, activeSeasonAnime.anikuraId, activeSeasonAnime.mediaFormat,
+    activeSeasonAnime.rawFormat, activeSeasonAnime.title, activeSeasonAnime.nativeTitle,
+    activeSeasonAnime.releaseYear, currentSeason?.title, currentSeason?.label, isUpcomingSeason,
+  ]);
+  const resolvedDetailArtwork = useResolvedArtwork(detailArtworkRequest);
+  const activeTmdbArtwork = !isUpcomingSeason ? resolvedDetailArtwork.detail ?? null : null;
   const isSeasonSwitchingLoading =
-    !isUpcomingSeason && isTmdbArtworkForCurrent && tmdbArtworkState.loading && isNonBaseSeason;
+    !isUpcomingSeason && resolvedDetailArtwork.isLoading && isNonBaseSeason;
   const activeSeasonTitle = currentSeason?.title || activeTmdbArtwork?.seasonName || activeSeasonMedia.title;
   const activeNativeTitle = activeTmdbArtwork?.nativeTitle || currentSeason?.nativeTitle ||
     (activeSeasonAnime.id !== anime.id || activeSeasonNumber === 1 ? activeSeasonAnime.nativeTitle : undefined);
@@ -1028,7 +1087,14 @@ export function DetailPage() {
             isUpcoming: seasonIsUnreleased || seasonDetail.isUpcoming || isUnreleasedStatus(seasonDetail.status),
           });
           if (seasonIsUnreleased) {
-            /* Tenrai upcoming fallback removed */
+            if (targetMalId) {
+              try {
+                const upcoming = await fetchTenraiAnimeByMalId(targetMalId, controller.signal, seasonEntry);
+                if (upcoming && !controller.signal.aborted) seasonEntry = sanitizeCanonicalAnimeEntry(upcoming);
+              } catch {
+                // Keep AniList as the source of truth when optional upcoming enrichment fails.
+              }
+            }
           } else {
             try {
               const metadata = await fetchAnikuraCatalog({
@@ -1052,8 +1118,6 @@ export function DetailPage() {
         .catch(() => {
           // Season fetch failed; keep existing metadata.
         });
-    } else if (seasonIsUnreleased && targetMalId) {
-      // Tenrai upcoming fallback removed — rely on AniList/route state.
     }
   };
 
@@ -1089,121 +1153,6 @@ export function DetailPage() {
     }
   };
 
-
-  // Single source of truth for active season artwork resolution.
-  const selectedAnimeId = activeSeasonAnime.id;
-  const selectedSeasonNumber = activeSeasonNumber;
-  const selectedMediaType = normalizeMediaType(
-    activeSeasonAnime.mediaFormat ||
-      activeSeasonAnime.rawFormat ||
-      anime.mediaFormat ||
-      anime.rawFormat
-  );
-  const activeIsBase = selectedAnimeId === anime.id;
-
-  const detailArtworkRequest = useMemo<ArtworkResolveRequest | null>(() => {
-    if (!anime?.id || anime.title === 'Unknown Anime' || isUpcomingSeason) return null;
-    const numericActiveId = Number(selectedAnimeId);
-    return {
-      selectedAnimeId,
-      selectedSeasonNumber: selectedMediaType === 'movie' ? 1 : selectedSeasonNumber,
-      selectedMediaType,
-      tmdbId: activeSeasonAnime.tmdbId || anime.tmdbId,
-      kitsuId: activeSeasonAnime.kitsuId || (activeIsBase ? anime.kitsuId : undefined),
-      malId: activeSeasonAnime.malId || (activeIsBase ? anime.malId : undefined),
-      anilistId:
-        activeSeasonAnime.anilistId ||
-        (activeIsBase ? anime.anilistId : undefined) ||
-        (Number.isSafeInteger(numericActiveId) && numericActiveId > 0 ? numericActiveId : undefined),
-      anikuraId: activeSeasonAnime.anikuraId || (activeIsBase ? anime.anikuraId : undefined),
-      format:
-        activeSeasonAnime.mediaFormat ||
-        activeSeasonAnime.rawFormat ||
-        (activeIsBase ? anime.mediaFormat || anime.rawFormat : undefined),
-      title: activeSeasonAnime.title || (activeIsBase ? anime.title : currentSeason?.title),
-      nativeTitle: activeSeasonAnime.nativeTitle || (activeIsBase ? anime.nativeTitle : undefined),
-      year: activeSeasonAnime.releaseYear || (activeIsBase ? anime.releaseYear : undefined),
-    };
-  }, [
-    anime?.id,
-    anime?.tmdbId,
-    anime?.kitsuId,
-    anime?.malId,
-    anime?.anilistId,
-    anime?.anikuraId,
-    anime?.mediaFormat,
-    anime?.rawFormat,
-    anime?.title,
-    anime?.nativeTitle,
-    anime?.releaseYear,
-    selectedAnimeId,
-    selectedSeasonNumber,
-    selectedMediaType,
-    activeIsBase,
-    activeSeasonAnime.tmdbId,
-    activeSeasonAnime.kitsuId,
-    activeSeasonAnime.malId,
-    activeSeasonAnime.anilistId,
-    activeSeasonAnime.anikuraId,
-    activeSeasonAnime.mediaFormat,
-    activeSeasonAnime.rawFormat,
-    activeSeasonAnime.title,
-    activeSeasonAnime.nativeTitle,
-    activeSeasonAnime.releaseYear,
-    currentSeason?.title,
-    isUpcomingSeason,
-  ]);
-
-  const resolvedDetailArtwork = useResolvedArtwork(detailArtworkRequest);
-
-  useEffect(() => {
-    if (!detailArtworkRequest) {
-      setTmdbArtworkState({ key: '', loading: false, data: null });
-      return;
-    }
-    const controller = new AbortController();
-    const requestId = ++tmdbRequestIdRef.current;
-    const isReqMovie = detailArtworkRequest.selectedMediaType === 'movie';
-    const requestKey = `${detailArtworkRequest.selectedAnimeId}:${
-      isReqMovie ? 'movie' : detailArtworkRequest.selectedSeasonNumber
-    }`;
-
-    // Immediately clear previous season poster, episodes, and trailers into dark skeleton state.
-    setFailedTmdbPosterUrl(null);
-    setFailedTmdbLogoUrl(null);
-    setTmdbArtworkState({ key: requestKey, loading: true, data: null });
-
-    const firstEpNumber =
-      currentSeason?.episodes?.[0]?.number && currentSeason.episodes[0].number > 1
-        ? currentSeason.episodes[0].number
-        : undefined;
-
-    void fetchTmdbDetailArtwork({
-      mediaType: isReqMovie ? 'movie' : 'tv',
-      tmdbId: detailArtworkRequest.tmdbId,
-      kitsuId: detailArtworkRequest.kitsuId,
-      malId: detailArtworkRequest.malId,
-      anilistId: detailArtworkRequest.anilistId,
-      anikuraId: detailArtworkRequest.anikuraId,
-      format: detailArtworkRequest.format,
-      title: detailArtworkRequest.title,
-      nativeTitle: detailArtworkRequest.nativeTitle,
-      seasonTitle: currentSeason?.title || currentSeason?.label,
-      year: detailArtworkRequest.year,
-      seasonNumber: isReqMovie ? undefined : detailArtworkRequest.selectedSeasonNumber,
-      episodeRangeStart: isReqMovie ? undefined : firstEpNumber,
-      signal: controller.signal,
-    }).then((result) => {
-      if (controller.signal.aborted || tmdbRequestIdRef.current !== requestId) return;
-      logSeasonSwitch(currentSeason, activeSeasonAnime, result?.ok ? result : null);
-      if (!result || !result.ok) {
-        setTmdbArtworkState({ key: requestKey, loading: false, data: null });
-        return;
-      }
-      setTmdbArtworkState({ key: requestKey, loading: false, data: result });
-    });
-    return () => controller.abort();
-  }, [detailArtworkRequest, currentSeason?.title, currentSeason?.label]);
 
   useEffect(() => {
     const malIds = Array.from(

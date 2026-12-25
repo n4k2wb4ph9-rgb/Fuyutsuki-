@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ExternalLink, Play, X } from 'lucide-react';
 import { fetchAnimeById } from '../api/anilist';
 import { fetchTmdbDetailArtwork } from '../api/tmdbArtwork';
+import { isUnreleasedStatus } from '../utils/seasonMedia';
 import { fetchMalAnimeTrailers } from '../api/animeTrailers';
 import { useAppState } from '../context/AppStateContext';
 import type { TrailerItem } from '../types/anime';
@@ -134,7 +135,9 @@ export function TrailersPage() {
           (routeState?.mediaFormat || entry.mediaFormat) === 'MOVIE';
         const seasonNumber = routeState?.seasonNumber ?? 1;
         const [tmdbRes, malRes] = await Promise.all([
-          fetchTmdbDetailArtwork({
+          (entry.isUpcoming || isUnreleasedStatus(entry.status))
+            ? Promise.resolve(null)
+            : fetchTmdbDetailArtwork({
             mediaType: isMovie ? 'movie' : 'tv',
             tmdbId: routeState?.tmdbId ?? entry.tmdbId,
             kitsuId: entry.kitsuId,

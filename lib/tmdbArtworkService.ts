@@ -205,14 +205,14 @@ export function buildSeasonCacheKey(
   seasonNumber: number,
   identity: { anilistId?: number; malId?: number } = {},
 ): string {
-  return `tmdb_metadata_v6_tv_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}_s${seasonNumber}`;
+  return `tmdb_metadata_v6_tv_${identity.anilistId ? `al-${identity.anilistId}` : `tmdb-${tmdbId}`}_s${seasonNumber}`;
 }
 
 export function buildMovieCacheKey(
   tmdbId: number,
   identity: { anilistId?: number; malId?: number } = {},
 ): string {
-  return `tmdb_metadata_v6_movie_tmdb-${tmdbId}_al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}`;
+  return `tmdb_metadata_v6_movie_${identity.anilistId ? `al-${identity.anilistId}` : `tmdb-${tmdbId}`}`;
 }
 
 function buildRequestUrl(path: string, params: Record<string, string> = {}): URL {

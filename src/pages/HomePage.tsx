@@ -9,6 +9,7 @@ import {
   HomeTop10Carousel,
 } from '../components/HomePosterCarousel';
 import { getNextHeroIndex } from '../utils/catalog';
+import { isUnreleasedStatus } from '../utils/seasonMedia';
 import { buildHomeCarouselCollections } from '../utils/homeCarousels';
 import {
   browseAniListAnime,
@@ -24,7 +25,6 @@ import {
   useResolvedArtwork,
   type ArtworkResolveRequest,
 } from '../services/artworkResolver';
-import { fetchTmdbDetailArtwork } from '../api/tmdbArtwork';
 import {
   pickHomeHeroBackdropUrl,
   pickHomeHeroLogoUrl,
@@ -52,8 +52,6 @@ export function HomePage() {
   const [aioHeroMeta, setAioHeroMeta] = useState<AioMetaData | null>(null);
   const [anikuraHeroMeta, setAnikuraHeroMeta] = useState<AnikuraMetadata | null>(null);
   /** Same TMDB poster DetailPage uses for season 1 hero. */
-  const [detailMatchPosterUrl, setDetailMatchPosterUrl] = useState<string>('');
-  const [detailMatchLogoUrl, setDetailMatchLogoUrl] = useState<string>('');
   const [aioHeroResolved, setAioHeroResolved] = useState(false);
   const [aioHeroLogoFailed, setAioHeroLogoFailed] = useState(false);
 
@@ -143,6 +141,7 @@ export function HomePage() {
       title: activeAnime.title,
       nativeTitle: activeAnime.nativeTitle,
       year: activeAnime.releaseYear,
+      isUnreleased: activeAnime.isUpcoming || isUnreleasedStatus(activeAnime.status),
     };
   }, [
     activeAnime?.id,
@@ -156,58 +155,10 @@ export function HomePage() {
     activeAnime?.title,
     activeAnime?.nativeTitle,
     activeAnime?.releaseYear,
+    activeAnime?.status,
+    activeAnime?.isUpcoming,
   ]);
   const resolvedHomeArtwork = useResolvedArtwork(homeArtworkRequest);
-
-  // Match Detail page hero art: fetch the same TMDB season/movie poster Detail uses.
-  useEffect(() => {
-    if (!activeAnime?.id) {
-      setDetailMatchPosterUrl('');
-      setDetailMatchLogoUrl('');
-      return;
-    }
-    const controller = new AbortController();
-    setDetailMatchPosterUrl('');
-    setDetailMatchLogoUrl('');
-    const numericId = Number(activeAnime.id);
-    const mediaType =
-      String(activeAnime.mediaFormat || activeAnime.rawFormat || 'TV').toUpperCase() === 'MOVIE'
-        ? 'movie'
-        : 'tv';
-    void fetchTmdbDetailArtwork({
-      mediaType,
-      tmdbId: activeAnime.tmdbId,
-      kitsuId: activeAnime.kitsuId,
-      malId: activeAnime.malId,
-      anilistId:
-        activeAnime.anilistId ||
-        (Number.isSafeInteger(numericId) && numericId > 0 ? numericId : undefined),
-      anikuraId: activeAnime.anikuraId,
-      title: activeAnime.title,
-      nativeTitle: activeAnime.nativeTitle,
-      year: activeAnime.releaseYear,
-      format: activeAnime.mediaFormat || activeAnime.rawFormat,
-      seasonNumber: mediaType === 'tv' ? 1 : undefined,
-      signal: controller.signal,
-    }).then((result) => {
-      if (controller.signal.aborted || !result || !result.ok) return;
-      const poster = typeof result.posterUrl === 'string' ? result.posterUrl.trim() : '';
-      if (poster) setDetailMatchPosterUrl(poster);
-      const logo = typeof result.logoUrl === 'string' ? result.logoUrl.trim() : '';
-      if (logo) setDetailMatchLogoUrl(logo);
-    });
-    return () => controller.abort();
-  }, [
-    activeAnime?.id,
-    activeAnime?.tmdbId,
-    activeAnime?.malId,
-    activeAnime?.anilistId,
-    activeAnime?.kitsuId,
-    activeAnime?.anikuraId,
-    activeAnime?.title,
-    activeAnime?.mediaFormat,
-    activeAnime?.rawFormat,
-  ]);
 
 
   // Fetch clear transparent logo & backdrop for active hero item
@@ -262,14 +213,14 @@ export function HomePage() {
   // Home hero only: clean clearlogo (reject promo composites) + highest-res backdrop.
   // Same TMDB clearlogo Detail page uses (season-artwork logoUrl).
   const effectiveHeroLogoUrl = pickHomeHeroLogoUrl({
-    tmdbLogo: detailMatchLogoUrl || resolvedHomeArtwork.logoUrl,
+    tmdbLogo: resolvedHomeArtwork.logoUrl,
     aioLogo,
     posterUrl,
     anime: activeAnime,
   });
 
   const effectiveHeroBackdropUrl = pickHomeHeroBackdropUrl({
-    tmdbPoster: detailMatchPosterUrl || resolvedHomeArtwork.posterUrl,
+    tmdbPoster: resolvedHomeArtwork.posterUrl,
     tmdbHero: resolvedHomeArtwork.heroUrl,
     anikuraBanner: anikuraHeroMeta?.banner || activeAnime?.anikuraBanner,
     aioBackground: aioHeroMeta?.background,

@@ -11,6 +11,7 @@ import {
   useResolvedArtwork,
   type ArtworkResolveRequest,
 } from '../services/artworkResolver';
+import { isUnreleasedStatus } from '../utils/seasonMedia';
 import type { ContinueWatchingCardItem } from '../utils/continueWatchingData';
 
 interface ContinueWatchingCardProps {
@@ -79,6 +80,7 @@ export function ContinueWatchingCard({
       nativeTitle: item.anime?.nativeTitle,
       year: item.anime?.releaseYear,
       format,
+      isUnreleased: Boolean(item.anime?.isUpcoming || isUnreleasedStatus(item.anime?.status)),
     };
   }, [
     item.animeId,

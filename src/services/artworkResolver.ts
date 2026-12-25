@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fetchTmdbHero, type TmdbHeroResult } from '../api/tmdbHero';
+import { fetchTmdbDetailArtwork, type TmdbArtworkSuccess } from '../api/tmdbArtwork';
 
 export type ArtworkMediaType = 'tv' | 'movie';
 export type ArtworkType = 'logo' | 'hero' | 'poster';
 
-export const ARTWORK_CACHE_VERSION = 'v5_';
+export const ARTWORK_CACHE_VERSION = 'v6_';
 export const ARTWORK_SUCCESS_TTL_MS = 24 * 60 * 60 * 1000;
 export const ARTWORK_FAILURE_TTL_MS = 5 * 60 * 1000;
 export const TV_LOGO_TARGET_ASPECT = 716 / 301;
@@ -33,8 +33,10 @@ export interface ArtworkResolveRequest {
   anikuraId?: number | string;
   title?: string;
   nativeTitle?: string;
+  seasonTitle?: string;
   year?: string;
   format?: string;
+  isUnreleased?: boolean;
 }
 
 export interface ResolvedArtwork {
@@ -52,6 +54,7 @@ export interface ResolvedArtwork {
   logoAspectRatio: number;
   source: 'tmdb' | 'none';
   cached: boolean;
+  detail?: TmdbArtworkSuccess;
 }
 
 interface CacheEntry<T> {
@@ -84,22 +87,16 @@ export function buildArtworkCacheKey(params: {
   seasonNumber?: number | null;
   artworkType: ArtworkType;
 }): string {
-  const tmdbPart =
-    params.tmdbId !== undefined && params.tmdbId !== null && String(params.tmdbId).trim()
-      ? String(params.tmdbId).trim()
-      : '';
-  const anilistPart =
-    params.anilistId !== undefined && params.anilistId !== null && String(params.anilistId).trim()
-      ? `al-${String(params.anilistId).trim()}`
-      : '';
-  const idPart = tmdbPart && anilistPart
-    ? `${tmdbPart}_${anilistPart}`
-    : tmdbPart || anilistPart || 'unknown';
+  const identity = params.anilistId !== undefined && params.anilistId !== null && String(params.anilistId).trim()
+    ? `al-${String(params.anilistId).trim()}`
+    : params.tmdbId !== undefined && params.tmdbId !== null && String(params.tmdbId).trim()
+      ? `tmdb-${String(params.tmdbId).trim()}`
+      : 'unknown';
   const seasonPart =
     typeof params.seasonNumber === 'number' && Number.isInteger(params.seasonNumber) && params.seasonNumber >= 0
       ? `s${params.seasonNumber}`
       : 'show';
-  return `${ARTWORK_CACHE_VERSION}${params.mediaType}_${idPart}_${seasonPart}_${params.artworkType}`;
+  return `${ARTWORK_CACHE_VERSION}${params.mediaType}_${identity}_${seasonPart}_${params.artworkType}`;
 }
 
 export function buildSelectionKey(request: Pick<
@@ -146,18 +143,19 @@ export function resolveCardThumbnailUrl(source?: {
   const preferredPoster = clean(source.preferredPosterUrl);
   if (preferredPoster) return preferredPoster;
 
+  const anilistPoster = clean(source.anilistPoster);
+  if (anilistPoster) return anilistPoster;
+
+  const anikuraPoster = clean(source.anikuraPoster);
+  if (anikuraPoster && !/image\.tmdb\.org\/t\/p\//i.test(anikuraPoster)) return anikuraPoster;
+
   const isTmdbUrl = (value?: string) => Boolean(value && /image\.tmdb\.org\/t\/p\//i.test(value));
-  const tmdbPoster = [source.posterUrl, source.anikuraPoster, source.anilistPoster]
+  const tmdbPoster = [source.posterUrl, anikuraPoster]
     .map(clean)
     .find(isTmdbUrl);
   if (tmdbPoster) return tmdbPoster;
 
-  const anilistPoster = clean(source.anilistPoster);
-  if (anilistPoster) return anilistPoster;
-
-  // Provider imports may overwrite posterUrl; use them only after the preferred
-  // language-neutral TMDB result and AniList's stable cover are unavailable.
-  return clean(source.posterUrl) || clean(source.anikuraPoster);
+  return clean(source.posterUrl) || anikuraPoster;
 }
 
 export function resolveSeasonFallbackArtwork(params: {
@@ -196,8 +194,9 @@ export function resolveSeasonFallbackArtwork(params: {
     clean(params.seasonEntryPoster) ||
     (isBaseSeries ? clean(params.basePoster) : undefined);
 
-  const seasonSpecificLogo = clean(params.seasonLogo) || clean(params.seasonEntryLogo);
-  const logoUrl = seasonSpecificLogo || baseLogo;
+  const seasonLogoCandidate = clean(params.seasonLogo) || clean(params.seasonEntryLogo);
+  const seasonSpecificLogo = seasonLogoCandidate && seasonLogoCandidate !== baseLogo ? seasonLogoCandidate : undefined;
+  const logoUrl = seasonSpecificLogo || (isBaseSeries ? baseLogo : undefined);
 
   return { heroUrl, posterUrl, logoUrl };
 }
@@ -308,7 +307,6 @@ function writeCacheEntry(cacheKey: string, value: ResolvedArtwork, ttlMs: number
 export function getCachedArtwork(request: ArtworkResolveRequest, artworkType: ArtworkType = 'hero'): ResolvedArtwork | null {
   const key = buildArtworkCacheKey({
     mediaType: request.selectedMediaType,
-    tmdbId: request.tmdbId,
     anilistId: request.anilistId || request.selectedAnimeId,
     seasonNumber: request.selectedMediaType === 'movie' ? null : request.selectedSeasonNumber,
     artworkType,
@@ -343,7 +341,7 @@ export function preloadImage(url: string | null | undefined, signal?: AbortSigna
 
 function mapTmdbResult(
   request: ArtworkResolveRequest,
-  result: TmdbHeroResult | null,
+  result: TmdbArtworkSuccess | null,
 ): ResolvedArtwork {
   const selectionKey = buildSelectionKey(request);
   const targetAspect = getTargetLogoAspect(request.selectedMediaType);
@@ -364,24 +362,22 @@ function mapTmdbResult(
       cached: false,
     };
   }
-  const logoWidth = typeof result.logoWidth === 'number' && result.logoWidth > 0 ? result.logoWidth : null;
-  const logoHeight = typeof result.logoHeight === 'number' && result.logoHeight > 0 ? result.logoHeight : null;
-  const computedAspect = logoWidth && logoHeight ? logoWidth / logoHeight : targetAspect;
   return {
     ok: true,
     selectionKey,
     mediaType: result.mediaType || request.selectedMediaType,
     seasonNumber: request.selectedSeasonNumber,
-    resolvedSeasonNumber: result.resolvedSeasonNumber,
+    resolvedSeasonNumber: result.seasonNumber ?? undefined,
     tmdbId: result.tmdbId ?? request.tmdbId,
-    heroUrl: result.posterUrl || result.heroUrl || null,
-    posterUrl: result.posterUrl || result.heroUrl || null,
+    heroUrl: result.posterUrl || null,
+    posterUrl: result.posterUrl || null,
     logoUrl: result.logoUrl || null,
-    logoWidth,
-    logoHeight,
-    logoAspectRatio: computedAspect,
+    logoWidth: null,
+    logoHeight: null,
+    logoAspectRatio: targetAspect,
     source: 'tmdb',
     cached: Boolean(result.cached),
+    detail: result,
   };
 }
 
@@ -393,25 +389,25 @@ export async function resolveArtwork(
     legacyPurged = true;
     purgeLegacyArtworkCache();
   }
+  if (request.isUnreleased || options?.signal?.aborted) {
+    return mapTmdbResult(request, null);
+  }
 
   const seasonForKey = request.selectedMediaType === 'movie' ? null : request.selectedSeasonNumber;
   const heroCacheKey = buildArtworkCacheKey({
     mediaType: request.selectedMediaType,
-    tmdbId: request.tmdbId,
     anilistId: request.anilistId || request.selectedAnimeId,
     seasonNumber: seasonForKey,
     artworkType: 'hero',
   });
   const logoCacheKey = buildArtworkCacheKey({
     mediaType: request.selectedMediaType,
-    tmdbId: request.tmdbId,
     anilistId: request.anilistId || request.selectedAnimeId,
     seasonNumber: seasonForKey,
     artworkType: 'logo',
   });
   const posterCacheKey = buildArtworkCacheKey({
     mediaType: request.selectedMediaType,
-    tmdbId: request.tmdbId,
     anilistId: request.anilistId || request.selectedAnimeId,
     seasonNumber: seasonForKey,
     artworkType: 'poster',
@@ -425,7 +421,8 @@ export async function resolveArtwork(
 
   const promise = (async (): Promise<ResolvedArtwork> => {
     const numericId = Number(request.selectedAnimeId);
-    const result = await fetchTmdbHero({
+    const result = await fetchTmdbDetailArtwork({
+      mediaType: request.selectedMediaType,
       tmdbId: request.tmdbId,
       kitsuId: request.kitsuId,
       malId: request.malId,
@@ -433,38 +430,23 @@ export async function resolveArtwork(
         request.anilistId ||
         (Number.isSafeInteger(numericId) && numericId > 0 ? numericId : undefined),
       anikuraId: request.anikuraId,
-      mediaFormat: request.format || (request.selectedMediaType === 'movie' ? 'MOVIE' : 'TV'),
+      format: request.format || (request.selectedMediaType === 'movie' ? 'MOVIE' : 'TV'),
       title: request.title,
       nativeTitle: request.nativeTitle,
+      seasonTitle: request.seasonTitle,
       year: request.year,
       seasonNumber: request.selectedMediaType === 'movie' ? undefined : request.selectedSeasonNumber,
       signal: options?.signal,
     });
 
-    const mapped = mapTmdbResult(request, result);
-    if (!options?.signal?.aborted && result?.reason !== 'request_failed') {
+    const mapped = mapTmdbResult(request, result?.ok ? result : null);
+    if (!options?.signal?.aborted && (!result || !('reason' in result) || result.reason !== 'request_failed')) {
       const ttl = mapped.ok && (mapped.heroUrl || mapped.logoUrl)
         ? ARTWORK_SUCCESS_TTL_MS
         : ARTWORK_FAILURE_TTL_MS;
       writeCacheEntry(heroCacheKey, mapped, ttl);
       writeCacheEntry(logoCacheKey, mapped, ttl);
       writeCacheEntry(posterCacheKey, mapped, ttl);
-      if (mapped.tmdbId && !request.tmdbId) {
-        const tmdbHeroKey = buildArtworkCacheKey({
-          mediaType: mapped.mediaType,
-          tmdbId: mapped.tmdbId,
-          seasonNumber: seasonForKey,
-          artworkType: 'hero',
-        });
-        const tmdbLogoKey = buildArtworkCacheKey({
-          mediaType: mapped.mediaType,
-          tmdbId: mapped.tmdbId,
-          seasonNumber: seasonForKey,
-          artworkType: 'logo',
-        });
-        writeCacheEntry(tmdbHeroKey, mapped, ttl);
-        writeCacheEntry(tmdbLogoKey, mapped, ttl);
-      }
     }
     return mapped;
   })().finally(() => {
@@ -480,6 +462,7 @@ export interface UseResolvedArtworkResult {
   heroUrl: string | null;
   posterUrl: string | null;
   logoUrl: string | null;
+  detail?: TmdbArtworkSuccess;
   logoAspectRatio: number;
   resolvedSeasonNumber?: number;
   tmdbId?: number;
@@ -508,6 +491,7 @@ export function useResolvedArtwork(
     isHeroReady: boolean;
     heroFailed: boolean;
     logoFailed: boolean;
+    detail?: TmdbArtworkSuccess;
   }>(() => ({
     selectionKey,
     heroUrl: null,
@@ -533,8 +517,10 @@ export function useResolvedArtwork(
       request.anikuraId ?? null,
       request.title ?? '',
       request.nativeTitle ?? '',
+      request.seasonTitle ?? '',
       request.year ?? '',
       request.format ?? '',
+      Boolean(request.isUnreleased),
     ]);
   }, [
     request?.selectedAnimeId,
@@ -547,8 +533,10 @@ export function useResolvedArtwork(
     request?.anikuraId,
     request?.title,
     request?.nativeTitle,
+    request?.seasonTitle,
     request?.year,
     request?.format,
+    request?.isUnreleased,
   ]);
 
   useEffect(() => {
@@ -604,6 +592,7 @@ export function useResolvedArtwork(
           isHeroReady: heroPreloaded,
           heroFailed: Boolean(heroCandidate && !heroPreloaded),
           logoFailed: false,
+          detail: resolved.detail,
         });
       })
       .catch(() => {
@@ -633,6 +622,7 @@ export function useResolvedArtwork(
     heroUrl: isCurrent && !state.heroFailed ? state.heroUrl : null,
     posterUrl: isCurrent ? state.posterUrl : null,
     logoUrl: isCurrent && !state.logoFailed ? state.logoUrl : null,
+    detail: isCurrent ? state.detail : undefined,
     logoAspectRatio: isCurrent ? state.logoAspectRatio : targetLogoAspect,
     resolvedSeasonNumber: isCurrent ? state.resolvedSeasonNumber : undefined,
     tmdbId: isCurrent ? state.tmdbId : undefined,
