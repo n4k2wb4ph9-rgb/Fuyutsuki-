@@ -447,7 +447,7 @@ export function buildTmdbArtworkCacheKey(params: {
   const identity = params.anilistId !== undefined && String(params.anilistId).trim()
     ? `al-${String(params.anilistId).trim()}`
     : `tmdb-${params.tmdbId}`;
-  return `v6_${params.mediaType}_${identity}_${seasonSegment}_${params.artworkType}`;
+  return `v7_${params.mediaType}_${identity}_${seasonSegment}_${params.artworkType}`;
 }
 
 function isTargetPosterResolution(image: TmdbPoster): boolean {
@@ -615,7 +615,7 @@ async function fetchPoster(tmdbId: number, mediaType: TmdbMediaType, signal?: Ab
   const url = requestUrl(`/${mediaType}/${tmdbId}`, {
     language: 'en-US',
     append_to_response: 'images',
-    include_image_language: 'ja,en,null',
+    include_image_language: 'en,ja,null',
   });
   const response = await tmdbRequest(url, signal);
   if (response.body) console.warn('[TMDB] error body:', redactText(response.body));
@@ -694,7 +694,7 @@ async function fetchSeasonArtwork(
   const actualSeason = Number(season.season_number);
   const [result, seriesArtwork] = await Promise.all([
     tmdbRequest(requestUrl(`/tv/${tmdbId}/season/${actualSeason}`, {
-      language: 'en-US', append_to_response: 'images', include_image_language: 'ja,en,null',
+      language: 'en-US', append_to_response: 'images', include_image_language: 'en,ja,null',
     }), signal),
     // Season 1 is also the original series title: merge its artwork with the show-level
     // assets, but never reuse the series logo for later seasons.
@@ -963,7 +963,7 @@ export async function resolveTmdbThumbnails(
       ? `tmdb-${input.tmdbId}`
       : `fallback-${input.malId || input.kitsuId || cleanTitle(title) || 'none'}`;
   const cacheSeason = Number.isInteger(input.seasonNumber) ? input.seasonNumber : 1;
-  const cacheKey = `tmdb_thumbs_v6_${cacheMediaType}_${cacheId}_s${cacheSeason}_${authMode}`;
+  const cacheKey = `tmdb_thumbs_v7_${cacheMediaType}_${cacheId}_s${cacheSeason}_${authMode}`;
   const cached = thumbsCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return { ...cached.value, cached: true } as TmdbThumbnailsResponse;
@@ -1030,7 +1030,7 @@ export async function resolveTmdbThumbnails(
         requestUrl(`/movie/${tmdbId}`, {
           language: 'en-US',
           append_to_response: 'images',
-          include_image_language: 'null,en,ja',
+          include_image_language: 'en,ja,null',
         }),
         signal,
       );

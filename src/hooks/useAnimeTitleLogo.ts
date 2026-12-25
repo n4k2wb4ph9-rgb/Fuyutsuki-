@@ -17,8 +17,9 @@ export function resolveAnimeTitleLogo(
     .filter((url): url is string => Boolean(url));
   const validLocalLogo = localLogo && !knownPosterUrls.includes(localLogo) ? localLogo : null;
 
-  // Preserve the entry's established logo before accepting a fuzzy TMDB match.
-  return validLocalLogo || resolvedLogoUrl || null;
+  // The unified resolver enforces TMDB English > Japanese > textless language tiers.
+  // Prefer that resolved logo over a legacy/local logo whose language is unknown.
+  return resolvedLogoUrl || validLocalLogo || null;
 }
 
 /** Resolve a show or movie title logo through the unified artworkResolver service. */

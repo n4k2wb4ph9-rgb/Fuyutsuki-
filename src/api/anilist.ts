@@ -292,7 +292,7 @@ export function mapAniListMediaToAnimeEntry(
   const genres = media.genres?.length ? media.genres : ['Anime', 'Action'];
   const primaryGenre = genres[0] || 'Anime';
   const studio = media.studios?.nodes?.[0]?.name || 'Japanese Animation Studio';
-  const year = media.seasonYear ? String(media.seasonYear) : '2025';
+  const year = media.seasonYear ? String(media.seasonYear) : '';
   const cleanDescription = stripHtmlTags(media.description) || `${title}`;
   const theme = THEME_PALETTES[index % THEME_PALETTES.length];
   const isMovie = media.format === 'MOVIE';
@@ -305,7 +305,7 @@ export function mapAniListMediaToAnimeEntry(
       : totalEpisodes && totalEpisodes > 0
         ? Math.min(totalEpisodes, 24)
         : 12;
-  const durationMinutes = media.duration || (isMovie ? 108 : unreleased ? 0 : 24);
+  const durationMinutes = media.duration || (isMovie ? 108 : 0);
   const durationLabel = durationMinutes > 0 ? `${durationMinutes}m` : 'TBA';
   const backdropUrl = media.bannerImage || media.coverImage?.extraLarge || media.coverImage?.large || undefined;
 

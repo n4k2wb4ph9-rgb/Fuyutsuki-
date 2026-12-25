@@ -115,7 +115,7 @@ function CrossfadeHeroArt({
             exit={{ opacity: 0 }}
             transition={{ duration: shouldReduceMotion ? 0.01 : 0.45, ease: [0.22, 1, 0.36, 1] }}
             className="absolute inset-0 h-full w-full"
-            style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 20%' }}
+            style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 30%' }}
             onError={() => {
               setReadyArt((prev) => (prev?.key === activeArt.key ? null : prev));
               onError();
@@ -136,6 +136,7 @@ interface DetailHeroSectionProps {
   resolvedReleaseYear?: string;
   resolvedGenres?: string[];
   resolvedStatus?: string;
+  resolvedFormat?: string;
   resolvedRating?: string;
   resolvedAverageScore?: number;
   resolvedExternalRatings?: ExternalAnimeRatings;
@@ -176,6 +177,7 @@ export function DetailHeroSection({
   resolvedReleaseYear,
   resolvedGenres,
   resolvedStatus,
+  resolvedFormat,
   resolvedRating,
   resolvedAverageScore,
   resolvedExternalRatings,
@@ -226,18 +228,19 @@ export function DetailHeroSection({
   const inLibrary = isInLibrary(anime.id);
   const watchStatus = getWatchStatus(anime.id);
 
+  const effectiveFormat = resolvedFormat || anime.mediaFormat || anime.rawFormat;
   const { mainTitle, subtitle } = splitDetailTitle(
     resolvedTitle,
     resolvedSubtitle ?? anime.subtitle,
-    anime.mediaFormat
+    effectiveFormat
   );
   const titleNameParts = splitDetailTitle(
     resolvedTitle,
     undefined,
-    anime.mediaFormat
+    effectiveFormat
   );
   const effectiveGenres = resolvedGenres ?? anime.genres;
-  const genreLine = formatDetailGenreRow(anime.mediaFormat, effectiveGenres);
+  const genreLine = formatDetailGenreRow(effectiveFormat, effectiveGenres);
   const condensed = formatCondensedSynopsis(resolvedDescription, 74);
   const effectiveRating = resolvedRating ?? anime.rating;
   const ageRating = deriveAgeRatingLabel(effectiveRating);
@@ -245,12 +248,13 @@ export function DetailHeroSection({
   const externalMetrics = deriveExternalRatingMetrics({
     ratings: resolvedExternalRatings ?? anime.externalRatings,
     tmdbVoteAverage: resolvedTmdbVoteAverage,
+    averageScore: resolvedAverageScore ?? anime.averageScore,
   });
   const writerCredit = resolvedWriterCredit ?? anime.writer ?? anime.director;
   const displayYear = resolvedReleaseYear ?? anime.releaseYear;
   const displayStatus = resolvedStatus ?? anime.status;
   const playLabel =
-    anime.mediaFormat === 'MOVIE'
+    effectiveFormat === 'MOVIE'
       ? 'Play Movie'
       : `Play S${currentSeasonNumber} E${firstEpisodeNumber}`;
   const hasSavedState = inLibrary || Boolean(watchStatus);
@@ -352,7 +356,7 @@ export function DetailHeroSection({
                     title={mainTitle}
                     logoUrl={logoUrl}
                     logoAspectRatio={logoAspectRatio}
-                    mediaFormat={anime.mediaFormat || anime.rawFormat}
+                    mediaFormat={effectiveFormat}
                     loading={!aioMetaResolved || isHeroLoading}
                     align="center"
                     maxHeightClassName="max-h-[96px] sm:max-h-[120px]"
@@ -488,7 +492,7 @@ export function DetailHeroSection({
         >
           <span className="tabular-nums text-white">
             {displayYear}
-            {anime.mediaFormat !== 'MOVIE' && displayStatus === 'RELEASING' ? '–' : ''}
+            {effectiveFormat !== 'MOVIE' && displayStatus === 'RELEASING' ? '–' : ''}
           </span>
           {runtimeLabel && (
             <span className="tabular-nums text-white/90">{runtimeLabel}</span>

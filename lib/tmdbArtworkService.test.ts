@@ -31,7 +31,7 @@ test('resolveTmdbTarget strips a numbered season suffix to find the parent TMDB 
     if (url.pathname === '/3/search/tv') {
       requestedQueries.push(url.searchParams.get('query') || '');
       if (url.searchParams.get('query') === 'My Hero Academia') {
-        return new Response(JSON.stringify({ results: [{ id: 13916, name: 'My Hero Academia' }] }), { status: 200 });
+        return new Response(JSON.stringify({ results: [{ id: 13916, name: 'My Hero Academia', original_language: 'ja', first_air_date: '2016-04-03' }] }), { status: 200 });
       }
       return new Response(JSON.stringify({ results: [] }), { status: 200 });
     }
@@ -169,9 +169,9 @@ test('matchTmdbSeasonNumber maps arc titles, Specials, and episode ranges', () =
 });
 
 test('cache keys use AniList entry ID first and TMDB ID only as a fallback', () => {
-  assert.equal(buildSeasonCacheKey(37854, 3, { anilistId: 123, malId: 456 }), 'tmdb_metadata_v6_tv_al-123_s3');
-  assert.equal(buildMovieCacheKey(372058, { anilistId: 321, malId: 654 }), 'tmdb_metadata_v6_movie_al-321');
-  assert.equal(buildSeasonCacheKey(37854, 3), 'tmdb_metadata_v6_tv_tmdb-37854_s3');
+  assert.equal(buildSeasonCacheKey(37854, 3, { anilistId: 123, malId: 456 }), 'tmdb_metadata_v7_tv_al-123_s3');
+  assert.equal(buildMovieCacheKey(372058, { anilistId: 321, malId: 654 }), 'tmdb_metadata_v7_movie_al-321');
+  assert.equal(buildSeasonCacheKey(37854, 3), 'tmdb_metadata_v7_tv_tmdb-37854_s3');
 });
 
 test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape and cache results', async () => {
@@ -184,6 +184,13 @@ test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape an
       (init?.headers as Record<string, string>)?.Authorization,
       'Bearer test-bearer-token',
     );
+    if (new URL(url).pathname === '/3/tv/37854') {
+      return new Response(JSON.stringify({
+        first_air_date: '1999-10-20',
+        episode_run_time: [23],
+        backdrop_path: '/series-backdrop.jpg',
+      }), { status: 200 });
+    }
     if (url.includes('/tv/37854/season/3/images')) {
       return new Response(JSON.stringify({
         posters: [{ file_path: '/drum.jpg', iso_639_1: null, width: 2000, height: 3000 }],
@@ -193,6 +200,8 @@ test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape an
     if (url.includes('/tv/37854/images')) {
       return new Response(JSON.stringify({
         posters: [{ file_path: '/default.jpg', iso_639_1: null, width: 2000, height: 3000 }],
+        backdrops: [{ file_path: '/series-backdrop.jpg', iso_639_1: null, aspect_ratio: 1.78 }],
+        logos: [{ file_path: '/series-logo-en.png', iso_639_1: 'en' }],
       }), { status: 200 });
     }
     if (url.includes('/tv/37854/season/3/videos')) {
@@ -256,6 +265,10 @@ test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape an
   assert.equal(season.ok, true);
   if (season.ok) {
     assert.equal(season.posterUrl, 'https://image.tmdb.org/t/p/original/drum.jpg');
+    assert.equal(season.heroUrl, 'https://image.tmdb.org/t/p/original/series-backdrop.jpg');
+    assert.equal(season.showAirDate, '1999-10-20');
+    assert.equal(season.showRuntime, 23);
+    assert.equal(season.franchiseLogoUrl, 'https://image.tmdb.org/t/p/original/series-logo-en.png');
     assert.equal(season.episodes[0].episode_number, 79);
     assert.equal(season.episodes[0].stillUrl, 'https://image.tmdb.org/t/p/w780/ep79.jpg');
     assert.equal(season.overview, 'The crew reaches a winter island.');
@@ -270,7 +283,7 @@ test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape an
   }
   const seasonCached = await fetchSeasonArtwork(37854, 3);
   assert.equal(seasonCached.ok && seasonCached.cached, true);
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 7);
 
   const movie = await fetchMovieArtwork(372058);
   assert.equal(movie.ok, true);

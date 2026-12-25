@@ -458,13 +458,14 @@ export function mergeDetailSeasons(params: {
         anilistId: entry.anilistId || Number(entry.id) || undefined,
         malId: entry.malId,
         tmdbId: entryUnreleased ? undefined : entry.tmdbId,
+        tmdbSeasonNumber: entryUnreleased ? undefined : seasonNumber,
         status: entry.status || (entryUnreleased ? 'NOT_YET_RELEASED' : undefined),
         format: entry.rawFormat,
         isSpecials,
-        title: entryAioMeta?.name?.trim() || entry.title,
+        title: entry.title || entryAioMeta?.name?.trim() || '',
         englishTitle: entry.englishTitle,
         nativeTitle: entry.nativeTitle,
-        synopsis: stripHtmlTags(entryAioMeta?.description?.trim() || entry.synopsis),
+        synopsis: stripHtmlTags(entry.synopsis || entryAioMeta?.description?.trim() || ''),
         releaseYear: entry.releaseYear,
         runtimeMinutes: entry.episodeDurationMinutes,
         rating: entry.rating,
@@ -790,9 +791,8 @@ export function resolveActiveSeasonMedia(params: {
   const hasUniqueSeasonLogo = Boolean(
     targetLogoCandidate && (!isBaseSeries ? targetLogoCandidate !== parentLogo : true)
   );
-  // Strictly scope logos to the selected season: only Season 1 uses parentLogo when present.
-  // Sequels and Specials without their own distinct season logo render their text title instead.
-  const fallbackLogo = isBaseSeries ? parentLogo : '';
+  // Keep season-specific artwork first, then fall back to the franchise/root logo.
+  const fallbackLogo = parentLogo;
 
   const resolved = resolveDetailHeroMedia({
     aioMeta: targetAioMeta,
@@ -811,11 +811,9 @@ export function resolveActiveSeasonMedia(params: {
 
   const finalLogoUrl = logoFailed
     ? ''
-    : isBaseSeries
-      ? (targetLogoCandidate || parentLogo)
-      : (hasUniqueSeasonLogo ? targetLogoCandidate : '');
+    : targetLogoCandidate || parentLogo;
 
-  const usingParentLogoFallback = false;
+  const usingParentLogoFallback = Boolean(!isBaseSeries && !targetLogoCandidate && parentLogo);
 
   const heroImageUrl =
     resolved.heroImageUrl ||
@@ -884,7 +882,7 @@ export function resolveActiveSeasonMedia(params: {
     episodeDurationMinutes: currentSeason?.runtimeMinutes ||
       (hasOwnAnimeRecord ? seasonAnime.episodeDurationMinutes : 0) ||
       (isBaseSeries ? baseAnime.episodeDurationMinutes : 0) ||
-      (seasonIsUnreleased ? 0 : 24),
+      0,
     genres,
     studio: currentSeason?.studio ||
       (hasOwnAnimeRecord ? seasonAnime.studio : '') ||
