@@ -56,10 +56,9 @@ export function buildClientSeasonCacheKey(
   seasonNumber: number | null,
   identity: { anilistId?: number; malId?: number } = {},
 ): string {
-  const identityKey = `al-${identity.anilistId ?? 'na'}_mal-${identity.malId ?? 'na'}`;
   return mediaType === 'movie'
-    ? `tmdb_metadata_v6_movie_${idKey}_${identityKey}`
-    : `tmdb_metadata_v6_tv_${idKey}_${identityKey}_s${seasonNumber ?? 1}`;
+    ? `tmdb_metadata_v6_movie_${identity.anilistId ? `al-${identity.anilistId}` : idKey}`
+    : `tmdb_metadata_v6_tv_${identity.anilistId ? `al-${identity.anilistId}` : idKey}_s${seasonNumber ?? 1}`;
 }
 
 export interface TmdbArtworkRequestParams {
@@ -82,9 +81,11 @@ export interface TmdbArtworkRequestParams {
 export async function fetchTmdbDetailArtwork(
   params: TmdbArtworkRequestParams,
 ): Promise<TmdbArtworkResult | null> {
-  const idPart = params.tmdbId
-    ? String(params.tmdbId)
-    : `al-${params.anilistId || params.malId || params.kitsuId || params.title || 'unknown'}`;
+  const idPart = params.anilistId
+    ? `al-${params.anilistId}`
+    : params.tmdbId
+      ? `tmdb-${params.tmdbId}`
+      : `fallback-${params.malId || params.kitsuId || params.title || 'unknown'}`;
   const cacheKey = buildClientSeasonCacheKey(
     params.mediaType,
     idPart,

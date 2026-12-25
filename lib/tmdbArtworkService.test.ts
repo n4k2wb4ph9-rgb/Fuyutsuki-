@@ -168,9 +168,10 @@ test('matchTmdbSeasonNumber maps arc titles, Specials, and episode ranges', () =
   );
 });
 
-test('cache keys are v6 and isolate media type, TMDB/AniList/MAL IDs, and season', () => {
-  assert.equal(buildSeasonCacheKey(37854, 3, { anilistId: 123, malId: 456 }), 'tmdb_metadata_v9_tv_tmdb-37854_al-123_mal-456_s3');
-  assert.equal(buildMovieCacheKey(372058, { anilistId: 321, malId: 654 }), 'tmdb_metadata_v9_movie_tmdb-372058_al-321_mal-654');
+test('cache keys use AniList entry ID first and TMDB ID only as a fallback', () => {
+  assert.equal(buildSeasonCacheKey(37854, 3, { anilistId: 123, malId: 456 }), 'tmdb_metadata_v6_tv_al-123_s3');
+  assert.equal(buildMovieCacheKey(372058, { anilistId: 321, malId: 654 }), 'tmdb_metadata_v6_movie_al-321');
+  assert.equal(buildSeasonCacheKey(37854, 3), 'tmdb_metadata_v6_tv_tmdb-37854_s3');
 });
 
 test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape and cache results', async () => {
@@ -283,24 +284,20 @@ test('fetchSeasonArtwork and fetchMovieArtwork return required contract shape an
   }
 });
 
-test('selectBestNoLangPoster prefers preferredExactSize over max-res No Language', () => {
+test('selectBestNoLangPoster prefers the target 2000x3000 No Language artwork', () => {
   const picked = selectBestNoLangPoster({
     seasonPosters: [
       { file_path: '/max.jpg', iso_639_1: null, width: 2000, height: 3000, vote_average: 9 },
-      { file_path: '/chosen.jpg', iso_639_1: null, width: 1366, height: 1948, vote_average: 5 },
+      { file_path: '/smaller.jpg', iso_639_1: null, width: 1366, height: 1948, vote_average: 5 },
     ],
-    preferredExactSize: { width: 1366, height: 1948 },
   });
-  assert.equal(picked.poster?.file_path, '/chosen.jpg');
+  assert.equal(picked.poster?.file_path, '/max.jpg');
 });
 
-test('selectSeasonTitleLogo prefers preferredExactSize English logo', () => {
-  const url = selectSeasonTitleLogo(
-    [
-      { file_path: '/small-en.png', iso_639_1: 'en', width: 500, height: 200 },
-      { file_path: '/witch-en.png', iso_639_1: 'en', width: 1190, height: 531 },
-    ],
-    { preferredExactSize: { width: 1190, height: 531 } },
-  );
-  assert.ok(url && url.endsWith('/witch-en.png'));
+test('selectSeasonTitleLogo keeps TMDB original order within the English language tier', () => {
+  const url = selectSeasonTitleLogo([
+    { file_path: '/small-en.png', iso_639_1: 'en', width: 500, height: 200 },
+    { file_path: '/witch-en.png', iso_639_1: 'en', width: 1190, height: 531 },
+  ]);
+  assert.equal(url, 'https://image.tmdb.org/t/p/original/small-en.png');
 });

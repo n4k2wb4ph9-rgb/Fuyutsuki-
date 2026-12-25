@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { AnimeEntry } from '../types/anime';
+import { isUnreleasedStatus } from '../utils/seasonMedia';
 import {
   normalizeMediaType,
   useResolvedArtwork,
@@ -23,7 +24,7 @@ export function resolveAnimeTitleLogo(
 /** Resolve a show or movie title logo through the unified artworkResolver service. */
 export function useAnimeTitleLogo(anime?: AnimeEntry, seasonNumber = 1): string | null {
   const request = useMemo<ArtworkResolveRequest | null>(() => {
-    if (!anime?.id) return null;
+    if (!anime?.id || anime.isUpcoming || isUnreleasedStatus(anime.status)) return null;
     const numericId = Number(anime.id);
     const selectedMediaType = normalizeMediaType(anime.mediaFormat || anime.rawFormat);
     return {
@@ -54,6 +55,8 @@ export function useAnimeTitleLogo(anime?: AnimeEntry, seasonNumber = 1): string 
     anime?.title,
     anime?.nativeTitle,
     anime?.releaseYear,
+    anime?.status,
+    anime?.isUpcoming,
     seasonNumber,
   ]);
 

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { AnimeEntry } from '../types/anime';
+import { isUnreleasedStatus } from '../utils/seasonMedia';
 import {
   normalizeMediaType,
   useResolvedArtwork,
@@ -12,7 +13,7 @@ export function useResolvedAnimeArtwork(
   seasonNumber = 1,
 ): ReturnType<typeof useResolvedArtwork> {
   const request = useMemo<ArtworkResolveRequest | null>(() => {
-    if (!anime?.id) return null;
+    if (!anime?.id || anime.isUpcoming || isUnreleasedStatus(anime.status)) return null;
     const numericId = Number(anime.id);
     const selectedMediaType = normalizeMediaType(anime.mediaFormat || anime.rawFormat);
     return {
@@ -43,6 +44,8 @@ export function useResolvedAnimeArtwork(
     anime?.title,
     anime?.nativeTitle,
     anime?.releaseYear,
+    anime?.status,
+    anime?.isUpcoming,
     seasonNumber,
   ]);
 

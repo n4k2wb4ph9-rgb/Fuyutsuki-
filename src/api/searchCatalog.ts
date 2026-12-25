@@ -5,6 +5,7 @@
 import type { AnimeEntry, ArtTheme } from '../types/anime';
 import { searchAnime as searchAniListOnly } from './anilist';
 import { isUnreleasedStatus } from '../utils/seasonMedia';
+import { fetchTenraiSearchData, mapTenraiUpcomingItems } from './tenrai';
 
 /**
  * Only query Tenrai during search when no AniList results exist or when the top
@@ -12,11 +13,13 @@ import { isUnreleasedStatus } from '../utils/seasonMedia';
  * Released/airing searches like "One Piece" or "Frieren" stay on the existing pipeline.
  */
 export function shouldQueryTenraiForSearch(
-  _query: string,
-  _anilistResults: readonly AnimeEntry[],
+  query: string,
+  anilistResults: readonly AnimeEntry[],
 ): boolean {
-  // Tenrai provider removed — never query.
-  return false;
+  return query.trim().length >= 2 && (
+    anilistResults.length === 0 ||
+    Boolean(anilistResults[0]?.isUpcoming || isUnreleasedStatus(anilistResults[0]?.status))
+  );
 }
 
 const JIKAN_BASE = 'https://api.jikan.moe/v4';
@@ -90,44 +93,44 @@ export function mergeAnimeSearchResults(
       const existingIndex = entry.malId ? byMalId.get(entry.malId) : undefined;
       if (existingIndex != null) {
         const existing = merged[existingIndex];
-        const existingIsReleased = Boolean(
-          !existing.isUpcoming && existing.status && !isUnreleasedStatus(existing.status)
-        );
-        if (existingIsReleased && entry.isUpcoming) {
-          continue;
-        }
-        const upcoming = !existingIsReleased
-          ? (entry.isUpcoming ? entry : existing.isUpcoming ? existing : undefined)
+        const existingIsUpcoming = Boolean(existing.isUpcoming || isUnreleasedStatus(existing.status));
+        const incomingIsUpcoming = Boolean(entry.isUpcoming || isUnreleasedStatus(entry.status));
+        if (!existingIsUpcoming && incomingIsUpcoming) continue;
+        const preferIncomingReleased = existingIsUpcoming && !incomingIsUpcoming;
+        const upcoming = !preferIncomingReleased && (existingIsUpcoming || incomingIsUpcoming)
+          ? (incomingIsUpcoming ? entry : existing)
           : undefined;
-        const preferredId = /^\d+$/.test(entry.id) ? entry.id : existing.id;
+        const preferredId = preferIncomingReleased
+          ? entry.id
+          : /^\d+$/.test(entry.id) ? entry.id : existing.id;
         merged[existingIndex] = {
           ...existing,
           ...entry,
           id: preferredId,
           malId: entry.malId || existing.malId,
-          anilistId: entry.anilistId || existing.anilistId || ( /^\d+$/.test(preferredId) ? Number(preferredId) : undefined),
-          posterUrl: existing.posterUrl || entry.posterUrl,
-          anilistPoster: existing.anilistPoster || entry.anilistPoster,
-          bannerImage: existing.bannerImage || entry.bannerImage,
-          heroUrl: existing.heroUrl || entry.heroUrl,
+          anilistId: entry.anilistId || existing.anilistId || (/^\d+$/.test(preferredId) ? Number(preferredId) : undefined),
+          posterUrl: preferIncomingReleased ? entry.posterUrl || existing.posterUrl : existing.posterUrl || entry.posterUrl,
+          anilistPoster: preferIncomingReleased ? entry.anilistPoster || existing.anilistPoster : existing.anilistPoster || entry.anilistPoster,
+          bannerImage: preferIncomingReleased ? entry.bannerImage || existing.bannerImage : existing.bannerImage || entry.bannerImage,
+          heroUrl: preferIncomingReleased ? entry.heroUrl || existing.heroUrl : existing.heroUrl || entry.heroUrl,
+          isUpcoming: preferIncomingReleased ? false : (existingIsUpcoming || incomingIsUpcoming || undefined),
+          upcoming: preferIncomingReleased ? undefined : (entry.upcoming || existing.upcoming),
           ...(upcoming ? {
-            isUpcoming: true,
-            upcoming: upcoming.upcoming,
             status: 'Not yet aired',
-            title: upcoming.title,
-            englishTitle: upcoming.englishTitle,
-            romajiTitle: upcoming.romajiTitle,
-            nativeTitle: upcoming.nativeTitle,
-            synopsis: upcoming.synopsis,
-            genres: upcoming.genres,
-            genre: upcoming.genre,
-            totalEpisodes: upcoming.totalEpisodes,
-            averageScore: upcoming.averageScore,
-            rawFormat: upcoming.rawFormat,
-            releaseYear: upcoming.releaseYear,
-            source: upcoming.source,
-            rating: upcoming.rating,
-            studio: upcoming.studio,
+            title: upcoming.title || entry.title,
+            englishTitle: upcoming.englishTitle || entry.englishTitle,
+            romajiTitle: upcoming.romajiTitle || entry.romajiTitle,
+            nativeTitle: upcoming.nativeTitle || entry.nativeTitle,
+            synopsis: upcoming.synopsis || entry.synopsis,
+            genres: upcoming.genres?.length ? upcoming.genres : entry.genres,
+            genre: upcoming.genre || entry.genre,
+            totalEpisodes: upcoming.totalEpisodes ?? entry.totalEpisodes,
+            averageScore: upcoming.averageScore ?? entry.averageScore,
+            rawFormat: upcoming.rawFormat || entry.rawFormat,
+            releaseYear: upcoming.releaseYear || entry.releaseYear,
+            source: upcoming.source || entry.source,
+            rating: upcoming.rating || entry.rating,
+            studio: upcoming.studio || entry.studio,
           } : {}),
         };
         ids.add(preferredId);
@@ -441,12 +444,15 @@ export async function searchAnimeEverywhere(
 
   const anilist = await anilistPromise;
   if (!signal?.aborted) onPrimaryResults?.(anilist);
-  // Tenrai integration removed — AniList + Jikan + Kitsu only.
-  const [jikan, kitsu] = await Promise.all([
+  const tenraiPromise = shouldQueryTenraiForSearch(clean, anilist)
+    ? fetchTenraiSearchData(clean, signal).catch(() => [])
+    : Promise.resolve([]);
+  const [jikan, kitsu, tenraiItems] = await Promise.all([
     jikanPromise,
     kitsuPromise,
+    tenraiPromise,
   ]);
-  const tenrai: AnimeEntry[] = [];
+  const tenrai = await mapTenraiUpcomingItems(tenraiItems, anilist, signal);
 
   const byId = new Map<string, AnimeEntry>();
   const byMal = new Map<number, string>();

@@ -438,12 +438,16 @@ export function buildTmdbArtworkCacheKey(params: {
   tmdbId: number | string;
   seasonNumber?: number | null;
   artworkType: TmdbArtworkType;
+  anilistId?: number | string;
 }): string {
   const seasonSegment =
     typeof params.seasonNumber === 'number' && Number.isInteger(params.seasonNumber) && params.seasonNumber >= 0
       ? `s${params.seasonNumber}`
       : 'show';
-  return `v4_${params.mediaType}_${params.tmdbId}_${seasonSegment}_${params.artworkType}`;
+  const identity = params.anilistId !== undefined && String(params.anilistId).trim()
+    ? `al-${String(params.anilistId).trim()}`
+    : `tmdb-${params.tmdbId}`;
+  return `v6_${params.mediaType}_${identity}_${seasonSegment}_${params.artworkType}`;
 }
 
 function isTargetPosterResolution(image: TmdbPoster): boolean {
@@ -756,6 +760,7 @@ export async function resolveTmdbHero(input: ResolveInput, signal?: AbortSignal)
   const cacheKey = `${buildTmdbArtworkCacheKey({
     mediaType: cacheMediaType,
     tmdbId: cacheId,
+    anilistId: input.anilistId,
     seasonNumber: input.seasonNumber,
     artworkType: cacheArtworkType,
   })}_${authMode}`;
@@ -952,9 +957,13 @@ export async function resolveTmdbThumbnails(
   const { token, apiKey } = credentials();
   const authMode = token ? 'bearer' : apiKey ? 'api_key' : 'none';
   const cacheMediaType = input.mediaType || mediaTypeFromFormat(format) || 'unknown';
-  const cacheId = input.tmdbId ?? `al-${input.anilistId || input.malId || input.kitsuId || cleanTitle(title) || 'none'}`;
+  const cacheId = input.anilistId
+    ? `al-${input.anilistId}`
+    : input.tmdbId
+      ? `tmdb-${input.tmdbId}`
+      : `fallback-${input.malId || input.kitsuId || cleanTitle(title) || 'none'}`;
   const cacheSeason = Number.isInteger(input.seasonNumber) ? input.seasonNumber : 1;
-  const cacheKey = `tmdb_thumbs_v1_${cacheMediaType}_${cacheId}_s${cacheSeason}_${authMode}`;
+  const cacheKey = `tmdb_thumbs_v6_${cacheMediaType}_${cacheId}_s${cacheSeason}_${authMode}`;
   const cached = thumbsCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return { ...cached.value, cached: true } as TmdbThumbnailsResponse;

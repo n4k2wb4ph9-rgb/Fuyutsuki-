@@ -5,12 +5,14 @@ import {
   MOVIE_LOGO_TARGET_ASPECT,
   TV_LOGO_TARGET_ASPECT,
   buildArtworkCacheKey,
+  buildSelectionKey,
   buildHeroCrossfadeKey,
   buildLogoCrossfadeKey,
   clearArtworkResolverCache,
   getTargetLogoAspect,
   isCurrentArtworkCacheKey,
   normalizeMediaType,
+  preloadImage,
   purgeLegacyArtworkCache,
   resolveArtwork,
   resolveCardThumbnailUrl,
@@ -24,18 +26,18 @@ afterEach(() => {
   clearArtworkResolverCache();
 });
 
-test('builds v4 cache keys with mediaType, tmdbId, seasonNumber, and artworkType', () => {
+test('builds AniList-ID keyed v6 cache keys with seasonNumber and artworkType', () => {
   assert.equal(
-    buildArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 6, artworkType: 'hero' }),
-    'v4_tv_65930_s6_hero'
+    buildArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, anilistId: 21459, seasonNumber: 6, artworkType: 'hero' }),
+    'v6_tv_al-21459_s6_hero'
   );
   assert.equal(
-    buildArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, seasonNumber: 0, artworkType: 'logo' }),
-    'v4_tv_65930_s0_logo'
+    buildArtworkCacheKey({ mediaType: 'tv', tmdbId: 65930, anilistId: 21459, seasonNumber: 0, artworkType: 'logo' }),
+    'v6_tv_al-21459_s0_logo'
   );
   assert.equal(
-    buildArtworkCacheKey({ mediaType: 'movie', tmdbId: 378064, seasonNumber: null, artworkType: 'poster' }),
-    'v4_movie_378064_show_poster'
+    buildArtworkCacheKey({ mediaType: 'movie', tmdbId: 378064, anilistId: 378064, seasonNumber: null, artworkType: 'poster' }),
+    'v6_movie_al-378064_show_poster'
   );
   assert.equal(isCurrentArtworkCacheKey(`${ARTWORK_CACHE_VERSION}tv_1_s1_hero`), true);
   assert.equal(isCurrentArtworkCacheKey('legacy_tv_1_s1_hero'), false);
@@ -49,6 +51,34 @@ test('normalizes media types and exposes target logo aspect ratios', () => {
   assert.equal(normalizeMediaType('OVA'), 'tv');
   assert.equal(getTargetLogoAspect('tv'), TV_LOGO_TARGET_ASPECT);
   assert.equal(getTargetLogoAspect('movie'), MOVIE_LOGO_TARGET_ASPECT);
+});
+
+test('season selection identity changes for a distinct AniList entry or season', () => {
+  const base = { selectedAnimeId: '21459', selectedSeasonNumber: 1, selectedMediaType: 'tv' as const };
+  assert.equal(buildSelectionKey(base), 'tv:21459:1');
+  assert.notEqual(buildSelectionKey(base), buildSelectionKey({ ...base, selectedAnimeId: '21460' }));
+  assert.notEqual(buildSelectionKey(base), buildSelectionKey({ ...base, selectedSeasonNumber: 2 }));
+});
+
+test('preloadImage abort resolves false for a stale season image', async () => {
+  const originalImage = globalThis.Image;
+  class PendingImage {
+    onload: ((event: Event) => void) | null = null;
+    onerror: ((event: Event | string) => void) | null = null;
+    naturalWidth = 0;
+    naturalHeight = 0;
+    referrerPolicy = '';
+    set src(_value: string) {}
+  }
+  globalThis.Image = PendingImage as unknown as typeof Image;
+  try {
+    const controller = new AbortController();
+    const pending = preloadImage('https://image.example/season-1.jpg', controller.signal);
+    controller.abort();
+    assert.equal(await pending, false);
+  } finally {
+    globalThis.Image = originalImage;
+  }
 });
 
 test('builds stable crossfade keys per anilistId, seasonNumber, and artwork URL', () => {
@@ -116,11 +146,12 @@ test('resolveCardThumbnailUrl keeps AniList cover art ahead of TMDB posters', ()
   );
 });
 
-test('purgeLegacyArtworkCache removes old cache entries while preserving v4 keys', () => {
+test('purgeLegacyArtworkCache removes legacy artwork entries while preserving v6 keys', () => {
   const store = new Map<string, string>([
     ['fuyu_artwork:v2_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
     ['fuyu_artwork:v3_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
-    ['fuyu_artwork:v4_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
+    ['fuyu_artwork:v5_tv_1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
+    ['fuyu_artwork:v6_tv_al-1_s1_hero', '{"value":{},"expiresAt":9999999999999}'],
     ['artwork_cache_v2', '{}'],
     ['artwork_cache_stale', '{}'],
     ['tmdb_hero_cache_v1', '{}'],
@@ -152,8 +183,8 @@ test('purgeLegacyArtworkCache removes old cache entries while preserving v4 keys
   } as Storage;
 
   const removed = purgeLegacyArtworkCache(fakeStorage);
-  assert.equal(removed, 9);
-  assert.equal(store.has('fuyu_artwork:v4_tv_1_s1_hero'), true);
+  assert.equal(removed, 10);
+  assert.equal(store.has('fuyu_artwork:v6_tv_al-1_s1_hero'), true);
   assert.equal(store.has('fuyu_artwork:v2_tv_1_s1_hero'), false);
   assert.equal(store.has('fuyu_artwork:v3_tv_1_s1_hero'), false);
   assert.equal(store.has('user_preference'), true);
@@ -161,7 +192,7 @@ test('purgeLegacyArtworkCache removes old cache entries while preserving v4 keys
   assert.equal(store.has('anikura_cache:old'), false);
 });
 
-test('resolveArtwork caches per mediaType/tmdbId/season and never reuses S1 for S6', async () => {
+test('resolveArtwork caches by AniList ID and season and never reuses S1 for S6', async () => {
   let calls = 0;
   globalThis.fetch = (async (input: string | URL | Request) => {
     calls++;
@@ -212,4 +243,42 @@ test('resolveArtwork caches per mediaType/tmdbId/season and never reuses S1 for 
   assert.equal(s6.ok, false);
   assert.equal(s6.heroUrl, null);
   assert.equal(s6.logoUrl, null);
+});
+
+
+test('already-aborted season resolutions never start a TMDB request', async () => {
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    throw new Error('An aborted request must not start');
+  }) as typeof fetch;
+  const controller = new AbortController();
+  controller.abort();
+  const result = await resolveArtwork({
+    selectedAnimeId: '21459',
+    anilistId: 21459,
+    selectedSeasonNumber: 2,
+    selectedMediaType: 'tv',
+  }, { signal: controller.signal });
+  assert.equal(calls, 0);
+  assert.equal(result.heroUrl, null);
+});
+
+test('unreleased entries never issue TMDB artwork requests', async () => {
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    throw new Error('TMDB should not be called for unreleased media');
+  }) as typeof fetch;
+  const result = await resolveArtwork({
+    selectedAnimeId: '209827',
+    anilistId: 209827,
+    selectedSeasonNumber: 4,
+    selectedMediaType: 'tv',
+    isUnreleased: true,
+  });
+  assert.equal(calls, 0);
+  assert.equal(result.heroUrl, null);
+  assert.equal(result.logoUrl, null);
+  assert.equal(result.source, 'none');
 });

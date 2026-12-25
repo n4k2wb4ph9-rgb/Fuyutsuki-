@@ -60,7 +60,6 @@ export interface ResolveCanonicalSeasonParams {
   seasonNumber?: number;
   baseAnime?: AnimeEntry;
   signal?: AbortSignal;
-  enrichUnreleasedWithTenrai?: boolean;
 }
 
 const franchiseChainCache = new Map<number, AnimeEntry[]>();
@@ -340,7 +339,7 @@ export function buildCanonicalFranchiseFromEntries(params: {
       rootAnilistId,
       anilistId: bound.anilistId || entry.anilistId || Number(entry.id) || 0,
       malId: bound.malId ?? entry.malId,
-      tmdbId: unreleased ? undefined : bound.tmdbId ?? rootAnime.tmdbId,
+      tmdbId: unreleased ? undefined : bound.tmdbId ?? entry.tmdbId,
       tmdbSeasonNumber: unreleased ? undefined : bound.seasonNumber,
       seasonNumber: bound.seasonNumber,
       label: bound.label,
@@ -482,7 +481,7 @@ async function resolveStartingAnilistId(
 /**
  * Unified canonical season & franchise resolver used by DetailPage and card entry points.
  * Walks PREQUEL edges back to the canonical root show and builds the ordered season chain.
- * Strictly obeys the Tenrai rule: only queries Tenrai for NOT_YET_RELEASED / "Not yet aired".
+ * Resolves canonical AniList franchise entries only; external artwork and upcoming enrichment are separate.
  */
 export async function resolveCanonicalSeason(
   params: ResolveCanonicalSeasonParams
@@ -503,8 +502,7 @@ export async function resolveCanonicalSeason(
       (Number.isInteger(rawMalId) && rawMalId > 0 && params.id?.startsWith('mal-'))
     );
     if (Number.isInteger(rawMalId) && rawMalId > 0 && seemsUnreleased) {
-      const tenraiEntry = null;
-      const resolvedEntry = sanitizeCanonicalAnimeEntry(tenraiEntry || baseEntry || {
+      const resolvedEntry = sanitizeCanonicalAnimeEntry(baseEntry || {
         id: params.id || `mal-${rawMalId}`,
         malId: rawMalId,
         title: `MAL #${rawMalId}`,
@@ -624,40 +622,6 @@ export async function resolveCanonicalSeason(
     requestedSeasonNumber: params.seasonNumber,
   });
 
-  // Strictly Tenrai-guard unreleased target enrichment when requested
-  if (
-    params.enrichUnreleasedWithTenrai &&
-    resolution.targetSeason?.isUnreleased &&
-    (resolution.targetSeason.malId || resolution.targetSeason.anilistId)
-  ) {
-    const targetChainEntry =
-      resolution.chain.find((e) => e.anilistId === resolution.targetSeason?.anilistId) ??
-      resolution.rootAnime;
-    const needsSynopsisOrUpcoming =
-      !targetChainEntry.upcoming ||
-      !targetChainEntry.synopsis ||
-      targetChainEntry.synopsis === targetChainEntry.title;
-    if (needsSynopsisOrUpcoming) {
-      const tenraiData = null;
-      if (tenraiData && !signal?.aborted) {
-        const enrichedEntry = mergeCallerEntryMetadata(targetChainEntry, {
-          ...tenraiData,
-          id: targetChainEntry.id,
-          anilistId: targetChainEntry.anilistId,
-          malId: targetChainEntry.malId ?? tenraiData.malId,
-        });
-        if (targetChainEntry.anilistId) {
-          allEntriesById.set(targetChainEntry.anilistId, enrichedEntry);
-        }
-        resolution = buildCanonicalFranchiseFromEntries({
-          targetEntry:
-            enrichedEntry.id === targetEntry.id ? enrichedEntry : targetEntry,
-          allEntriesById,
-          requestedSeasonNumber: params.seasonNumber,
-        });
-      }
-    }
-  }
 
   if (!signal?.aborted && resolution.rootAnilistId > 0 && resolution.chain.length > 0) {
     franchiseChainCache.set(resolution.rootAnilistId, resolution.chain);
